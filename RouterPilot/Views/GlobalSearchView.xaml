@@ -21,7 +21,7 @@
                        Text="Global Search"/>
             <TextBlock Margin="0,8,0,0"
                        Style="{StaticResource Text.Secondary}"
-                       Text="Search current RouterPilot clients, network configuration, and pages."/>
+                       Text="Search devices, pages and supported commands. Press Ctrl+K from anywhere to return here."/>
         </StackPanel>
 
         <Border Grid.Row="2"
@@ -42,7 +42,7 @@
                          Text="{Binding SearchText,
                                         UpdateSourceTrigger=PropertyChanged}"
                          KeyDown="SearchBox_KeyDown"
-                         ToolTip="Search clients, IP, MAC address, ports, reservations, Wi-Fi, or pages"/>
+                         ToolTip="Search devices, pages, commands, IP, MAC address, ports, reservations, or Wi-Fi"/>
                 <TextBlock Style="{StaticResource Search.Icon}" />
                 <TextBlock Margin="36,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource Brush.TextSecondary}" Text="Search">
@@ -61,7 +61,7 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Local results"/>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Local &amp; keyboard ready"/>
             </Grid>
         </Border>
 

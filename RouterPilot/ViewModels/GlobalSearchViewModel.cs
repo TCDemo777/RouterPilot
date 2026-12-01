@@ -135,6 +135,7 @@ namespace RouterPilot.ViewModels
             candidates.AddRange(_dashboard.DhcpReservations.Select(item => Result("DHCP Reservation", Name(item.Hostname), $"DHCP Reservation • {item.IpAddress}", $"{item.Hostname} {item.IpAddress} {ClientIdentity.NormalizeHexMac(item.MacAddress)}", "dhcp", ClientIdentity.NormalizeHexMac(item.MacAddress), "#16803C")));
             candidates.AddRange(_dashboard.WifiNetworks.Select(item => Result("Wi-Fi Network", item.Ssid, $"Wi-Fi Network • {item.Band}", $"{item.Ssid} {item.Band} {item.Interface} {item.GuestClassificationDisplay}", "wifi", $"{item.Radio}:{item.Interface}:{item.Ssid}", "#6A4FB3")));
             candidates.AddRange(Pages.Select(item => Result("Page", item.Title, item.Subtitle, item.Terms, item.Target, item.Target, "#687386")));
+            candidates.AddRange(Commands.Select(item => Result("Command", item.Title, item.Subtitle, item.Terms, item.Target, item.Target, "#3367D6")));
             List<GlobalSearchResult> matches = candidates.Where(item => Match(item.SearchTerms, search, mac)).GroupBy(item => item.Category + ":" + item.EntityId, StringComparer.OrdinalIgnoreCase).Select(item => item.First()).OrderByDescending(item => Rank(item, search, mac)).ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToList();
             foreach (GlobalSearchResult result in matches.Take(ResultLimit)) Results.Add(result);
             StatusMessage = Results.Count == 0 ? "No results." : $"{Results.Count} results found.";
@@ -185,6 +186,22 @@ namespace RouterPilot.ViewModels
             ("Support Toolkit", "Maintenance · Support", "support support toolkit privacy-safe support diagnostics", "maintenance-support"),
             ("About", "Page", "about version information", "about"),
             ("Activity Log", "Page", "timeline recent activity router events session history activity log", "timeline")
+        ];
+
+        // Commands map only to established navigation targets; they do not
+        // create router actions or a second navigation backend.
+        private static readonly (string Title, string Subtitle, string Terms, string Target)[] Commands = [
+            ("Open Overview", "Command", "open overview home dashboard", "overview"),
+            ("Open Devices", "Command", "open devices clients", "clients"),
+            ("Open Network Health", "Command", "open network health diagnostics", "health"),
+            ("Open DNS & Protection", "Command", "open dns protection adguard", "protection"),
+            ("Open Analytics", "Command", "open analytics network activity data statistics", "analytics"),
+            ("Open Activity", "Command", "open activity timeline events", "timeline"),
+            ("Open Wi-Fi", "Command", "open wifi wireless", "wifi"),
+            ("Open VPN", "Command", "open vpn", "vpn"),
+            ("Open Maintenance", "Command", "open maintenance", "maintenance-overview"),
+            ("Open Settings", "Command", "open settings preferences", "settings"),
+            ("Open Network Map", "Command", "open network map topology", "network-map")
         ];
 
         private void ApplySearch()

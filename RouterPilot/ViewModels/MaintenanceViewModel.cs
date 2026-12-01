@@ -276,6 +276,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public AdGuardHomeMaintenanceSnapshot AdGuardHomeMaintenance => _adGuardHomeMaintenanceService.Current;
     public string AdGuardHomeInstalledVersion => AdGuardHomeMaintenance.InstalledVersion ?? RouterPilotStatusPresentation.NotAvailable;
     public string AdGuardHomeLatestStableVersion => AdGuardHomeMaintenance.LatestStableVersion ?? RouterPilotStatusPresentation.NotAvailable;
+    public string AdGuardHomeLatestVersionLabel => AdGuardHomeMaintenance.ReleaseChannel == AdGuardHomeReleaseChannel.Beta ? "LATEST BETA" : "LATEST STABLE";
+    public bool IsAdGuardHomePrerelease => AdGuardHomeMaintenance.ReleaseChannel == AdGuardHomeReleaseChannel.Beta;
     public string AdGuardHomeServiceState => AdGuardHomeMaintenance.ServiceRunning switch { true => "Running", false => "Stopped", _ => RouterPilotStatusPresentation.NotAvailable };
     public string AdGuardHomeUpdateStatus => AdGuardHomeMaintenance.UpdateStatus switch
     {
@@ -837,6 +839,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnPropertyChanged(nameof(AdGuardHomeMaintenance));
         OnPropertyChanged(nameof(AdGuardHomeInstalledVersion));
         OnPropertyChanged(nameof(AdGuardHomeLatestStableVersion));
+        OnPropertyChanged(nameof(AdGuardHomeLatestVersionLabel));
+        OnPropertyChanged(nameof(IsAdGuardHomePrerelease));
         OnPropertyChanged(nameof(AdGuardHomeServiceState));
         OnPropertyChanged(nameof(AdGuardHomeUpdateStatus));
         OnPropertyChanged(nameof(IsAdGuardHomeChecking));

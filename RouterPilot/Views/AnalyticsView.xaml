@@ -9,6 +9,10 @@
     Foreground="{DynamicResource Brush.TextPrimary}">
 
     <UserControl.Resources>
+        <!-- The inverse visibility converter is intentionally view-local, as in
+             Known Devices. It is used by the session-history empty state. -->
+        <local:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
+
         <Style x:Key="Analytics.RankingList" TargetType="ListBox">
             <Setter Property="Padding" Value="0" />
             <Setter Property="BorderThickness" Value="0" />
@@ -86,6 +90,9 @@
 
             <TabControl x:Name="AnalyticsTabs"
                         Margin="0,0,0,18"
+                        MinHeight="42"
+                        VerticalContentAlignment="Stretch"
+                        UseLayoutRounding="True"
                         Style="{StaticResource RouterPilotTabControlStyle}"
                         ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}"
                         SelectionChanged="AnalyticsTabs_SelectionChanged">
@@ -151,29 +158,178 @@
                         </StackPanel>
                     </Grid>
 
-                    <Border Margin="0,0,0,14" Padding="12" Style="{StaticResource SectionContainerStyle}">
+                    <!-- These cards intentionally use only the full application table.
+                         Top Apps is a separate, potentially shorter router result. -->
+                    <WrapPanel Margin="0,0,-10,14"
+                               Visibility="{Binding HasAggregate, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <controls:StatisticCard Width="190" Margin="0,0,10,10"
+                                                AccentBrush="{DynamicResource Brush.Primary}"
+                                                IconBackground="{DynamicResource Brush.PrimarySubtle}"
+                                                IconGlyph="&#xE9D9;"
+                                                Subtitle="All classified applications"
+                                                Title="TOTAL ACTIVITY"
+                                                Value="{Binding AggregateTotalTraffic}" />
+                        <controls:StatisticCard Width="190" Margin="0,0,10,10"
+                                                AccentBrush="{DynamicResource Brush.Success}"
+                                                IconBackground="{DynamicResource Brush.SuccessSubtle}"
+                                                IconGlyph="&#xE896;"
+                                                Subtitle="Router DPI records"
+                                                Title="APPLICATIONS"
+                                                Value="{Binding ApplicationCountDisplay}" />
+                        <controls:StatisticCard Width="190" Margin="0,0,10,10"
+                                                AccentBrush="{DynamicResource Brush.Warning}"
+                                                IconBackground="{DynamicResource Brush.WarningSubtle}"
+                                                IconGlyph="&#xE898;"
+                                                Subtitle="Router reporting period"
+                                                Title="TIME RANGE"
+                                                Value="{Binding FullTablePeriod}" />
+                    </WrapPanel>
+
+                    <Border Margin="0,0,0,14"
+                            Padding="14"
+                            Background="{DynamicResource Brush.SurfaceMuted}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Visibility="{Binding HasApplicationDistribution, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Current application traffic" />
+                                    <TextBlock Margin="0,3,0,0"
+                                               Style="{StaticResource Text.Muted}"
+                                               Text="Distribution of the router's full application table for the current period." />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource Text.Muted}"
+                                           Text="{Binding FullTablePeriod}" />
+                            </Grid>
+
+                            <WrapPanel>
+                                <Border Width="260"
+                                        Height="214"
+                                        Margin="0,0,18,10"
+                                        Padding="4"
+                                        Background="{DynamicResource Brush.WindowBackground}"
+                                        CornerRadius="8">
+                                    <lvc:PieChart Background="Transparent"
+                                                  LegendPosition="Hidden"
+                                                  Series="{Binding ApplicationDistributionSeries}"
+                                                  TooltipPosition="Top" />
+                                </Border>
+
+                                <ItemsControl Width="360" ItemsSource="{Binding ApplicationDistribution}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,10" ToolTip="{Binding Name}">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="6" />
+                                                </Grid.RowDefinitions>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock FontWeight="SemiBold"
+                                                               Text="{Binding Name}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="1"
+                                                               Margin="12,0,0,0"
+                                                               Style="{StaticResource Text.Secondary}"
+                                                               Text="{Binding TotalDisplay}" />
+                                                    <TextBlock Grid.Column="2"
+                                                               Margin="12,0,0,0"
+                                                               Style="{StaticResource Text.Muted}"
+                                                               Text="{Binding ShareDisplay}" />
+                                                </Grid>
+                                                <ProgressBar Grid.Row="1"
+                                                             Foreground="{DynamicResource Brush.Primary}"
+                                                             Maximum="100"
+                                                             Style="{StaticResource Leaderboard.Track}"
+                                                             Value="{Binding SharePercent, Mode=OneWay}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Margin="0,0,0,14" Padding="16" Style="{StaticResource SectionContainerStyle}">
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Traffic observed this session" />
-                                    <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="Read-only WAN counters from the active router; a new baseline is used after resets or path changes." TextWrapping="Wrap" />
-                                    <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="{Binding TrafficSessionStatus}" TextWrapping="Wrap" />
+                                    <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="DNS protection and read-only WAN counters observed while RouterPilot is running." TextWrapping="Wrap" />
                                 </StackPanel>
                                 <Button Grid.Column="1" Margin="16,0,0,0" Style="{DynamicResource Button.Secondary}" Content="Reset session" Command="{Binding ResetTrafficSessionCommand}" />
                             </Grid>
-                            <UniformGrid Margin="0,14,0,0" Columns="4">
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="DOWNLOAD"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentDownload}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="UPLOAD"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentUpload}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="SESSION TOTAL"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionTotal}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="SAMPLES"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding TrafficSamples}"/></StackPanel>
-                            </UniformGrid>
+                            <Border Margin="0,14,0,0" Padding="14" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardCaption}" Text="DNS PROTECTION OBSERVED THIS SESSION" />
+                                    <TextBlock Margin="0,5,0,0" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"
+                                               Text="{Binding DataContext.AdGuardSessionInsight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    <Grid Margin="0,14,0,0" Visibility="{Binding DataContext.HasAdGuardSessionData, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="OBSERVED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DataContext.AdGuardSessionQueriesDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                        <StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Success}" Text="{Binding DataContext.AdGuardSessionAllowedDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                        <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}" Text="{Binding DataContext.AdGuardSessionBlockedDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                        <StackPanel Grid.Column="3"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCK RATE"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DataContext.AdGuardSessionBlockRateDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                    </Grid>
+                                    <Grid Margin="0,12,0,0" Height="8" Visibility="{Binding DataContext.HasAdGuardSessionData, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <ProgressBar Maximum="100" Value="{Binding DataContext.AdGuardSessionBlockRatePercent, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}" Foreground="{DynamicResource Brush.Danger}" Background="{DynamicResource Brush.SuccessSubtle}" Style="{StaticResource Leaderboard.Track}" />
+                                    </Grid>
+                                    <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Muted}" Text="{Binding DataContext.AdGuardSessionDurationDisplay, RelativeSource={RelativeSource AncestorType=UserControl}, StringFormat=Observation period: {0}}" />
+                                </StackPanel>
+                            </Border>
+                            <Grid Margin="0,12,0,0" Visibility="{Binding HasMostActiveApplication, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.CardCaption}" Text="MOST ACTIVE APPLICATION — CURRENT PERIOD" />
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding MostActiveApplicationName}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource Text.Secondary}" Text="{Binding MostActiveApplicationTraffic}" />
+                            </Grid>
+                            <Grid Margin="0,10,0,0" Visibility="{Binding DataContext.HasMostBlockedDomain, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.CardCaption}" Text="MOST BLOCKED — CURRENT DNS RANKING" />
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding DataContext.MostBlockedDomainName, RelativeSource={RelativeSource AncestorType=UserControl}}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource Text.Secondary}" Text="{Binding DataContext.MostBlockedDomainCountDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            </Grid>
+                            <TextBlock Margin="0,16,0,0" Style="{StaticResource Text.CardCaption}" Text="WAN TRANSFER OBSERVED THIS SESSION" />
+                            <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="{Binding TrafficSessionStatus}" TextWrapping="Wrap" />
                             <UniformGrid Margin="0,12,0,0" Columns="4">
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="UPLOADED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionUploaded}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="PEAK DOWNLOAD"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding PeakDownload}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="PEAK UPLOAD"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding PeakUpload}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="SOURCE / UPDATED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding TrafficSource}"/><TextBlock Style="{StaticResource Text.Muted}" Text="{Binding TrafficLastUpdated}"/></StackPanel>
+                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="RECEIVED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionDownloaded}"/></StackPanel>
+                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="SENT"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionUploaded}"/></StackPanel>
+                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL TRANSFER"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionTotal}"/></StackPanel>
+                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="CURRENT RATE"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentDownload, StringFormat={}{0} down}"/><TextBlock Style="{StaticResource Text.Muted}" Text="{Binding CurrentUpload, StringFormat={}{0} up}"/></StackPanel>
                             </UniformGrid>
+                            <Border Margin="0,14,0,0"
+                                    MinHeight="320"
+                                    Padding="8"
+                                    Background="{DynamicResource Brush.WindowBackground}"
+                                    CornerRadius="8"
+                                    Visibility="{Binding HasSessionTrafficHistory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <lvc:CartesianChart MinHeight="290"
+                                                    AnimationsSpeed="0:0:0"
+                                                    Background="Transparent"
+                                                    Foreground="{DynamicResource Brush.TextSecondary}"
+                                                    LegendPosition="Top"
+                                                    TooltipPosition="Top"
+                                                    Series="{Binding SessionTrafficSeries}"
+                                                    XAxes="{Binding SessionTrafficXAxes}"
+                                                    YAxes="{Binding SessionTrafficYAxes}" />
+                            </Border>
+                            <TextBlock Margin="0,14,0,0"
+                                       Style="{StaticResource Text.Muted}"
+                                       Text="A throughput trend appears after two accepted observations; RouterPilot never fills missing intervals."
+                                       Visibility="{Binding HasSessionTrafficHistory, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
                             <TextBlock Margin="0,14,0,6" Style="{StaticResource Text.SectionTitle}" Text="Recent traffic samples" />
                             <ItemsControl ItemsSource="{Binding RecentTrafficSamples}">
                                 <ItemsControl.ItemTemplate>

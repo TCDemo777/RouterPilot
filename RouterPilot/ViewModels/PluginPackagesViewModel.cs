@@ -87,6 +87,9 @@ public partial class PluginPackagesViewModel : ObservableObject
     public bool ShowEmptyMessage => !IsLoading && PackagesView.IsEmpty;
     public string InstalledCountDisplay => HasPackageCounts ? InstalledCount.ToString("N0") : "—";
     public string AvailableCountDisplay => HasPackageCounts ? AvailableCount.ToString("N0") : "—";
+    // Installed packages can be read even when the remote repository index is
+    // unavailable, so counts are governed by the returned snapshot, not index
+    // availability alone.
     private bool HasPackageCounts => IndexStatus is "Available" or "Stale";
 
     public bool CanInstall =>
@@ -243,11 +246,10 @@ public partial class PluginPackagesViewModel : ObservableObject
                     ? "Freshness known"
                     : "Freshness unknown";
 
-            StatusMessage =
-                snapshot.InstalledError ??
-                snapshot.AvailableError ??
-                snapshot.UpgradableError ??
-                $"Read {Packages.Count:N0} packages from the router.";
+            StatusMessage = snapshot.InstalledError ??
+                (snapshot.AvailableError is not null && snapshot.InstalledCount > 0
+                    ? $"Read {snapshot.InstalledCount:N0} installed packages. Package repository index is unavailable."
+                    : snapshot.AvailableError ?? snapshot.UpgradableError ?? $"Read {Packages.Count:N0} packages from the router.");
 
             PackagesView.Refresh();
             NotifyEmptyState();

@@ -680,7 +680,12 @@
     <Style x:Key="RouterPilotTabItemStyle" TargetType="TabItem">
         <Setter Property="MinHeight" Value="34" />
         <Setter Property="Padding" Value="15,7" />
-        <Setter Property="Margin" Value="0,0,6,0" />
+        <!-- Keep the TabItem's layout slot flush. The template owns the one
+             trailing gap so its rounded Border is measured and painted wholly
+             inside that slot instead of being clipped at its right edge. -->
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
@@ -690,7 +695,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
                     <Border x:Name="TabBorder"
-                            Margin="{TemplateBinding Margin}"
+                            Margin="0,0,6,0"
                             Padding="{TemplateBinding Padding}"
                             MinHeight="{TemplateBinding MinHeight}"
                             Background="{TemplateBinding Background}"

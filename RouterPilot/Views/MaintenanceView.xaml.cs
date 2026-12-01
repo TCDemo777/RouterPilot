@@ -360,7 +360,7 @@ public partial class MaintenanceView : UserControl
         if (DataContext is not MaintenanceViewModel viewModel || !viewModel.CanLaunchAdGuardHomeUpdater) return;
         try
         {
-            AdGuardHomeUpdateDialog dialog = new(viewModel.AdGuardHomeInstalledVersion, viewModel.AdGuardHomeLatestStableVersion) { Owner = Window.GetWindow(this) };
+            AdGuardHomeUpdateDialog dialog = new(viewModel.AdGuardHomeInstalledVersion, viewModel.AdGuardHomeLatestStableVersion, viewModel.IsAdGuardHomePrerelease) { Owner = Window.GetWindow(this) };
             if (dialog.ShowDialog() != true || !viewModel.CanLaunchAdGuardHomeUpdater) return;
             OpenBuiltInMaintenanceConsole(
                 viewModel,

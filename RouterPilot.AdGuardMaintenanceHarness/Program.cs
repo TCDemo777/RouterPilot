@@ -30,10 +30,16 @@ static class Program
         Assert(AdGuardHomeMaintenanceService.Compare("v0.107.79", "0.107.79", out int equal) && equal == 0, "equal stable comparison");
         Assert(AdGuardHomeMaintenanceService.Compare("v0.107.80", "v0.107.79", out int newer) && newer > 0, "newer stable comparison");
         Assert(AdGuardHomeMaintenanceService.Compare("AdGuard Home, version v0.107.75", "v0.107.79", out int binaryOutput) && binaryOutput < 0, "installed binary version parsing");
+        Assert(AdGuardHomeMaintenanceService.TryParseVersion("AdGuard Home, version v1.1.0-b.1", out AdGuardHomeVersion? beta) && beta!.ToString() == "v1.1.0-b.1", "beta binary version is preserved");
+        Assert(AdGuardHomeMaintenanceService.Compare("v1.0.0-b.2", "v1.0.0-b.10", out int betaOrder) && betaOrder < 0, "beta numeric identifiers compare semantically");
+        Assert(AdGuardHomeMaintenanceService.Compare("v1.0.0-b.2", "v1.0.0", out int prereleaseBeforeStable) && prereleaseBeforeStable < 0, "prerelease precedes matching stable");
+        Assert(AdGuardHomeMaintenanceService.Compare("v1.1.0-b.1", "v1.0.0", out int newerBeta) && newerBeta > 0, "higher beta core version exceeds older stable");
+        Assert(AdGuardHomeMaintenanceService.Compare("v0.107.80", "v0.107.80", out int establishedStable) && establishedStable == 0, "stable version remains supported");
         Assert(!AdGuardHomeMaintenanceService.Compare("unknown", "v0.107.79", out _), "malformed installed version");
         Assert(!AdGuardHomeMaintenanceService.Compare("v0.107.79", "preview", out _), "malformed latest version");
         using JsonDocument releases = JsonDocument.Parse("[{\"tag_name\":\"v0.108.0-b.1\",\"draft\":false,\"prerelease\":true},{\"tag_name\":\"v0.107.80\",\"draft\":true,\"prerelease\":false},{\"tag_name\":\"v0.107.79\",\"draft\":false,\"prerelease\":false}]");
         Assert(AdGuardHomeMaintenanceService.SelectLatestStableVersion(releases.RootElement) == "v0.107.79", "draft and prerelease ignored");
+        Assert(AdGuardHomeMaintenanceService.SelectLatestVersion(releases.RootElement, AdGuardHomeReleaseChannel.Beta) == "v0.108.0-b.1", "beta feed selects official prerelease");
         using JsonDocument malformed = JsonDocument.Parse("{}");
         Assert(AdGuardHomeMaintenanceService.SelectLatestStableVersion(malformed.RootElement) is null, "malformed release response");
         foreach (AdGuardHomeUpdateStatus status in Enum.GetValues<AdGuardHomeUpdateStatus>())

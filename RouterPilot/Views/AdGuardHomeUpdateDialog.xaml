@@ -7,12 +7,13 @@
         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Update AdGuard Home"/>
         <Grid Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock Style="{DynamicResource Text.CardCaption}" Text="INSTALLED"/><TextBlock Grid.Column="1" Text="{Binding InstalledVersion}"/>
-            <TextBlock Grid.Row="1" Style="{DynamicResource Text.CardCaption}" Text="LATEST STABLE"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LatestVersion}"/>
+            <TextBlock Grid.Row="1" Style="{DynamicResource Text.CardCaption}" Text="{Binding LatestVersionLabel}"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LatestVersion}"/>
         </Grid>
         <Expander Margin="0,18,0,0" Header="Advanced options">
             <StackPanel Margin="0,10,0,0">
                 <CheckBox x:Name="SelectRelease" Content="Select a specific release" Checked="OptionsChanged" Unchecked="OptionsChanged"/>
                 <TextBlock Margin="24,3,0,10" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="Choose a specific AdGuard Home release interactively in the community updater."/>
+                <TextBlock x:Name="BetaChannelNotice" Margin="24,0,0,10" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="A beta installation was detected. Release selection is required so the updater cannot silently switch you to a different channel." Visibility="Collapsed"/>
                 <CheckBox x:Name="IgnoreFreeSpace" Content="Ignore free-space check — HIGH RISK" Foreground="{DynamicResource Brush.Warning}" Checked="OptionsChanged" Unchecked="OptionsChanged"/>
                 <TextBlock Margin="24,3,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="This bypasses the updater’s storage check and normal original-file backup. Insufficient storage could leave AdGuard Home damaged or unusable, and recovery may be more difficult."/>
             </StackPanel>

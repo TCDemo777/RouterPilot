@@ -12,6 +12,10 @@ namespace RouterPilot.Models
         public string Radio { get; set; } = "-";
         public string Channel { get; set; } = "-";
         public string ChannelWidth { get; set; } = "N/A";
+        public string RxLinkRate { get; set; } = "N/A";
+        public string TxLinkRate { get; set; } = "N/A";
+        public string WirelessGeneration { get; set; } = "Unknown";
+        public int? SpatialStreams { get; set; }
 
         public string SignalQuality
         {
@@ -26,6 +30,18 @@ namespace RouterPilot.Models
         public string DisplayIpAddress => Useful(IpAddress) ? IpAddress : "—";
         public string DisplayMacAddress => Useful(MacAddress) ? MacAddress : "—";
         public string DisplaySignal => Useful(Signal) ? Signal : "—";
+
+        // Presentation-only placement for the Wi-Fi signal map. It is derived
+        // solely from an observed RSSI and remains null when none was supplied.
+        public double? SignalStrengthPercent
+        {
+            get
+            {
+                string numeric = Signal.Replace("dBm", string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
+                if (!int.TryParse(numeric, out int dbm)) return null;
+                return Math.Clamp((dbm + 90d) / 60d * 100d, 0d, 100d);
+            }
+        }
 
         public static bool Useful(string? value) => !string.IsNullOrWhiteSpace(value) &&
             !value.Equals("-", StringComparison.OrdinalIgnoreCase) &&

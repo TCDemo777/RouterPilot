@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using RouterPilot.Models;
@@ -1364,6 +1365,10 @@ namespace RouterPilot.Views
                     Analytics_Click(this, new RoutedEventArgs());
                     break;
 
+                case "timeline":
+                    Timeline_Click(this, new RoutedEventArgs());
+                    break;
+
                 case "network-health":
                     NavigateToNetworkSection("health");
                     break;
@@ -1387,6 +1392,10 @@ namespace RouterPilot.Views
                 case "wifi":
                 case "dhcp":
                     NavigateToNetworkSection(target);
+                    break;
+
+                case "port-forward":
+                    NavigateToNetworkSection("port-forward");
                     break;
 
                 case "health":
@@ -1508,6 +1517,7 @@ namespace RouterPilot.Views
                 case "router-logs": NavigateToRouterLogs(); break;
                 case "settings": NavigationSettings_Click(this, new RoutedEventArgs()); break;
                 case "health": NavigateToHealthTarget("network"); break;
+                case "network-map": NavigateToNetworkSection("map"); break;
                 case "vpn": Vpn_Click(this, new RoutedEventArgs()); break;
                 case "wifi": case "dhcp": case "port-forward":
                     NavigateToNetworkSection(result.NavigationTarget);
@@ -1624,6 +1634,14 @@ namespace RouterPilot.Views
                 NetworkButton);
         }
 
+        private void Wifi_Click(object sender, RoutedEventArgs e)
+        {
+            var view = new NetworkView();
+            PageContent.Content = view;
+            SelectNavigationButton(WifiButton);
+            view.NavigateToSection("wifi");
+        }
+
         private void Router_Click(object sender, RoutedEventArgs e)
         {
             PageContent.Content = new RouterView();
@@ -1696,11 +1714,30 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
-            PageContent.Content =
-                new GlobalSearchView();
+            OpenGlobalSearch();
+        }
 
-            SelectNavigationButton(
-                SearchButton);
+        private void OpenGlobalSearch()
+        {
+            var search = new GlobalSearchView();
+            PageContent.Content = search;
+            SelectNavigationButton(SearchButton);
+            _ = Dispatcher.BeginInvoke(search.FocusSearch, System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        public void CloseGlobalSearch()
+        {
+            if (PageContent.Content is GlobalSearchView)
+                Overview_Click(this, new RoutedEventArgs());
+        }
+
+        private void DashboardWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                OpenGlobalSearch();
+                e.Handled = true;
+            }
         }
 
         private void Notification_Click(
@@ -1742,6 +1779,7 @@ namespace RouterPilot.Views
                 ProtectionButton,
                 AnalyticsButton,
                 NetworkButton,
+                WifiButton,
                 RouterButton,
                 VpnButton,
                 ApplicationsButton,
@@ -1771,9 +1809,6 @@ namespace RouterPilot.Views
                         : _unselectedNavigationForeground;
             }
 
-            HeaderDestination.Text = selectedButton == NetworkHealthButton
-                ? "Network Health"
-                : selectedButton.Content as string ?? "RouterPilot";
         }
 
         private void ProtectionStateNotifier_StateChanged(

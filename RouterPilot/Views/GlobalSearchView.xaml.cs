@@ -33,6 +33,13 @@ namespace RouterPilot.Views
             Loaded -= GlobalSearchView_Loaded;
             if (Application.Current.MainWindow?.DataContext is DashboardViewModel dashboard) _viewModel.Attach(dashboard);
             ClientRefreshNotifier.ProfileStateChanged += ClientRefreshNotifier_ProfileStateChanged;
+            FocusSearch();
+        }
+
+        public void FocusSearch()
+        {
+            SearchBox.Focus();
+            System.Windows.Input.Keyboard.Focus(SearchBox);
         }
 
         private void GlobalSearchView_Unloaded(object sender, RoutedEventArgs e) =>
@@ -63,8 +70,8 @@ namespace RouterPilot.Views
             }
             else if (e.Key == System.Windows.Input.Key.Escape)
             {
-                _viewModel.SearchText = string.Empty;
-                ResultsList.SelectedItem = null;
+                if (Application.Current.MainWindow is DashboardWindow dashboard)
+                    dashboard.CloseGlobalSearch();
                 e.Handled = true;
             }
         }
@@ -72,7 +79,12 @@ namespace RouterPilot.Views
         private void ResultsList_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
             if (e.Key == System.Windows.Input.Key.Enter && ResultsList.SelectedItem is GlobalSearchResult result) { Navigate(result); e.Handled = true; }
-            if (e.Key == System.Windows.Input.Key.Escape) { _viewModel.SearchText = string.Empty; ResultsList.SelectedItem = null; SearchBox.Focus(); e.Handled = true; }
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                if (Application.Current.MainWindow is DashboardWindow dashboard)
+                    dashboard.CloseGlobalSearch();
+                e.Handled = true;
+            }
         }
 
         private void Navigate(GlobalSearchResult result)

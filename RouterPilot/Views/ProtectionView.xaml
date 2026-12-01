@@ -981,7 +981,7 @@
 
             <TabItem Header="Protection">
                 <ScrollViewer x:Name="ProtectionScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,24,24">
+                    <StackPanel Margin="0,18,24,24">
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.Core}"/>
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.ConfigurationDetails}"/>
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.DnsManagement}"/>
@@ -991,7 +991,7 @@
 
             <TabItem x:Name="InsightsTab" Header="Insights">
                 <ScrollViewer x:Name="InsightsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,24,24">
+                    <StackPanel Margin="0,18,24,24">
                         <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}"
                                    Text="Read-only AdGuard Home activity and protection statistics." />
 
@@ -1094,7 +1094,7 @@
 
             <TabItem Header="Filters">
                 <ScrollViewer x:Name="FiltersScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,24,24">
+                    <StackPanel Margin="0,18,24,24">
                         <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}"
                                    Text="Read-only DNS filtering configuration and custom rules reported by AdGuard Home." />
 
@@ -1176,7 +1176,7 @@
 
             <TabItem Header="Blocklists">
                 <ScrollViewer x:Name="BlocklistsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,24,24">
+                    <StackPanel Margin="0,18,24,24">
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Blocklists"/>
                             <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
@@ -1236,19 +1236,19 @@
 
             <TabItem Header="Blocked Services">
                 <ScrollViewer x:Name="BlockedServicesScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ContentControl Margin="0,0,24,24" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.BlockedServices}"/>
+                    <ContentControl Margin="0,18,24,24" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.BlockedServices}"/>
                 </ScrollViewer>
             </TabItem>
 
             <TabItem Header="Schedules">
                 <ScrollViewer x:Name="SchedulesScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ContentControl Margin="0,0,24,24" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.Schedules}"/>
+                    <ContentControl Margin="0,18,24,24" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.Schedules}"/>
                 </ScrollViewer>
             </TabItem>
 
             <TabItem x:Name="ExposureTab" Header="Firewall &amp; Inbound Access" Visibility="Collapsed">
                 <ScrollViewer x:Name="ExposureScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,24,24">
+                    <StackPanel Margin="0,18,24,24">
                         <TextBlock Margin="0,0,0,6" Style="{DynamicResource Text.SectionTitle}" Text="Inbound forwarding summary"/>
                         <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
                                    Text="Read-only forwarding facts from the router. A configured mapping is not proof that a service is reachable from the public Internet."/>

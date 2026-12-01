@@ -5,17 +5,26 @@ namespace RouterPilot.Views;
 
 public partial class AdGuardHomeUpdateDialog : Window, System.ComponentModel.INotifyPropertyChanged
 {
-    public AdGuardHomeUpdateDialog(string installedVersion, string latestVersion)
+    public AdGuardHomeUpdateDialog(string installedVersion, string latestVersion, bool installedPrerelease = false)
     {
         InstalledVersion = installedVersion;
         LatestVersion = latestVersion;
+        InstalledPrerelease = installedPrerelease;
         InitializeComponent();
         DataContext = this;
+        if (InstalledPrerelease)
+        {
+            SelectRelease.IsChecked = true;
+            SelectRelease.IsEnabled = false;
+            BetaChannelNotice.Visibility = Visibility.Visible;
+        }
         OptionsChanged(this, new RoutedEventArgs());
     }
 
     public string InstalledVersion { get; }
     public string LatestVersion { get; }
+    public bool InstalledPrerelease { get; }
+    public string LatestVersionLabel => InstalledPrerelease ? "LATEST BETA" : "LATEST STABLE";
     public bool SelectSpecificRelease => SelectRelease.IsChecked == true;
     public bool IgnoreFreeSpaceCheck => IgnoreFreeSpace.IsChecked == true;
     public string CommandPreview => AdGuardHomeUpdaterCommand.Build(SelectSpecificRelease, IgnoreFreeSpaceCheck);

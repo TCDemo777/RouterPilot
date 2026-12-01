@@ -5,10 +5,12 @@
         Title="RouterPilot"
         Width="1120"
         Height="820"
+        WindowState="Maximized"
         MinWidth="900"
         MinHeight="720"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource Brush.WindowBackground}">
+        Background="{DynamicResource Brush.WindowBackground}"
+        PreviewKeyDown="DashboardWindow_PreviewKeyDown">
     <Window.Resources>
         <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
             <Setter Property="Height" Value="38"/>
@@ -76,43 +78,23 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Image Width="44" Height="44" Margin="14,6" HorizontalAlignment="Left" Stretch="Uniform" Source="/Assets/RouterPilotLogo.png"/>
-                <TextBlock Grid.Column="1"
-                           VerticalAlignment="Center"
-                           FontSize="18"
-                           FontWeight="Bold"
-                           Foreground="{DynamicResource Brush.TextPrimary}"
-                           Text="RouterPilot" />
+                <Image Width="34" Height="34" Margin="12,0,9,0" HorizontalAlignment="Left" VerticalAlignment="Center" Stretch="Uniform" Source="/Assets/RouterPilotLogo.png"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}" Text="RouterPilot" />
+                </StackPanel>
             </Grid>
         </Border>
 
         <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
-            <Grid Margin="20,0">
+            <Grid Margin="18,0,16,0">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="HeaderDestination" FontSize="16" FontWeight="SemiBold" Text="Overview"/>
-                    <TextBlock x:Name="HeaderVersion" Margin="0,1,0,0" FontSize="11" Style="{DynamicResource Text.Muted}"/>
-                </StackPanel>
-                <Border Grid.Column="1" Width="200" Margin="16,0,8,0" Padding="8,2" Style="{StaticResource StatusPill}" VerticalAlignment="Center">
-                    <StackPanel>
-                        <TextBlock Style="{DynamicResource Text.CardCaption}" Text="MANAGING"/>
-                        <TextBlock FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding CurrentRouterProfileName, TargetNullValue=Selected router}" ToolTip="{Binding CurrentRouterProfileName}"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{DynamicResource Text.Muted}" TextTrimming="CharacterEllipsis" Text="{Binding RouterModel}"/>
-                            <TextBlock Grid.Column="1" Margin="5,0,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding RouterStatusText}"/>
-                        </Grid>
-                    </StackPanel>
-                </Border>
-                <Button Grid.Column="2" Padding="12,5" ToolTip="Open Network Health" Click="NetworkHealth_Click">
-                    <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,7,0" Fill="{Binding NetworkHealthViewColour}"/><TextBlock FontWeight="SemiBold" Foreground="{Binding NetworkHealthViewColour}" Text="{Binding NetworkHealthView.OverallStatus}"/></StackPanel>
+                <TextBlock x:Name="HeaderVersion" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                <Button Grid.Column="2" Padding="10,5" ToolTip="Open Network Health" Click="NetworkHealth_Click">
+                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Margin="0,0,6,0" Fill="{Binding NetworkHealthViewColour}"/><TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{Binding NetworkHealthViewColour}" Text="{Binding NetworkHealthView.OverallStatus}"/></StackPanel>
                 </Button>
             </Grid>
         </Border>
@@ -125,18 +107,66 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0"
-                           Margin="14,14,14,8"
-                           FontSize="12"
+                           Margin="14,12,14,6"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           Text="ACTIVE ROUTER"/>
+
+                <Border Grid.Row="1"
+                        Margin="14,0,14,8"
+                        Padding="10,9"
+                        Background="{DynamicResource Brush.SurfaceMuted}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Margin="0,1,9,0"
+                                   VerticalAlignment="Top"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16"
+                                   Foreground="{DynamicResource Brush.Primary}"
+                                   Text="&#xE7F4;"/>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}"
+                                       Text="{Binding CurrentRouterProfileName, TargetNullValue=Selected router}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding CurrentRouterProfileName}"/>
+                            <TextBlock Margin="0,1,0,0"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextSecondary}"
+                                       Text="{Binding RouterModel}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding RouterModel}"/>
+                            <StackPanel Margin="0,5,0,0" Orientation="Horizontal">
+                                <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding RouterStatusColour}"/>
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{Binding RouterStatusColour}" Text="{Binding RouterStatusText}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <TextBlock Grid.Row="2"
+                           Margin="14,3,14,6"
+                           FontSize="10"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource Brush.TextMuted}"
                            Text="NAVIGATION"/>
 
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,0,4">
                     <TextBlock Margin="18,2,0,2" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="HOME"/>
                     <Button x:Name="OverviewButton"
@@ -166,6 +196,8 @@
                             Background="Transparent"
                             Content="Network"
                             Click="Network_Click"/>
+
+                    <Button x:Name="WifiButton" Style="{StaticResource SidebarNavigationButton}" Background="Transparent" Content="Wi-Fi" Click="Wifi_Click"/>
 
                     <Button x:Name="RouterButton"
                             Style="{StaticResource SidebarNavigationButton}"
@@ -272,7 +304,7 @@
                 </StackPanel>
                 </ScrollViewer>
 
-                <Border Grid.Row="2" BorderBrush="#3A424C" BorderThickness="0,1,0,0" Padding="0,6,0,6">
+                <Border Grid.Row="4" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="0,6,0,6">
                     <Button x:Name="AboutButton"
                             Style="{StaticResource SidebarNavigationButton}"
                             Background="Transparent"

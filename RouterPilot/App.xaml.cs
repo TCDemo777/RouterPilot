@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Windows;
 using RouterPilot.Models;
@@ -27,6 +28,12 @@ namespace RouterPilot
 
         protected override async void OnStartup(StartupEventArgs e)
         {
+            // Temporary Analytics runtime diagnostic. Removed after the chart
+            // control has been verified against the configured router.
+            DispatcherUnhandledException += (_, args) =>
+                File.WriteAllText(Path.Combine(Path.GetTempPath(), "RouterPilot-analytics-crash.txt"), args.Exception.ToString());
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+                File.WriteAllText(Path.Combine(Path.GetTempPath(), "RouterPilot-analytics-crash.txt"), args.ExceptionObject.ToString() ?? string.Empty);
             base.OnStartup(e);
 
             try

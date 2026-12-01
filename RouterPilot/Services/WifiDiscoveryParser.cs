@@ -12,6 +12,28 @@ namespace RouterPilot.Services;
 /// </summary>
 internal static class WifiDiscoveryParser
 {
+    internal sealed record StationTelemetry(string Mac, int? RssiDbm, string RxRate, string TxRate, string Generation, string ChannelWidth, int? SpatialStreams);
+
+    public static Dictionary<string, StationTelemetry> ParseIwinfoAssocList(string output)
+    {
+        var result = new Dictionary<string, StationTelemetry>(StringComparer.OrdinalIgnoreCase);
+        string mac = string.Empty; int? rssi = null; string rx = "N/A", tx = "N/A", generation = "Unknown", width = "N/A"; int? streams = null;
+        void Save(){ if(!Regex.IsMatch(mac,@"^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")) return; result[ClientIdentity.NormalizeMac(mac)]=new(mac,rssi,rx,tx,generation,width,streams); }
+        foreach(string line in output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))
+        {
+            Match station=Regex.Match(line,@"^\s*((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})\s+(-?\d+)\s+dBm",RegexOptions.IgnoreCase);
+            if(station.Success){ Save(); mac=station.Groups[1].Value; rssi=int.Parse(station.Groups[2].Value); rx=tx="N/A"; generation="Unknown"; width="N/A"; streams=null; continue; }
+            Match rate=Regex.Match(line,@"\b(RX|TX):\s*([\d.]+\s*MBit/s)(?:,\s*(.*?))?(?:\s{2,}\d+\s+Pkts\.)?$",RegexOptions.IgnoreCase);
+            if(!rate.Success) continue;
+            string details=rate.Groups[3].Value; string formatted=rate.Groups[2].Value.Trim();
+            if(rate.Groups[1].Value.Equals("RX",StringComparison.OrdinalIgnoreCase)) rx=formatted; else tx=formatted;
+            Match mcs=Regex.Match(details,@"\b(EHT|HE|VHT)?-?MCS\s+\d+",RegexOptions.IgnoreCase);
+            if(mcs.Success) generation=mcs.Groups[1].Value.ToUpperInvariant() switch { "EHT"=>"Wi-Fi 7 (observed)","HE"=>"Wi-Fi 6 (observed)","VHT"=>"Wi-Fi 5 (observed)",_=>"Wi-Fi 4 (observed)" };
+            Match w=Regex.Match(details,@"\b(20|40|80|160|320)\s*MHz\b",RegexOptions.IgnoreCase); if(w.Success)width=$"{w.Groups[1].Value} MHz";
+            Match nss=Regex.Match(details,@"\b(?:HE-|EHT-)?NSS\s+(\d+)",RegexOptions.IgnoreCase); if(nss.Success&&int.TryParse(nss.Groups[1].Value,out int count))streams=count;
+        }
+        Save(); return result;
+    }
     public static List<WifiRadioInfo> ParseConfiguredNetworks(string output)
     {
         var networks = new List<WifiRadioInfo>();

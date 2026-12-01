@@ -558,6 +558,7 @@ namespace RouterPilot.Services
             // a second source for drivers that do expose a station table.
             await EnrichWifiClientsFromHostapdAsync(networks);
             await EnrichWifiClientsFromStationDumpAsync(networks);
+            await EnrichWifiClientsFromIwinfoAsync(networks);
 
             Debug.WriteLine(
                 $"[WiFiDiscovery] stage=complete records={networks.Count} " +
@@ -1492,6 +1493,43 @@ namespace RouterPilot.Services
                     signal,
                     leases);
             }
+        }
+
+        private async Task EnrichWifiClientsFromIwinfoAsync(List<WifiRadioInfo> networks)
+        {
+            string command = "for iface in $(iw dev 2>/dev/null | awk '$1 == \"Interface\" {print $2}'); do " +
+                "ssid=$(iw dev \"$iface\" info 2>/dev/null | sed -n 's/^[[:space:]]*ssid //p' | head -n1); " +
+                "printf '\\n@@IFACE|%s|%s\\n' \"$iface\" \"$ssid\"; iwinfo \"$iface\" assoclist 2>/dev/null; done";
+            IReadOnlyList<string> interfaces = networks.Select(n => n.Interface).Where(WifiClientInfo.Useful).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            Debug.WriteLine($"[WiFiRSSI] iwinfo invoked=yes interfaces={interfaces.Count}");
+            string output = await _ssh.RunCommandAsync(command);
+            Debug.WriteLine($"[WiFiRSSI] iwinfo command=completed outputChars={output.Length}");
+            string currentInterface = string.Empty, currentSsid = string.Empty;
+            var stationBlock = new StringBuilder();
+            int records=0, parsed=0, matched=0, published=0;
+            void Flush()
+            {
+                var telemetry=WifiDiscoveryParser.ParseIwinfoAssocList(stationBlock.ToString()); records+=telemetry.Count; parsed+=telemetry.Values.Count(t=>t.RssiDbm.HasValue);
+                WifiRadioInfo? network=FindStationNetwork(networks,currentInterface,currentSsid);
+                if(network is null)return;
+                foreach(var item in telemetry.Values)
+                {
+                    string mac=ClientIdentity.NormalizeMac(item.Mac);
+                    WifiClientInfo? client=networks.SelectMany(n=>n.Clients).FirstOrDefault(c=>ClientIdentity.NormalizeMac(c.MacAddress)==mac);
+                    if(client is not null)matched++;
+                    else { client=new WifiClientInfo{MacAddress=item.Mac,Name="Unknown device"}; network.Clients.Add(client); }
+                    if(item.RssiDbm is int dbm && !WifiClientInfo.Useful(client.Signal)){client.Signal=$"{dbm} dBm";published++;}
+                    client.Interface=currentInterface;client.Ssid=WifiClientInfo.Useful(currentSsid)?currentSsid:network.Ssid;client.Band=network.Band;
+                    client.RxLinkRate=item.RxRate;client.TxLinkRate=item.TxRate;client.WirelessGeneration=item.Generation;client.ChannelWidth=item.ChannelWidth;client.SpatialStreams=item.SpatialStreams;
+                }
+            }
+            foreach(string line in output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))
+            {
+                if(line.StartsWith("@@IFACE|",StringComparison.Ordinal)){Flush();stationBlock.Clear();string[] h=line.Split('|',3);currentInterface=h.Length>1?h[1]:"";currentSsid=h.Length>2?h[2]:"";continue;}
+                stationBlock.AppendLine(line);
+            }
+            Flush();
+            Debug.WriteLine($"[WiFiRSSI] iwinfo records={records} rssiParsed={parsed} identitiesMatched={matched} observationsPublished={published}");
         }
 
 

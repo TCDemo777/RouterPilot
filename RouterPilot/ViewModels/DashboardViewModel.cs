@@ -26,6 +26,11 @@ namespace RouterPilot.ViewModels
         private const int TrafficSampleIntervalSeconds = 2;
         private const int QueryHistoryCapacity = 120;
         private string _queryHistoryTimeUnits = "hours";
+        private readonly ObservableCollection<WifiSignalMapPoint> _wifiSignalMapPoints = new();
+        private readonly ObservableCollection<double> _wifi24Distribution = [0];
+        private readonly ObservableCollection<double> _wifi5Distribution = [0];
+        private readonly ObservableCollection<double> _wifi6Distribution = [0];
+        private readonly ObservableCollection<double> _wifiUnknownDistribution = [0];
 
         //
         // Router
@@ -548,7 +553,17 @@ namespace RouterPilot.ViewModels
         public ObservableCollection<string> AdGuardSessionEvents { get; } = new();
         public string AdGuardSessionQueriesDisplay => _adGuardSessionSamples == 0 ? "—" : _adGuardSessionQueries.ToString("N0");
         public string AdGuardSessionBlockedDisplay => _adGuardSessionSamples == 0 ? "—" : _adGuardSessionBlocked.ToString("N0");
+        public string AdGuardSessionAllowedDisplay => _adGuardSessionSamples == 0 ? "—" : (_adGuardSessionQueries - _adGuardSessionBlocked).ToString("N0");
         public string AdGuardSessionBlockRateDisplay => _adGuardSessionSamples == 0 ? "—" : _adGuardSessionQueries == 0 ? "0.0%" : $"{(double)_adGuardSessionBlocked / _adGuardSessionQueries * 100:0.0}%";
+        public double AdGuardSessionBlockRatePercent => _adGuardSessionSamples == 0 || _adGuardSessionQueries == 0
+            ? 0d
+            : Math.Clamp((double)_adGuardSessionBlocked / _adGuardSessionQueries * 100d, 0d, 100d);
+        public bool HasAdGuardSessionData => IsAdGuardAvailable && _adGuardSessionSamples > 0;
+        public string AdGuardSessionInsight => !HasAdGuardSessionData
+            ? "DNS session data is unavailable until a valid protection observation is received."
+            : _adGuardSessionQueries == 0
+                ? "No DNS requests were observed in this session."
+                : $"{AdGuardSessionBlockRatePercent:0.#}% of observed DNS requests were blocked.";
         public string AdGuardSessionSamplesDisplay => _adGuardSessionSamples.ToString("N0");
         public string AdGuardSessionDurationDisplay => _adGuardSessionStarted is null ? "—" : FormatSessionDuration(DateTime.Now - _adGuardSessionStarted.Value);
         public string AdGuardSessionHistoryDisplay => AdGuardSessionEvents.Count == 0 ? "No Protection state changes observed this session." : string.Join("\n", AdGuardSessionEvents);
@@ -587,6 +602,18 @@ namespace RouterPilot.ViewModels
         {
             get;
         } = new();
+
+        public bool HasMostBlockedDomain =>
+            IsAdGuardAvailable && TopBlockedDomains.Count > 0;
+
+        public string MostBlockedDomainName =>
+            TopBlockedDomains.FirstOrDefault()?.Name ??
+            RouterPilotStatusPresentation.NotAvailable;
+
+        public string MostBlockedDomainCountDisplay =>
+            TopBlockedDomains.FirstOrDefault() is { } item
+                ? $"{item.Count:N0} blocked"
+                : RouterPilotStatusPresentation.NotAvailable;
 
 
         //
@@ -799,6 +826,11 @@ namespace RouterPilot.ViewModels
                         $"Upload: {point.Model:0.00} Mbps"
                 }
             };
+
+            WifiSignalMapSeries = [new ScatterSeries<WifiSignalMapPoint> { Name = "Observed devices", Values = _wifiSignalMapPoints, GeometrySize = 14, Mapping = (point, _) => new Coordinate(point.BandPosition, point.SignalDbm), XToolTipLabelFormatter = point => point.Model is WifiSignalMapPoint item ? $"{item.Name} · {item.Band} · {item.Ssid}" : "Observed device", YToolTipLabelFormatter = point => point.Model is WifiSignalMapPoint item ? $"Signal: {item.Signal} ({item.SignalQuality})" : "Signal unavailable" }];
+            WifiSignalMapXAxes = [new Axis { MinLimit = 0.5, MaxLimit = 3.5, MinStep = 1, ForceStepToMin = true, Labeler = value => value switch { 1 => "2.4 GHz", 2 => "5 GHz", 3 => "6 GHz", _ => "Unknown" } }];
+            WifiSignalMapYAxes = [new Axis { Name = "Observed RSSI (dBm)", MinLimit = -90, MaxLimit = -30, MinStep = 10, ForceStepToMin = true, Labeler = value => $"{value:0} dBm" }];
+            WifiBandDistributionSeries = [new PieSeries<double> { Name = "2.4 GHz", Values = _wifi24Distribution, InnerRadius = 55 }, new PieSeries<double> { Name = "5 GHz", Values = _wifi5Distribution, InnerRadius = 55 }, new PieSeries<double> { Name = "6 GHz", Values = _wifi6Distribution, InnerRadius = 55 }, new PieSeries<double> { Name = "Unknown", Values = _wifiUnknownDistribution, InnerRadius = 55 }];
 
             NetworkTrafficXAxes = new Axis[]
             {
@@ -1069,7 +1101,14 @@ namespace RouterPilot.ViewModels
         public ObservableCollection<WifiRadioInfo> WifiNetworks { get; } = new();
         public ObservableCollection<WifiSignalQualitySummary> WifiSignalQuality { get; } = new();
         public ObservableCollection<WifiWeakClientInfo> WeakWifiClients { get; } = new();
+        public ISeries[] WifiSignalMapSeries { get; }
+        public IEnumerable<WifiSignalMapPoint> WifiSignalMapPoints => _wifiSignalMapPoints;
+        public Axis[] WifiSignalMapXAxes { get; }
+        public Axis[] WifiSignalMapYAxes { get; }
+        public ISeries[] WifiBandDistributionSeries { get; }
         public int WifiClientsWithSignal { get; private set; }
+        public int WifiClientsWithoutSignal => Math.Max(0, WifiUniqueClientTotal - WifiClientsWithSignal);
+        public string WifiMapDiagnosticSummary => $"{WifiUniqueClientTotal} wireless devices · {_wifiSignalMapPoints.Count} plotted · {WifiClientsWithoutSignal} signal unavailable";
         public int WifiClientTotal { get; private set; }
         public bool HasWifiNetworks => WifiNetworks.Count > 0;
         public bool HasWeakWifiClients => WeakWifiClients.Count > 0;
@@ -1122,7 +1161,7 @@ namespace RouterPilot.ViewModels
         public string PortForwardingSummaryDetail => !PortForwardingSupported
             ? "RouterPilot could not read port-forwarding configuration for this router session."
             : PortForwardRules.Count == 0
-                ? "No configured inbound mappings were reported by the router."
+                ? "No rules were returned by the router interface. Rules configured through LuCI may not be included."
                 : "Configured mappings are not proof of external reachability.";
 
         // Firewall & Inbound Access is intentionally limited to the authoritative
@@ -1267,6 +1306,16 @@ namespace RouterPilot.ViewModels
             Wifi5ClientTotal = uniqueClients.Count(item => item.Network.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase));
             Wifi6ClientTotal = uniqueClients.Count(item => item.Network.Band.StartsWith("6", StringComparison.OrdinalIgnoreCase));
             WifiGuestClientTotal = uniqueClients.Count(item => item.Network.IsVerifiedGuestNetwork);
+            _wifi24Distribution[0] = Wifi24ClientTotal;
+            _wifi5Distribution[0] = Wifi5ClientTotal;
+            _wifi6Distribution[0] = Wifi6ClientTotal;
+            _wifiUnknownDistribution[0] = uniqueClients.Count - Wifi24ClientTotal - Wifi5ClientTotal - Wifi6ClientTotal;
+            _wifiSignalMapPoints.Clear();
+            foreach ((WifiRadioInfo network, WifiClientInfo client, int signal) in uniqueClients.Where(item => item.Signal != int.MinValue))
+            {
+                double band = network.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase) ? 1 : network.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase) ? 2 : network.Band.StartsWith("6", StringComparison.OrdinalIgnoreCase) ? 3 : 3.25;
+                _wifiSignalMapPoints.Add(new WifiSignalMapPoint(client.Name, network.Band, network.Ssid, client.DisplayIpAddress, client.DisplaySignal, client.SignalQuality, band, signal, client.WirelessGeneration, client.RxLinkRate, client.TxLinkRate, client.DisplayMacAddress, client.Channel, client.ChannelWidth));
+            }
             List<(WifiRadioInfo Network, WifiClientInfo Client, int Signal)> samples = clients
                 .Where(item => item.Signal != int.MinValue)
                 .ToList();
@@ -1300,6 +1349,8 @@ namespace RouterPilot.ViewModels
             }
 
             OnPropertyChanged(nameof(WifiClientsWithSignal));
+            OnPropertyChanged(nameof(WifiClientsWithoutSignal));
+            OnPropertyChanged(nameof(WifiMapDiagnosticSummary));
             OnPropertyChanged(nameof(WifiClientTotal));
             OnPropertyChanged(nameof(WifiSignalAvailabilityDisplay));
             OnPropertyChanged(nameof(HasWeakWifiClients));
@@ -1339,6 +1390,7 @@ namespace RouterPilot.ViewModels
             DhcpSnapshot snapshot,
             IReadOnlyDictionary<string, ClientProfile> profiles)
         {
+            ApplyObservedLeaseNames(snapshot.Reservations, snapshot.Leases);
             _displayNames.UpdateRouterReservations(snapshot.Reservations);
             ApplyDhcpProfileCorrelation(snapshot.Leases, profiles);
             ApplyDhcpProfileCorrelation(snapshot.Reservations, profiles);
@@ -1521,6 +1573,32 @@ namespace RouterPilot.ViewModels
                 lease.IsFavourite = profile.IsFavorite;
                 if (string.IsNullOrWhiteSpace(lease.ConfiguredName) && IsUnavailableDhcpName(lease.Hostname) && !string.IsNullOrWhiteSpace(profile.Nickname)) lease.ClientName = profile.Nickname;
                 if (!string.IsNullOrWhiteSpace(profile.Category)) lease.DeviceType = profile.Category;
+            }
+        }
+
+        private static void ApplyObservedLeaseNames(
+            IEnumerable<DhcpReservationInfo> reservations,
+            IEnumerable<DhcpLeaseInfo> leases)
+        {
+            Dictionary<string, DhcpLeaseInfo> leasesByMac = leases
+                .Where(lease => ClientIdentity.IsMacKey(lease.MacAddress))
+                .GroupBy(lease => ClientIdentity.NormalizeMac(lease.MacAddress), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+            foreach (DhcpReservationInfo reservation in reservations)
+            {
+                // Never replace a configured UCI/GL.iNet name.  An observed
+                // lease name is presentation-only and is accepted solely on an
+                // exact MAC match, the same identity used by View client.
+                if (!string.IsNullOrWhiteSpace(reservation.ConfiguredName) ||
+                    !IsUnavailableDhcpName(reservation.Hostname) ||
+                    !leasesByMac.TryGetValue(ClientIdentity.NormalizeMac(reservation.MacAddress), out DhcpLeaseInfo? lease))
+                    continue;
+
+                string observedName = !IsUnavailableDhcpName(lease.ClientName)
+                    ? lease.ClientName
+                    : lease.Hostname;
+                if (!IsUnavailableDhcpName(observedName)) reservation.Hostname = observedName;
             }
         }
 
@@ -1712,7 +1790,11 @@ namespace RouterPilot.ViewModels
         {
             OnPropertyChanged(nameof(AdGuardSessionQueriesDisplay));
             OnPropertyChanged(nameof(AdGuardSessionBlockedDisplay));
+            OnPropertyChanged(nameof(AdGuardSessionAllowedDisplay));
             OnPropertyChanged(nameof(AdGuardSessionBlockRateDisplay));
+            OnPropertyChanged(nameof(AdGuardSessionBlockRatePercent));
+            OnPropertyChanged(nameof(HasAdGuardSessionData));
+            OnPropertyChanged(nameof(AdGuardSessionInsight));
             OnPropertyChanged(nameof(AdGuardSessionSamplesDisplay));
             OnPropertyChanged(nameof(AdGuardSessionDurationDisplay));
             OnPropertyChanged(nameof(AdGuardSessionHistoryDisplay));
@@ -1797,6 +1879,7 @@ namespace RouterPilot.ViewModels
             ReplaceCollection(
                 TopBlockedDomains,
                 statistics.TopBlockedDomains);
+            NotifyAdGuardRankings();
         }
 
         public void UpdateRankingsFromQueryLog(
@@ -1890,6 +1973,15 @@ namespace RouterPilot.ViewModels
                                 item.Name,
                                 item.Count)));
             }
+
+            NotifyAdGuardRankings();
+        }
+
+        private void NotifyAdGuardRankings()
+        {
+            OnPropertyChanged(nameof(HasMostBlockedDomain));
+            OnPropertyChanged(nameof(MostBlockedDomainName));
+            OnPropertyChanged(nameof(MostBlockedDomainCountDisplay));
         }
 
         private static AdGuardRankedItem CreateRankedItem(
@@ -1974,6 +2066,7 @@ namespace RouterPilot.ViewModels
             TopClients.Clear();
             TopQueriedDomains.Clear();
             TopBlockedDomains.Clear();
+            NotifyAdGuardRankings();
 
             _adGuardPreviousQueries = null;
             _adGuardPreviousBlocked = null;
@@ -2334,10 +2427,13 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(AdGuardQueriesDisplay));
             OnPropertyChanged(nameof(AdGuardBlockedDisplay));
             OnPropertyChanged(nameof(AdGuardBlockRateDisplay));
+            OnPropertyChanged(nameof(HasAdGuardSessionData));
+            OnPropertyChanged(nameof(AdGuardSessionInsight));
             OnPropertyChanged(nameof(AdGuardLiveStatusText));
             OnPropertyChanged(nameof(TopClientsEmptyText));
             OnPropertyChanged(nameof(TopBlockedDomainsEmptyText));
             OnPropertyChanged(nameof(TopQueriedDomainsEmptyText));
+            NotifyAdGuardRankings();
             RefreshStatusIndicators();
             NotifyRouterHealthChanged();
         }

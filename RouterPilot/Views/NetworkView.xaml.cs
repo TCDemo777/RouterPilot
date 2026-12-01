@@ -39,6 +39,7 @@ namespace RouterPilot.Views
         private CancellationTokenSource? _qualityCancellation;
         private bool _qualityRunning;
         private bool _advancedRefreshing;
+        private bool _dedicatedWifiDestination;
         private bool _mapSelectionFromInput;
         private readonly List<InternetQualityRun> _qualityHistory = new();
         private InternetQualityRun? _latestQualityRun;
@@ -49,6 +50,11 @@ namespace RouterPilot.Views
         public NetworkView()
         {
             InitializeComponent();
+            WifiRadialMapControl.ViewDeviceDetailsRequested += point =>
+            {
+                if (Application.Current.MainWindow is DashboardWindow dashboard && ClientIdentity.IsMacKey(point.MacAddress))
+                    dashboard.OpenClientDetailsForDeviceIdentity(point.MacAddress);
+            };
             _routerManagerProvider = ((App)Application.Current).Services
                 .GetRequiredService<IRouterManagerProvider>();
             _clientInventory = ((App)Application.Current).Services
@@ -69,14 +75,15 @@ namespace RouterPilot.Views
 
         public void NavigateToSection(string section)
         {
+            _dedicatedWifiDestination = section == "wifi";
             NetworkTabs.SelectedIndex = section switch
             {
                 "map" => 1,
-                "wifi" => 2,
-                "dhcp" => 3,
-                "port-forward" => 4,
-                "health" => 5,
-                "internet-quality" => 6,
+                "wifi" => 0,
+                "dhcp" => 2,
+                "port-forward" => 3,
+                "health" => 4,
+                "internet-quality" => 5,
                 _ => 0
             };
             UpdateNetworkTabVisibility();
@@ -556,11 +563,11 @@ namespace RouterPilot.Views
             }
 
             bool showMap = NetworkTabs.SelectedIndex == 1;
-            bool showWifi = NetworkTabs.SelectedIndex == 2;
-            bool showDhcp = NetworkTabs.SelectedIndex == 3;
-            bool showPortForward = NetworkTabs.SelectedIndex == 4;
-            bool showHealth = NetworkTabs.SelectedIndex == 5;
-            bool showQuality = NetworkTabs.SelectedIndex == 6;
+            bool showWifi = _dedicatedWifiDestination;
+            bool showDhcp = NetworkTabs.SelectedIndex == 2;
+            bool showPortForward = NetworkTabs.SelectedIndex == 3;
+            bool showHealth = NetworkTabs.SelectedIndex == 4;
+            bool showQuality = NetworkTabs.SelectedIndex == 5;
             if (showHealth && _networkHealthView is null)
             {
                 _networkHealthView = new NetworkHealthView();

@@ -9,16 +9,23 @@ public enum AdGuardHomeUpdateStatus
     Unavailable
 }
 
+public enum AdGuardHomeReleaseChannel
+{
+    Stable,
+    Beta
+}
+
 public sealed record AdGuardHomeMaintenanceSnapshot(
     string? InstalledVersion,
     string? LatestStableVersion,
+    AdGuardHomeReleaseChannel ReleaseChannel,
     bool? ServiceRunning,
     AdGuardHomeUpdateStatus UpdateStatus,
     string? ErrorCategory,
     DateTimeOffset? CheckedAt)
 {
     public static readonly AdGuardHomeMaintenanceSnapshot Empty = new(
-        null, null, null, AdGuardHomeUpdateStatus.NotChecked, null, null);
+        null, null, AdGuardHomeReleaseChannel.Stable, null, AdGuardHomeUpdateStatus.NotChecked, null, null);
 }
 
 public sealed record AdGuardHomeRecoveryState(
