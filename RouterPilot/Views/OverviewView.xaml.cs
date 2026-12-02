@@ -25,7 +25,6 @@ namespace RouterPilot.Views
         private readonly DashboardViewModel _dashboard;
         private readonly NotificationCentreViewModel _notificationCentre;
         private readonly DataStatisticsViewModel _dataStatistics;
-        private readonly IDataFreshnessService _freshness;
         private readonly List<OverviewAttentionItem> _attentionItems = [];
         private bool _backupPrivacyWarningAcknowledged;
 
@@ -40,8 +39,6 @@ namespace RouterPilot.Views
                 .GetRequiredService<NotificationCentreViewModel>();
             _dataStatistics = ((App)Application.Current).Services
                 .GetRequiredService<DataStatisticsViewModel>();
-            _freshness = ((App)Application.Current).Services
-                .GetRequiredService<IDataFreshnessService>();
             _refreshAll = refreshAll;
             _dashboardPreferences = ((App)Application.Current).Services
                 .GetRequiredService<DashboardPreferencesService>();
@@ -56,13 +53,11 @@ namespace RouterPilot.Views
                 RefreshHealthCentre();
                 RefreshAttention();
                 RefreshRecentActivity();
-                RefreshFreshness();
                 RefreshTrafficSession();
                 RefreshAdGuardSummary();
                 RefreshDeviceBreakdown();
                 UpdateResponsiveLayout();
                 ((INotifyCollectionChanged)_notificationCentre.Notifications).CollectionChanged += Notifications_CollectionChanged;
-                _freshness.Changed += Freshness_Changed;
                 _dataStatistics.PropertyChanged += DataStatistics_PropertyChanged;
             };
             Unloaded += (_, _) =>
@@ -71,7 +66,6 @@ namespace RouterPilot.Views
                 _dashboard.PropertyChanged -= Dashboard_PropertyChanged;
                 _dashboardPreferences.Changed -= DashboardPreferences_Changed;
                 ((INotifyCollectionChanged)_notificationCentre.Notifications).CollectionChanged -= Notifications_CollectionChanged;
-                _freshness.Changed -= Freshness_Changed;
                 _dataStatistics.PropertyChanged -= DataStatistics_PropertyChanged;
             };
         }
@@ -272,12 +266,6 @@ namespace RouterPilot.Views
             RecentActivityList.ItemsSource = latest;
             RecentActivityEmpty.Visibility = latest.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-
-        private void Freshness_Changed() => Dispatcher.InvokeAsync(RefreshFreshness);
-
-        private void RefreshFreshness() => FreshnessItems.ItemsSource = _freshness.GetAll()
-            .OrderBy(item => item.Source, StringComparer.OrdinalIgnoreCase)
-            .ToList();
 
         private void DataStatistics_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {

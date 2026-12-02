@@ -355,21 +355,22 @@
 
                             <TextBlock Margin="0,18,0,6"
                                        Style="{StaticResource Protection.SectionLabel}"
-                                       Text="PAUSE PRESETS"/>
-                            <WrapPanel>
-                                <Button Style="{StaticResource Protection.ActionButton}"
-                                        Content="30 minutes"
-                                        Command="{Binding Pause30Command}"/>
-                                <Button Style="{StaticResource Protection.ActionButton}"
-                                        Content="1 hour"
-                                        Command="{Binding Pause1HourCommand}"/>
-                                <Button Style="{StaticResource Protection.ActionButton}"
-                                        Content="4 hours"
-                                        Command="{Binding Pause4HoursCommand}"/>
-                                <Button Style="{StaticResource Protection.ActionButton}"
-                                        Content="Until tomorrow"
-                                        Command="{Binding PauseUntilTomorrowCommand}"/>
-                            </WrapPanel>
+                                       Text="PAUSE PROTECTION"/>
+                            <StackPanel Orientation="Horizontal">
+                                <ComboBox Width="170" Margin="0,0,8,0"
+                                          Style="{StaticResource RouterPilot.ComboBox}"
+                                          ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
+                                          ItemsSource="{Binding PauseDurationOptions}"
+                                          SelectedItem="{Binding SelectedPauseDuration, Mode=TwoWay}"
+                                          AutomationProperties.Name="Protection pause duration"/>
+                                <Button Style="{DynamicResource Button.Secondary}" Content="Pause"
+                                        Command="{Binding PauseSelectedCommand}"
+                                        AutomationProperties.Name="Pause AdGuard protection"/>
+                                <Button Margin="8,0,0,0" Style="{DynamicResource Button.Secondary}" Content="Resume protection"
+                                        Command="{Binding ResumeProtectionCommand}"
+                                        ToolTip="Enabled only when AdGuard reports a temporary pause."
+                                        AutomationProperties.Name="Resume AdGuard protection"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -513,9 +514,24 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock VerticalAlignment="Center"
-                                       Style="{DynamicResource Text.Secondary}"
-                                       Text="{Binding BlockedServicesStatus}"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{DynamicResource Text.Secondary}"
+                                           Text="{Binding BlockedServicesStatus}"/>
+                                <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource Brush.Warning}"
+                                           Text="Pending changes · Save to apply."
+                                           AutomationProperties.LiveSetting="Polite">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasPendingBlockedServiceChanges}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
 
                             <WrapPanel Grid.Column="1" Margin="16,0,0,0">
                                 <Button Style="{StaticResource Protection.ActionButton}"
@@ -989,9 +1005,99 @@
                 </ScrollViewer>
             </TabItem>
 
+            <TabItem x:Name="QueryLogTab" Header="Query Log">
+                <Grid Margin="0,18,24,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Style="{StaticResource Protection.Input}"
+                                 Text="{Binding QueryLogSearch, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Search domains, clients or result" AutomationProperties.Name="Search DNS query log"/>
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding QueryLogClientOptions}"
+                                  SelectedItem="{Binding SelectedQueryLogClient, Mode=TwoWay}"
+                                  Style="{StaticResource RouterPilot.ComboBox}"
+                                  ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
+                                  AutomationProperties.Name="Filter DNS queries by client"/>
+                        <ComboBox Grid.Column="4" SelectedValue="{Binding QueryLogResultFilter, Mode=TwoWay}"
+                                  SelectedValuePath="Content" Style="{StaticResource RouterPilot.ComboBox}"
+                                  ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
+                                  AutomationProperties.Name="Filter DNS query result">
+                            <ComboBoxItem Content="All results"/><ComboBoxItem Content="Blocked"/><ComboBoxItem Content="Allowed"/>
+                        </ComboBox>
+                        <Button Grid.Column="6" Style="{DynamicResource Button.Secondary}" Content="Refresh"
+                                Command="{Binding RefreshQueryLogCommand}" IsEnabled="{Binding QueryLogEnabled}"
+                                ToolTip="Refresh is available while AdGuard query logging is enabled."
+                                AutomationProperties.Name="Refresh DNS query log"/>
+                    </Grid>
+                    <TextBlock Grid.Row="1" Margin="0,8,0,8" Style="{DynamicResource Text.Muted}"
+                               Text="{Binding QueryLogStatus}" AutomationProperties.LiveSetting="Polite"/>
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding QueryLogView}"
+                              SelectedItem="{Binding SelectedQueryLogEntry, Mode=TwoWay}"
+                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                              CanUserDeleteRows="False" CanUserSortColumns="True" HeadersVisibility="Column"
+                              GridLinesVisibility="None" EnableRowVirtualization="True"
+                              EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
+                              Background="{DynamicResource Brush.SurfaceMuted}" Foreground="{DynamicResource Brush.TextPrimary}"
+                              BorderBrush="{DynamicResource Brush.Border}" AutomationProperties.Name="Recent DNS queries">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="TIME" Width="150" Binding="{Binding Time}"/>
+                            <DataGridTextColumn Header="CLIENT" Width="220" Binding="{Binding Client}"/>
+                            <DataGridTextColumn Header="DOMAIN" Width="*" Binding="{Binding Domain}"/>
+                            <DataGridTextColumn Header="RESULT" Width="120" Binding="{Binding Status}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <Border Grid.Row="3" Margin="0,10,0,0" Padding="10" Style="{DynamicResource Card.Compact}">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.CardCaption}" Text="SELECTED QUERY"/>
+                                <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding SelectedQueryLogEntry.Domain, TargetNullValue=Select a query to view its details.}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding SelectedQueryLogEntry.Client}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <TextBlock HorizontalAlignment="Right" Text="{Binding SelectedQueryLogEntry.Status}"/>
+                                <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding SelectedQueryLogEntry.Time}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
             <TabItem x:Name="InsightsTab" Header="Insights">
                 <ScrollViewer x:Name="InsightsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,18,24,24">
+                        <Border Margin="0,0,0,12" Padding="14" Style="{DynamicResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="ADGUARD HOME"/>
+                                    <TextBlock Margin="0,4,0,0" FontSize="20" FontWeight="SemiBold"
+                                               Foreground="{Binding AdGuardProtectionStatusColour}"
+                                               Text="{Binding AdGuardProtectionStatusText}"/>
+                                    <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}"
+                                               Text="{Binding AdGuardStatusSubtitle}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                    <TextBlock HorizontalAlignment="Right" Style="{DynamicResource Text.CardCaption}" Text="SERVICE"/>
+                                    <TextBlock Margin="0,4,0,0" HorizontalAlignment="Right" FontWeight="SemiBold"
+                                               Foreground="{Binding AdGuardStatusColour}" Text="{Binding AdGuardStatusText}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                         <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}"
                                    Text="Read-only AdGuard Home activity and protection statistics." />
 
@@ -1010,6 +1116,12 @@
                                 <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="PROTECTION RATE"/>
                                     <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding AdGuardBlockRateDisplay}"/>
                                     <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="DNS requests blocked"/></StackPanel>
+                            </Border>
+                            <Border Width="220" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
+                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="AVERAGE DNS TIME"/>
+                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold"
+                                               Text="{Binding AdGuardAverageProcessingTimeSeconds, StringFormat={}{0:0.000} s, TargetNullValue=—, FallbackValue=—}"/>
+                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="AdGuard processing time"/></StackPanel>
                             </Border>
                         </WrapPanel>
 
@@ -1041,7 +1153,7 @@
                         </Border>
 
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Border Padding="14" Style="{DynamicResource Card}">
                                 <StackPanel>
                                     <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top blocked domains"/>
@@ -1049,7 +1161,7 @@
                                     <ItemsControl ItemsSource="{Binding TopBlockedDomains}">
                                         <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
-                                            <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View activity" Click="ViewInsightsDomainActivity_Click"/>
+                                            <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View query log" Click="ViewInsightsDomainActivity_Click"/>
                                         </Grid></DataTemplate></ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <TextBlock Text="{Binding TopBlockedDomainsEmptyText}">
@@ -1064,7 +1176,7 @@
                                     <ItemsControl ItemsSource="{Binding TopQueriedDomains}">
                                         <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
-                                            <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View activity" Click="ViewInsightsDomainActivity_Click"/>
+                                            <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View query log" Click="ViewInsightsDomainActivity_Click"/>
                                         </Grid></DataTemplate></ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <TextBlock Text="{Binding TopQueriedDomainsEmptyText}">
@@ -1072,15 +1184,14 @@
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
-                        </Grid>
-
-                        <Border Margin="0,16,0,0" Padding="14" Style="{DynamicResource Card}">
+                            <Border Grid.Column="4" Padding="14" Style="{DynamicResource Card}">
                             <StackPanel>
                                 <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top clients"/>
-                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="AdGuard client identifiers are shown for statistics only."/>
+                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Client ranking reported by AdGuard Home."/>
                                 <ItemsControl ItemsSource="{Binding TopClients}">
-                                    <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
+                                    <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0,8,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
+                                        <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View queries" Click="ViewInsightsDomainActivity_Click"/>
                                     </Grid></DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Text="{Binding TopClientsEmptyText}">
@@ -1088,6 +1199,7 @@
                                 </TextBlock>
                             </StackPanel>
                         </Border>
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

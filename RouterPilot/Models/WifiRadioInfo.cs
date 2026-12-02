@@ -36,11 +36,15 @@ namespace RouterPilot.Models
         public string Source { get; set; } = "UCI / runtime status";
         public string Status { get; set; } = RouterPilotStatusPresentation.NotAvailable;
 
+        /// <summary>True only when live interface state or an associated station confirms operation.</summary>
+        public bool IsOperational => StatusDisplay == RouterPilotStatusPresentation.Active;
+
         public string StatusDisplay => Status.Trim().ToLowerInvariant() switch
         {
             "disabled" or "down" => RouterPilotStatusPresentation.Disabled,
-            "active" or "configured" or "online" or "running" or "up" =>
+            "active" or "online" or "running" or "up" =>
                 RouterPilotStatusPresentation.Active,
+            _ when Clients.Count > 0 => RouterPilotStatusPresentation.Active,
             _ => RouterPilotStatusPresentation.NotAvailable
         };
 

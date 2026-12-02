@@ -109,14 +109,14 @@ public static class NetworkHealthViewProjection
 
     private static NetworkHealthViewCheck Wifi(NetworkHealthViewInput x) => x.WifiFreshness switch
     {
-        DataFreshnessState.Loading => Check("Wi-Fi", "Loading", "Waiting for Wi-Fi radio data.", RouterPilotStatus.Pending, "wifi"),
-        DataFreshnessState.Stale => Check("Wi-Fi", "Stale", "Wi-Fi status has not refreshed.", RouterPilotStatus.Pending, "wifi"),
-        DataFreshnessState.Unavailable => Check("Wi-Fi", "Unavailable", "Wi-Fi data is unavailable.", RouterPilotStatus.NotAvailable, "wifi"),
-        _ when x.WifiRadios == 0 => Check("Wi-Fi", "Unavailable", "No Wi-Fi radios were reported.", RouterPilotStatus.NotAvailable, "wifi", false),
-        _ when x.WifiDisabledRadios == x.WifiRadios => Check("Wi-Fi", "Disabled", $"Radios: {x.WifiRadios} disabled; connected clients: {x.WifiClients}", RouterPilotStatus.Disabled, "wifi", false),
-        _ when x.WifiDisabledRadios > 0 && x.WifiUnknownRadios == 0 => Check("Wi-Fi", "Partial", $"Radios: {x.WifiActiveRadios} active, {x.WifiDisabledRadios} disabled, {x.WifiUnknownRadios} unavailable; connected clients: {x.WifiClients}", RouterPilotStatus.Pending, "wifi", false),
-        _ when x.WifiUnknownRadios > 0 => Check("Wi-Fi", "Partial", $"Radios: {x.WifiActiveRadios} active, {x.WifiDisabledRadios} disabled, {x.WifiUnknownRadios} unavailable; connected clients: {x.WifiClients}", RouterPilotStatus.Pending, "wifi"),
-        _ => Check("Wi-Fi", "Available", $"Radios: {x.WifiRadios} · Connected clients: {x.WifiClients}", RouterPilotStatus.Active, "wifi")
+        DataFreshnessState.Loading => Check("Wi-Fi", "Loading", "Waiting for current wireless activity.", RouterPilotStatus.Pending, "wifi"),
+        DataFreshnessState.Stale => Check("Wi-Fi", "Stale", "Wireless operational state has not refreshed.", RouterPilotStatus.Pending, "wifi"),
+        DataFreshnessState.Unavailable => Check("Wi-Fi", "Unavailable", "Wireless operational state is unavailable.", RouterPilotStatus.NotAvailable, "wifi"),
+        _ when x.WifiRadios == 0 => Check("Wi-Fi", "Unknown", "Wireless operation has not been observed.", RouterPilotStatus.NotAvailable, "wifi", false),
+        _ when x.WifiActiveRadios == 0 && x.WifiDisabledRadios == x.WifiRadios => Check("Wi-Fi", "Disabled", "No wireless networks are operational; configured networks are disabled.", RouterPilotStatus.Disabled, "wifi", false),
+        _ when x.WifiActiveRadios == 0 => Check("Wi-Fi", "Unknown", "Configured networks exist, but operational state is not confirmed.", RouterPilotStatus.NotAvailable, "wifi", false),
+        _ when x.WifiUnknownRadios > 0 => Check("Wi-Fi", "Partial", $"{x.WifiActiveRadios:N0} active networks | {x.WifiClients:N0} connected clients; some network states are unknown.", RouterPilotStatus.Pending, "wifi"),
+        _ => Check("Wi-Fi", "Connected", $"{x.WifiActiveRadios:N0} active networks | {x.WifiClients:N0} connected clients.", RouterPilotStatus.Active, "wifi")
     };
 
     private static NetworkHealthViewCheck Dhcp(NetworkHealthViewInput x) => x.DhcpFreshness switch

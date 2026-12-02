@@ -2,7 +2,7 @@ using RouterPilot.Models;
 
 namespace RouterPilot.Services;
 
-/// <summary>Maps existing health observations to established Dashboard destinations without performing navigation or I/O.</summary>
+/// <summary>Maps accepted health observations to existing destinations without performing navigation or I/O.</summary>
 public static class NetworkHealthNavigationTarget
 {
     public const string Overview = "overview";
@@ -27,9 +27,10 @@ public static class NetworkHealthNavigationTarget
     };
 
     /// <summary>
-    /// A single stale source can open its owning surface. An aggregate or an
-    /// unknown source opens the existing Network Health details surface rather
-    /// than presenting a View action that only recreates Overview.
+    /// A single stale source opens its owning surface. Aggregated or unknown
+    /// sources return to Overview, where the shared health and attention
+    /// summaries are presented. The legacy NetworkHealth target remains
+    /// supported so persisted notifications resolve to that Overview surface.
     /// </summary>
     public static string ForDataFreshness(IReadOnlyList<DataFreshnessInfo> staleSources)
     {
@@ -38,7 +39,7 @@ public static class NetworkHealthNavigationTarget
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        return destinations.Length == 1 ? destinations[0] : NetworkHealth;
+        return destinations.Length == 1 ? destinations[0] : Overview;
     }
 
     public static string ForDataFreshnessSource(string? source) => source?.Trim() switch
@@ -50,6 +51,6 @@ public static class NetworkHealthNavigationTarget
         "AdGuard" => Protection,
         "VPN" => Vpn,
         "Network traffic" => Analytics,
-        _ => NetworkHealth
+        _ => Overview
     };
 }

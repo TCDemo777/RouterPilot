@@ -3,7 +3,7 @@ using RouterPilot.Models;
 namespace RouterPilot.Presentation;
 
 /// <summary>
-/// Deterministic dashboard health and internet-quality presentation policy.
+/// Deterministic dashboard health presentation policy.
 /// This type deliberately has no router, UI, refresh, or persistence dependencies.
 /// </summary>
 public sealed class DashboardHealthProjection
@@ -26,17 +26,6 @@ public sealed class DashboardHealthProjection
         AttentionReasons = CalculateAttentionReasons(input, State);
         HealthyConditions = CalculateHealthyConditions(input, State);
 
-        InternetQualityState = CalculateInternetQualityState(input);
-        InternetQualityDetail = InternetQualityState is "Unavailable" or RouterPilotStatusPresentation.Pending or RouterPilotStatusPresentation.NotAvailable
-            ? InternetQualityState
-            : input.Latency;
-        InternetQualityColour = RouterPilotStatusPresentation.Colour(InternetQualityState switch
-        {
-            "Excellent" or "Good" => RouterPilotStatus.Active,
-            "Fair" => RouterPilotStatus.Pending,
-            "Poor" => RouterPilotStatus.Error,
-            _ => RouterPilotStatus.NotAvailable
-        });
     }
 
     public int Score { get; }
@@ -45,9 +34,6 @@ public sealed class DashboardHealthProjection
     public string Colour { get; }
     public IReadOnlyList<string> AttentionReasons { get; }
     public IReadOnlyList<string> HealthyConditions { get; }
-    public string InternetQualityState { get; }
-    public string InternetQualityDetail { get; }
-    public string InternetQualityColour { get; }
 
     public static DashboardHealthProjection Create(DashboardHealthInput input) => new(input);
 
@@ -110,31 +96,6 @@ public sealed class DashboardHealthProjection
         return conditions.Take(3).ToList();
     }
 
-    private static string CalculateInternetQualityState(DashboardHealthInput input)
-    {
-        if (!input.RouterConnected || !input.InternetConnected)
-            return "Unavailable";
-
-        if (!TryGetLatencyMilliseconds(input.Latency, out double milliseconds))
-            return input.CpuUtilisationPending
-                ? RouterPilotStatusPresentation.Pending
-                : RouterPilotStatusPresentation.NotAvailable;
-
-        return milliseconds <= 30 ? "Excellent" : milliseconds <= 80 ? "Good" : milliseconds <= 150 ? "Fair" : "Poor";
-    }
-
-    private static bool TryGetLatencyMilliseconds(string? latency, out double milliseconds)
-    {
-        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
-            latency ?? string.Empty,
-            @"(?<ms>\d+(?:[\.,]\d+)?)\s*ms",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        return double.TryParse(
-            match.Groups["ms"].Value.Replace(',', '.'),
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture,
-            out milliseconds);
-    }
 }
 
 public sealed record DashboardHealthInput(
@@ -148,5 +109,4 @@ public sealed record DashboardHealthInput(
     double StoragePercentage,
     bool FirmwareUpdateAvailable,
     FirmwareUpdateCheckStatus FirmwareUpdateStatus,
-    string FirmwareLatestVersion,
-    string Latency);
+    string FirmwareLatestVersion);

@@ -17,6 +17,20 @@ using Renci.SshNet.Common;
 using RouterPilot.ViewModels;
 
 static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+WifiRadioInfo activeWifi = new() { Band = "2.4 GHz", Ssid = "main", Status = "Online" };
+WifiRadioInfo inactiveWifi = new() { Band = "5 GHz", Ssid = "disabled", Status = "Disabled" };
+WifiRadioInfo unknownWifi = new() { Band = "6 GHz", Ssid = "configured", Status = "Configured" };
+var wifiDashboard = new DashboardViewModel();
+wifiDashboard.UpdateWifiRadios([activeWifi, inactiveWifi, unknownWifi]);
+Require(wifiDashboard.WifiNetworks.Count == 3 && wifiDashboard.ActiveWifiNetworkCount == 1,
+    "disabled and configured networks remain manageable but do not count as active");
+Require(!inactiveWifi.IsOperational && !unknownWifi.IsOperational && unknownWifi.StatusDisplay == RouterPilotStatusPresentation.NotAvailable,
+    "unknown configured state is distinct from operational state");
+WifiExperienceSnapshot wifiSummary = WifiExperienceProjection.Create(
+    wifiDashboard.WifiNetworks, null, 0, null, null, 0);
+Require(wifiSummary.ActiveNetworkCount == 1 && wifiSummary.ActiveNetworkCountDisplay == "1 active network" &&
+    wifiSummary.ReportedBands == "2.4 GHz" && !wifiSummary.RadioSummary.Contains("disabled", StringComparison.OrdinalIgnoreCase),
+    "Wi-Fi live summary includes operational networks and supported active bands only");
 var temperatureDisplay = new TemperatureDisplayService();
 Require(temperatureDisplay.Unit == TemperatureUnit.Celsius &&
     temperatureDisplay.Format(0) == "0 °C" &&
@@ -462,29 +476,19 @@ Require(new[] { dataStatisticsNotLoaded, dataStatisticsDisabled, dataStatisticsD
     "every typed Data Statistics state remains excluded from aggregate Network Health output");
 
 string networkHealthViewModelSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "ViewModels", "NetworkHealthViewModel.cs"));
-string networkHealthViewSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "NetworkHealthView.xaml"));
 Require(!networkHealthViewModelSource.Contains("EnsureLoadedAsync", StringComparison.Ordinal) &&
         !networkHealthViewModelSource.Contains("RefreshAsync", StringComparison.Ordinal) &&
         !networkHealthViewModelSource.Contains("DataStatisticsService", StringComparison.Ordinal) &&
         networkHealthViewModelSource.Contains("_dataStatistics.CurrentCapabilityFact", StringComparison.Ordinal) &&
-        networkHealthViewModelSource.Contains("CreateCoreConditions(Snapshot)", StringComparison.Ordinal) &&
         networkHealthViewModelSource.Contains("nameof(DashboardViewModel.OverviewCoreConditions)", StringComparison.Ordinal) &&
         !networkHealthViewModelSource.Contains("_dataStatistics.Status", StringComparison.Ordinal),
-    "Network Health observes accepted sources without initiating Analytics I/O or feeding its Overview projection back into a rebuild");
-Require(networkHealthViewSource.Contains("ItemsSource=\"{Binding NeedsAttention}\"", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("ItemsSource=\"{Binding CoreServices}\"", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("ItemsSource=\"{Binding NetworkFeatures}\"", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("Text=\"{Binding FreshnessSummary}\"", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("Content=\"Refresh\" Click=\"Refresh_Click\"", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("<WrapPanel/>", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("Text=\"{Binding Detail}\"", StringComparison.Ordinal) &&
-        networkHealthViewSource.Contains("Click=\"Navigate_Click\"", StringComparison.Ordinal),
-    "Network Health groups accepted conditions into attention, core, and feature sections with responsive wrapping, explanations, existing navigation, and the existing refresh action");
-Require(networkHealthViewModelSource.Contains(".Where(IsAttention)", StringComparison.Ordinal) &&
-        networkHealthViewModelSource.Contains("!check.AffectsOverall", StringComparison.Ordinal) &&
-        networkHealthViewModelSource.Contains("check.Status is \"Loading\" or \"Checking\"", StringComparison.Ordinal) &&
-        networkHealthViewModelSource.Contains("nameof(DashboardViewModel.OverviewCoreConditions)", StringComparison.Ordinal),
-    "attention presentation uses accepted scoring semantics, excludes loading placeholders and guards the StackOverflow feedback notification");
+    "Network Health remains a read-only Overview projection over accepted sources and preserves the recursion guard");
+string dashboardWindowXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml"));
+string networkViewXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "NetworkView.xaml"));
+Require(!File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "NetworkHealthView.xaml")) &&
+        !dashboardWindowXaml.Contains("NetworkHealthButton", StringComparison.Ordinal) &&
+        !networkViewXaml.Contains("<TabItem Header=\"Health\"/>", StringComparison.Ordinal),
+    "the obsolete standalone Network Health destination, page presentation, and Network tab are removed");
 string dashboardHealthProjectionSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Presentation", "DashboardHealthProjection.cs"));
 string networkHealthServiceSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Services", "NetworkHealthService.cs"));
 Require(!dashboardHealthProjectionSource.Contains("DataStatistics", StringComparison.Ordinal) &&
@@ -574,8 +578,8 @@ Require(!currentProjectionSource.Contains("AdGuardService", StringComparison.Ord
         dashboardRefreshSource.Contains("ThrowIfRouterSessionChanged(routerSession)", StringComparison.Ordinal) &&
         dashboardRefreshSource.Contains("ThrowIfResumeGenerationChanged(resumeGeneration)", StringComparison.Ordinal),
     "current AdGuard Network Health projection is read-only and existing reset/session guards own availability publication");
-Require(DashboardHealthProjection.Create(new(true, true, false, false, 0, false, 0, 0, false, FirmwareUpdateCheckStatus.UpToDate, string.Empty, string.Empty)).Score == 100, "unused AdGuard is excluded from Dashboard health score");
-Require(DashboardHealthProjection.Create(new(true, true, false, true, 0, false, 0, 0, false, FirmwareUpdateCheckStatus.UpToDate, string.Empty, string.Empty)).Score == 85, "expected AdGuard affects Dashboard health score");
+Require(DashboardHealthProjection.Create(new(true, true, false, false, 0, false, 0, 0, false, FirmwareUpdateCheckStatus.UpToDate, string.Empty)).Score == 100, "unused AdGuard is excluded from Dashboard health score");
+Require(DashboardHealthProjection.Create(new(true, true, false, true, 0, false, 0, 0, false, FirmwareUpdateCheckStatus.UpToDate, string.Empty)).Score == 85, "expected AdGuard affects Dashboard health score");
 NetworkHealthViewSnapshot disconnectedVpn = NetworkHealthViewProjection.Create(Input(vpn: "Disconnected"));
 Require(disconnectedVpn.Checks.Single(x => x.Title == "VPN").Status == "Disconnected" && disconnectedVpn.OverallStatus == "Healthy", "VPN disconnected is informational");
 Require(NetworkHealthViewProjection.Create(Input(vpnConfigured: false)).OverallStatus == "Healthy", "VPN not configured is informational");
@@ -605,8 +609,8 @@ Require(firmwareUpToDate.NavigationTarget == NetworkHealthNavigationTarget.Route
 Require(nameof(NetworkHealthViewInput.RouterFirmwareVersion) == "RouterFirmwareVersion", "Network Health has no LuCI firmware input.");
 Require(NetworkHealthNavigationTarget.ForDataFreshness([new DataFreshnessInfo("Clients", null, null, DataFreshnessState.Stale, TimeSpan.FromSeconds(10))]) == NetworkHealthNavigationTarget.Clients,
     "a client refresh issue opens Clients rather than recreating Overview");
-Require(NetworkHealthNavigationTarget.ForDataFreshness([new DataFreshnessInfo("Clients", null, null, DataFreshnessState.Stale, TimeSpan.FromSeconds(10)), new DataFreshnessInfo("VPN", null, null, DataFreshnessState.Stale, TimeSpan.FromSeconds(30))]) == NetworkHealthNavigationTarget.NetworkHealth,
-    "an aggregate refresh issue opens Network Health details");
+Require(NetworkHealthNavigationTarget.ForDataFreshness([new DataFreshnessInfo("Clients", null, null, DataFreshnessState.Stale, TimeSpan.FromSeconds(10)), new DataFreshnessInfo("VPN", null, null, DataFreshnessState.Stale, TimeSpan.FromSeconds(30))]) == NetworkHealthNavigationTarget.Overview,
+    "an aggregate refresh issue opens Overview's health summary");
 Require(NetworkHealthNavigationTarget.ForDataFreshnessSource("Wi-Fi") == NetworkHealthNavigationTarget.Wifi &&
     NetworkHealthNavigationTarget.ForDataFreshnessSource("DHCP") == NetworkHealthNavigationTarget.Dhcp &&
     NetworkHealthNavigationTarget.ForDataFreshnessSource("VPN") == NetworkHealthNavigationTarget.Vpn,
@@ -615,6 +619,14 @@ Require(healthy.Checks.All(check => check.HasNavigationTarget) &&
     NetworkHealthNavigationTarget.IsSupported(NetworkHealthNavigationTarget.Router) &&
     NetworkHealthNavigationTarget.IsSupported(NetworkHealthNavigationTarget.Health),
     "every rendered Router Health View target is a supported Dashboard destination");
+string globalSearchSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "ViewModels", "GlobalSearchViewModel.cs"));
+string navigationSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+Require(!globalSearchSource.Contains("(\"Open Network Health\"", StringComparison.Ordinal) &&
+        !globalSearchSource.Contains("(\"Network Health\", \"Overview page\"", StringComparison.Ordinal) &&
+        globalSearchSource.Contains("(\"Port Forwarding\", \"Network page\"", StringComparison.Ordinal) &&
+        navigationSource.Contains("case \"network-health\":", StringComparison.Ordinal) &&
+        navigationSource.Contains("case \"health\":", StringComparison.Ordinal),
+    "global search removes the obsolete health destination and Port Forwarding resolves through Network while legacy health targets remain routable");
 using ServiceProvider services = new ServiceCollection().AddSingleton<DashboardViewModel>().BuildServiceProvider();
 Require(ReferenceEquals(services.GetRequiredService<DashboardViewModel>(), services.GetRequiredService<DashboardViewModel>()), "Dashboard ViewModel DI registration must be authoritative.");
 

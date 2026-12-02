@@ -31,6 +31,10 @@ namespace RouterPilot.ViewModels
         private readonly ObservableCollection<double> _wifi5Distribution = [0];
         private readonly ObservableCollection<double> _wifi6Distribution = [0];
         private readonly ObservableCollection<double> _wifiUnknownDistribution = [0];
+        private readonly PieSeries<double> _wifi24BandSeries;
+        private readonly PieSeries<double> _wifi5BandSeries;
+        private readonly PieSeries<double> _wifi6BandSeries;
+        private readonly PieSeries<double> _wifiUnknownBandSeries;
 
         //
         // Router
@@ -347,8 +351,7 @@ namespace RouterPilot.ViewModels
             StoragePercentage,
             FirmwareUpdateAvailable,
             FirmwareUpdateStatus,
-            FirmwareLatestVersion,
-            Latency));
+            FirmwareLatestVersion));
 
         [ObservableProperty]
         private bool includeAdGuardHomeInRouterHealth;
@@ -364,10 +367,6 @@ namespace RouterPilot.ViewModels
 
         public string RouterHealthAttentionText => string.Join(Environment.NewLine, RouterHealthAttentionReasons.Select(reason => $"• {reason}"));
         public string RouterHealthHealthyText => string.Join(Environment.NewLine, RouterHealthHealthyConditions.Select(condition => $"• {condition}"));
-
-        public string InternetQualityState => CurrentHealthProjection.InternetQualityState;
-        public string InternetQualityDetail => CurrentHealthProjection.InternetQualityDetail;
-        public string InternetQualityColour => CurrentHealthProjection.InternetQualityColour;
 
         public string RouterLastRebootEstimate
         {
@@ -830,7 +829,11 @@ namespace RouterPilot.ViewModels
             WifiSignalMapSeries = [new ScatterSeries<WifiSignalMapPoint> { Name = "Observed devices", Values = _wifiSignalMapPoints, GeometrySize = 14, Mapping = (point, _) => new Coordinate(point.BandPosition, point.SignalDbm), XToolTipLabelFormatter = point => point.Model is WifiSignalMapPoint item ? $"{item.Name} · {item.Band} · {item.Ssid}" : "Observed device", YToolTipLabelFormatter = point => point.Model is WifiSignalMapPoint item ? $"Signal: {item.Signal} ({item.SignalQuality})" : "Signal unavailable" }];
             WifiSignalMapXAxes = [new Axis { MinLimit = 0.5, MaxLimit = 3.5, MinStep = 1, ForceStepToMin = true, Labeler = value => value switch { 1 => "2.4 GHz", 2 => "5 GHz", 3 => "6 GHz", _ => "Unknown" } }];
             WifiSignalMapYAxes = [new Axis { Name = "Observed RSSI (dBm)", MinLimit = -90, MaxLimit = -30, MinStep = 10, ForceStepToMin = true, Labeler = value => $"{value:0} dBm" }];
-            WifiBandDistributionSeries = [new PieSeries<double> { Name = "2.4 GHz", Values = _wifi24Distribution, InnerRadius = 55 }, new PieSeries<double> { Name = "5 GHz", Values = _wifi5Distribution, InnerRadius = 55 }, new PieSeries<double> { Name = "6 GHz", Values = _wifi6Distribution, InnerRadius = 55 }, new PieSeries<double> { Name = "Unknown", Values = _wifiUnknownDistribution, InnerRadius = 55 }];
+            _wifi24BandSeries = new PieSeries<double> { Name = "2.4 GHz", Values = _wifi24Distribution, InnerRadius = 55 };
+            _wifi5BandSeries = new PieSeries<double> { Name = "5 GHz", Values = _wifi5Distribution, InnerRadius = 55 };
+            _wifi6BandSeries = new PieSeries<double> { Name = "6 GHz", Values = _wifi6Distribution, InnerRadius = 55 };
+            _wifiUnknownBandSeries = new PieSeries<double> { Name = "Unknown", Values = _wifiUnknownDistribution, InnerRadius = 55 };
+            WifiBandDistributionSeries = [];
 
             NetworkTrafficXAxes = new Axis[]
             {
@@ -907,10 +910,16 @@ namespace RouterPilot.ViewModels
         [ObservableProperty]
         private string dataFreshnessColour = RouterPilotStatusPresentation.Colour(RouterPilotStatus.Pending);
 
+        [ObservableProperty]
+        private string dataFreshnessTooltip = "Waiting for subsystem refresh information.";
+
         // Presentation-only: connectivity has not yet been determined by the
         // first established dashboard refresh.
         [ObservableProperty]
         private bool isInitialising = true;
+
+        [ObservableProperty]
+        private bool isDashboardRefreshing;
 
         [ObservableProperty]
         private VpnSummaryState vpnSummary = new();
@@ -1099,13 +1108,29 @@ namespace RouterPilot.ViewModels
 
 
         public ObservableCollection<WifiRadioInfo> WifiNetworks { get; } = new();
+        public IReadOnlyList<WifiRadioInfo> ActiveWifiNetworks => WifiNetworks.Where(network => network.IsOperational).ToArray();
+        public int ActiveWifiNetworkCount => ActiveWifiNetworks.Count;
+        public string ActiveWifiNetworkSummary => WifiNetworks.Count == 0
+            ? string.IsNullOrWhiteSpace(WifiRefreshError) ? "Wi-Fi status not yet observed" : "Wi-Fi status unavailable"
+            : ActiveWifiNetworkCount > 0
+                ? $"{ActiveWifiNetworkCount:N0} active network{(ActiveWifiNetworkCount == 1 ? string.Empty : "s")} · {WifiUniqueClientTotal:N0} connected clients"
+                : WifiNetworks.All(network => network.StatusDisplay == RouterPilotStatusPresentation.Disabled)
+                    ? "No active networks · 0 connected clients"
+                    : "Operational network status unavailable";
+        public string ActiveWifiBandsSummary => string.Join(" · ", ActiveWifiNetworks
+            .Select(network => network.Band)
+            .Where(band => band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase) ||
+                           band.StartsWith("5", StringComparison.OrdinalIgnoreCase) ||
+                           band.StartsWith("6", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(band => band, StringComparer.OrdinalIgnoreCase));
         public ObservableCollection<WifiSignalQualitySummary> WifiSignalQuality { get; } = new();
         public ObservableCollection<WifiWeakClientInfo> WeakWifiClients { get; } = new();
         public ISeries[] WifiSignalMapSeries { get; }
         public IEnumerable<WifiSignalMapPoint> WifiSignalMapPoints => _wifiSignalMapPoints;
         public Axis[] WifiSignalMapXAxes { get; }
         public Axis[] WifiSignalMapYAxes { get; }
-        public ISeries[] WifiBandDistributionSeries { get; }
+        public ISeries[] WifiBandDistributionSeries { get; private set; } = [];
         public int WifiClientsWithSignal { get; private set; }
         public int WifiClientsWithoutSignal => Math.Max(0, WifiUniqueClientTotal - WifiClientsWithSignal);
         public string WifiMapDiagnosticSummary => $"{WifiUniqueClientTotal} wireless devices · {_wifiSignalMapPoints.Count} plotted · {WifiClientsWithoutSignal} signal unavailable";
@@ -1267,24 +1292,29 @@ namespace RouterPilot.ViewModels
                 .Any(client => !string.Equals(client.Signal, "-", StringComparison.Ordinal));
             RouterCapabilities.WiFi.ChannelWidthRead = networkList
                 .Any(network => !string.Equals(network.ChannelWidth, "N/A", StringComparison.Ordinal));
-            UpdateWifiIntelligence(networkList);
+            List<WifiRadioInfo> activeNetworks = networkList.Where(network => network.IsOperational).ToList();
+            UpdateWifiIntelligence(activeNetworks);
             RebuildLanClients();
             ReevaluatePortForwardIntelligence();
             OnPropertyChanged(nameof(GuestWifiNetworks));
             OnPropertyChanged(nameof(HasGuestWifiNetworks));
             OnPropertyChanged(nameof(HasWifiNetworks));
+            OnPropertyChanged(nameof(ActiveWifiNetworks));
+            OnPropertyChanged(nameof(ActiveWifiNetworkCount));
+            OnPropertyChanged(nameof(ActiveWifiNetworkSummary));
+            OnPropertyChanged(nameof(ActiveWifiBandsSummary));
 
-            WifiRadioInfo? radio24 = networkList.FirstOrDefault(r => r.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase));
-            WifiRadioInfo? radio5 = networkList.FirstOrDefault(r => r.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase));
+            WifiRadioInfo? radio24 = activeNetworks.FirstOrDefault(r => r.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase));
+            WifiRadioInfo? radio5 = activeNetworks.FirstOrDefault(r => r.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase));
 
             Wifi24Ssid = radio24?.Ssid ?? "Not detected";
             Wifi24Channel = radio24 == null ? "-" : $"Channel {radio24.Channel}";
-            Wifi24Clients = $"{networkList.Where(r => r.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase)).Sum(r => r.ClientCount)} clients";
+            Wifi24Clients = $"{activeNetworks.Where(r => r.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase)).Sum(r => r.ClientCount)} clients";
             Wifi24Status = radio24?.StatusDisplay ?? RouterPilotStatusPresentation.NotAvailable;
 
             Wifi5Ssid = radio5?.Ssid ?? "Not detected";
             Wifi5Channel = radio5 == null ? "-" : $"Channel {radio5.Channel}";
-            Wifi5Clients = $"{networkList.Where(r => r.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase)).Sum(r => r.ClientCount)} clients";
+            Wifi5Clients = $"{activeNetworks.Where(r => r.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase)).Sum(r => r.ClientCount)} clients";
             Wifi5Status = radio5?.StatusDisplay ?? RouterPilotStatusPresentation.NotAvailable;
         }
 
@@ -1292,7 +1322,8 @@ namespace RouterPilot.ViewModels
 
         private void UpdateWifiIntelligence(IEnumerable<WifiRadioInfo> networks)
         {
-            List<(WifiRadioInfo Network, WifiClientInfo Client, int Signal)> clients = networks
+            List<WifiRadioInfo> activeNetworks = networks.ToList();
+            List<(WifiRadioInfo Network, WifiClientInfo Client, int Signal)> clients = activeNetworks
                 .SelectMany(network => network.Clients.Select(client => (Network: network, Client: client, Signal: ParseWifiSignal(client.Signal))))
                 .ToList();
 
@@ -1310,6 +1341,16 @@ namespace RouterPilot.ViewModels
             _wifi5Distribution[0] = Wifi5ClientTotal;
             _wifi6Distribution[0] = Wifi6ClientTotal;
             _wifiUnknownDistribution[0] = uniqueClients.Count - Wifi24ClientTotal - Wifi5ClientTotal - Wifi6ClientTotal;
+            List<ISeries> activeBandSeries = [];
+            if (activeNetworks.Any(network => network.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase))) activeBandSeries.Add(_wifi24BandSeries);
+            if (activeNetworks.Any(network => network.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase))) activeBandSeries.Add(_wifi5BandSeries);
+            if (activeNetworks.Any(network => network.Band.StartsWith("6", StringComparison.OrdinalIgnoreCase))) activeBandSeries.Add(_wifi6BandSeries);
+            if (_wifiUnknownDistribution[0] > 0) activeBandSeries.Add(_wifiUnknownBandSeries);
+            if (!WifiBandDistributionSeries.SequenceEqual(activeBandSeries))
+            {
+                WifiBandDistributionSeries = activeBandSeries.ToArray();
+                OnPropertyChanged(nameof(WifiBandDistributionSeries));
+            }
             _wifiSignalMapPoints.Clear();
             foreach ((WifiRadioInfo network, WifiClientInfo client, int signal) in uniqueClients.Where(item => item.Signal != int.MinValue))
             {
@@ -2612,9 +2653,6 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(RouterHealthHealthyConditions));
             OnPropertyChanged(nameof(RouterHealthAttentionText));
             OnPropertyChanged(nameof(RouterHealthHealthyText));
-            OnPropertyChanged(nameof(InternetQualityState));
-            OnPropertyChanged(nameof(InternetQualityDetail));
-            OnPropertyChanged(nameof(InternetQualityColour));
             OnPropertyChanged(nameof(RouterLastRebootEstimate));
         }
 
@@ -2661,13 +2699,6 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(Temperature));
             NotifyResourceHealthChanged();
             OnPropertyChanged(nameof(NetworkHealthRouterSummary));
-        }
-
-        partial void OnLatencyChanged(string value)
-        {
-            OnPropertyChanged(nameof(InternetQualityState));
-            OnPropertyChanged(nameof(InternetQualityDetail));
-            OnPropertyChanged(nameof(InternetQualityColour));
         }
 
         partial void OnUptimeChanged(string value) => OnPropertyChanged(nameof(RouterLastRebootEstimate));

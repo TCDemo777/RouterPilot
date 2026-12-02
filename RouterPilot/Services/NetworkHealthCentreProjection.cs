@@ -12,31 +12,42 @@ public static class NetworkHealthCentreProjection
         List<NetworkHealthObservation> items = [];
         string internetState = dashboard.RouterConnected ? (dashboard.InternetConnected ? "Healthy" : "Attention") : "Unavailable";
         items.Add(new("Internet", "Internet", internetState,
-            dashboard.RouterConnected ? (dashboard.InternetConnected ? "The current Internet path is online." : "The current Internet path is unavailable.") : "Router connectivity is unavailable.",
-            dashboard.InternetStatusText, "health"));
+            dashboard.RouterConnected ? (dashboard.InternetConnected ? "Online; current internet checks are succeeding." : "The internet connection is not currently reachable.") : "Router connectivity is unavailable.",
+            dashboard.InternetStatusText, "network"));
 
-        string temperatureState = TemperatureState(dashboard.TemperatureCelsius);
+        string temperatureState = !dashboard.RouterConnected ? "Unavailable" :
+            dashboard.TemperatureCelsius is null ? "Connected" : TemperatureState(dashboard.TemperatureCelsius);
         items.Add(new("Router", "Router", temperatureState,
-            temperatureState switch { "Healthy" => "Router resources are within RouterPilot guidance.", "Attention" => "Router temperature is elevated.", "Unavailable" => "Router resource telemetry is unavailable.", _ => "Router resource state is unknown." },
+            temperatureState switch { "Healthy" => "Observed temperature is within the existing guidance range.", "Connected" => "Router is connected; temperature is not reported.", "Attention" => "Observed router temperature is elevated.", "Unavailable" => "Router connectivity is unavailable.", _ => "Router resource state is unknown." },
             $"Temperature: {dashboard.Temperature}; memory: {dashboard.MemoryUsage}", "router"));
 
-        string wifiState = dashboard.RouterConnected ? (dashboard.WifiNetworks.Count == 0 ? "Unknown" : "Healthy") : "Unavailable";
-        items.Add(new("Wi-Fi", "Wi-Fi", wifiState,
-            wifiState == "Healthy" ? $"{dashboard.WifiNetworks.Count} wireless network(s) are loaded." : "Wireless telemetry is not currently available.",
-            $"Wireless networks: {dashboard.WifiNetworks.Count}", "wifi"));
+        string wifiState = !dashboard.RouterConnected ? "Unavailable" :
+            dashboard.ActiveWifiNetworkCount > 0 ? dashboard.HasWeakWifiClients ? "Attention" : "Connected" :
+            dashboard.WifiNetworks.Count == 0 ? "Unknown" :
+            dashboard.WifiNetworks.All(network => network.StatusDisplay == RouterPilotStatusPresentation.Disabled) ? "Disabled" : "Unknown";
+        string wifiSummary = dashboard.WifiNetworks.Count == 0
+            ? string.IsNullOrWhiteSpace(dashboard.WifiRefreshError) ? "Wi-Fi operation has not yet been observed." : "Wi-Fi information is unavailable."
+            : dashboard.ActiveWifiNetworkCount == 0
+                ? wifiState == "Disabled" ? "Configured wireless networks are disabled." : "No wireless network is confirmed operational."
+                : $"{dashboard.ActiveWifiNetworkCount:N0} active network{(dashboard.ActiveWifiNetworkCount == 1 ? string.Empty : "s")} · {dashboard.WifiUniqueClientTotal:N0} connected clients" +
+                    (dashboard.HasWeakWifiClients ? $" · {dashboard.WeakWifiClients.Count:N0} weak signal{(dashboard.WeakWifiClients.Count == 1 ? string.Empty : "s")}" : string.Empty);
+        items.Add(new("Wi-Fi", "Wi-Fi", wifiState, wifiSummary,
+            dashboard.ActiveWifiBandsSummary, "wifi"));
 
-        string lanState = dashboard.RouterConnected ? "Healthy" : "Unavailable";
-        items.Add(new("LAN", "LAN", lanState, lanState == "Healthy" ? "LAN and DHCP telemetry is available." : "LAN telemetry is unavailable.",
-            $"DHCP leases: {(dashboard.DhcpLoaded ? dashboard.DhcpLeases.Count.ToString(CultureInfo.InvariantCulture) : "Unknown")}", "health"));
+        string lanState = !dashboard.RouterConnected ? "Unavailable" : dashboard.DhcpLoaded ? "Observed" : "Unknown";
+        items.Add(new("LAN", "LAN", lanState, lanState switch { "Observed" => "DHCP lease information is available; LAN link state is not measured here.", "Unavailable" => "Router connectivity is unavailable.", _ => "LAN operational state has not been observed." },
+            $"DHCP leases: {(dashboard.DhcpLoaded ? dashboard.DhcpLeases.Count.ToString(CultureInfo.InvariantCulture) : "Unknown")}", "network"));
 
-        string dnsState = dashboard.RouterConnected ? (dashboard.IsAdGuardAvailable ? "Healthy" : "Unavailable") : "Unknown";
-        items.Add(new("DNS", "DNS", dnsState, dashboard.IsAdGuardAvailable ? "AdGuard Home telemetry is available." : "DNS activity visibility is currently unavailable.", dashboard.AdGuardStatusText, "protection"));
+        string dnsState = !dashboard.RouterConnected ? "Unavailable" : !dashboard.IsAdGuardAvailable ? "Unavailable" :
+            !dashboard.AdGuardProtectionStatusKnown ? "Unknown" : dashboard.AdGuardProtectionEnabled && !dashboard.AdGuardProtectionPaused ? "Protected" : "Attention";
+        string dnsSummary = dnsState switch { "Protected" => "AdGuard Home is reachable and protection is enabled.", "Attention" when dashboard.AdGuardProtectionPaused => "AdGuard protection is paused.", "Attention" => "AdGuard protection is disabled.", "Unknown" => "AdGuard is reachable; protection state has not been confirmed.", "Unavailable" => "AdGuard Home is not currently available.", _ => "DNS protection state is unknown." };
+        items.Add(new("DNS", "DNS", dnsState, dnsSummary, dashboard.AdGuardStatusText, "protection"));
 
-        string vpnState = dashboard.RouterConnected ? (dashboard.IsVpnConnected ? "Healthy" : "Unknown") : "Unavailable";
-        items.Add(new("VPN", "VPN", vpnState, dashboard.IsVpnConnected ? "A VPN connection is active." : "No active VPN connection is currently observed.", dashboard.VpnNetworkSummary, "vpn"));
+        string vpnState = !dashboard.RouterConnected ? "Unavailable" : dashboard.VpnSummary.IsAvailable ? dashboard.IsVpnConnected ? "Connected" : "Disconnected" : "Not observed";
+        items.Add(new("VPN", "VPN", vpnState, dashboard.IsVpnConnected ? "A VPN tunnel is connected." : vpnState == "Disconnected" ? "No VPN tunnel is currently connected." : "VPN connection state has not been observed.", dashboard.VpnNetworkSummary, "vpn"));
 
-        string storageState = dashboard.RouterConnected ? "Healthy" : "Unavailable";
-        items.Add(new("Storage", "Storage", storageState, "Storage telemetry is available through the RouterPilot router snapshot.", dashboard.StorageUsage, "router"));
+        string storageState = !dashboard.RouterConnected ? "Unavailable" : string.IsNullOrWhiteSpace(dashboard.StorageUsage) || dashboard.StorageUsage is "-" or "N/A" ? "Unknown" : "Observed";
+        items.Add(new("Storage", "Storage", storageState, storageState == "Observed" ? $"Storage usage: {dashboard.StorageUsage}." : "Storage usage has not been measured.", dashboard.StorageUsage, "router"));
         return items;
     }
 
@@ -61,7 +72,7 @@ public static class NetworkHealthCentreProjection
             report.AppendLine($"{item.Domain}: {item.State} — {item.Summary}");
         report.AppendLine("\nNETWORK");
         report.AppendLine($"Current clients: {dashboard.LanClients.Count(client => client.IsOnline)}");
-        report.AppendLine($"Wi-Fi networks loaded: {dashboard.WifiNetworks.Count}");
+        report.AppendLine($"Active Wi-Fi networks: {dashboard.ActiveWifiNetworkCount}");
         report.AppendLine($"DHCP reservations: {(dashboard.DhcpLoaded ? dashboard.DhcpReservations.Count.ToString(CultureInfo.InvariantCulture) : "Unavailable")}");
         report.AppendLine("\nSERVICES");
         RouterAdvancedSnapshot advanced = dashboard.AdvancedRouterSnapshot;

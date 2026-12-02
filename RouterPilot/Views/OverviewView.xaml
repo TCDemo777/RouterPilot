@@ -27,6 +27,30 @@
         <Style x:Key="Overview.CompactRow" TargetType="Grid">
             <Setter Property="Margin" Value="0,3,0,3"/>
         </Style>
+        <Style x:Key="Overview.HealthRowButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="MinHeight" Value="25"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RowBorder" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource Brush.SurfaceMuted}"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="RowBorder" Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <ScrollViewer x:Name="OverviewScrollViewer"
@@ -37,22 +61,16 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Page identity and freshness stay compact. -->
+            <!-- Page identity; aggregate refresh status appears once in the application header. -->
             <Grid Margin="0,0,0,8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource Text.PageTitle}" Text="Overview"/>
                     <TextBlock Margin="14,3,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Network command centre"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Style="{DynamicResource Text.Muted}" Text="Updated"/>
-                    <TextBlock Margin="5,0,0,0" FontWeight="SemiBold" Foreground="{Binding DataFreshnessColour}" Text="{Binding DataFreshnessFooter}"/>
                 </StackPanel>
             </Grid>
 
@@ -72,13 +90,8 @@
                 </Button>
             </UniformGrid>
 
-            <ItemsControl x:Name="FreshnessItems" Grid.Row="2" Margin="0,0,0,7">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate><DataTemplate><Border Margin="0,0,6,3" Padding="6,2" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6"><StackPanel Orientation="Horizontal"><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding Source}"/><TextBlock Margin="5,0,0,0" FontSize="10" FontWeight="SemiBold" Text="{Binding State}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
-            </ItemsControl>
-
             <!-- Balanced 2 × 2 monitoring area. -->
-            <Border x:Name="SystemDetailsSection" Grid.Row="3" Style="{StaticResource Card}" Padding="12" Margin="0,0,0,9">
+            <Border x:Name="SystemDetailsSection" Grid.Row="2" Style="{StaticResource Card}" Padding="12" Margin="0,0,0,9">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <TextBlock x:Name="SystemDetailsHeading" Margin="2,0,0,8" Style="{StaticResource Text.SectionTitle}" Text="Live systems"/>
@@ -150,16 +163,18 @@
                         <!-- Network Health uses the existing accepted health projection. -->
                         <Border x:Name="NetworkHealthDashboardCard" Grid.Row="2" Grid.Column="0" Padding="13" Style="{StaticResource Card}">
                             <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,8,0" Fill="{Binding NetworkHealthViewColour}"/><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Network Health"/><TextBlock Margin="9,1,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding NetworkHealthView.OverallStatus}"/></StackPanel><Button Grid.Column="1" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="network-health" Content="Details" Click="HealthIssueNavigate_Click"/></Grid>
+                                <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,8,0" Fill="{Binding NetworkHealthViewColour}"/><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Network Health"/><TextBlock Margin="9,1,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding NetworkHealthView.OverallStatus}"/></StackPanel>
                                 <ItemsControl x:Name="HealthCentreObservations" Grid.Row="1" Margin="0,5,0,4">
                                     <ItemsControl.ItemTemplate><DataTemplate>
-                                        <Grid Height="21"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="78"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <Ellipse Width="6" Height="6" VerticalAlignment="Center"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextSecondary}"/><Style.Triggers><DataTrigger Binding="{Binding State}" Value="Healthy"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Connected"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Attention"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Stale"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
-                                            <TextBlock Grid.Column="1" Margin="7,0,4,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Domain}"/>
-                                            <TextBlock Grid.Column="2" Margin="0,0,8,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding State}"/>
-                                            <TextBlock Grid.Column="3" VerticalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}"/>
-                                            <Button Grid.Column="4" Margin="7,0,0,0" Padding="5,0" MinWidth="28" Style="{DynamicResource Button.Secondary}" Content="›" Tag="{Binding CanonicalDestination}" Click="HealthIssueNavigate_Click" Visibility="{Binding HasNavigationTarget, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                                        </Grid>
+                                        <Button MinHeight="25" Padding="4,2" Style="{StaticResource Overview.HealthRowButton}" Tag="{Binding CanonicalDestination}" Click="HealthIssueNavigate_Click" Visibility="{Binding HasNavigationTarget, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.HelpText="{Binding Summary}" ToolTip="{Binding Evidence}">
+    <Grid MinHeight="21"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="78"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+        <Ellipse Width="6" Height="6" VerticalAlignment="Center"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextSecondary}"/><Style.Triggers><DataTrigger Binding="{Binding State}" Value="Healthy"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Connected"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Protected"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Attention"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Stale"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Disabled"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding State}" Value="Unavailable"><Setter Property="Fill" Value="{DynamicResource Brush.Danger}"/></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+        <TextBlock Grid.Column="1" Margin="7,0,4,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Domain}"/>
+        <TextBlock Grid.Column="2" Margin="0,0,8,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding State}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Grid.Column="3" VerticalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}"/>
+        <TextBlock Grid.Column="4" Margin="4,0,1,0" VerticalAlignment="Center" HorizontalAlignment="Right" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Style="{DynamicResource Text.Muted}" Text="&#xE76C;"/>
+    </Grid>
+</Button>
                                     </DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <Grid Grid.Row="2" Margin="0,3,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding WifiSignalAvailabilityDisplay, Mode=OneWay}"/><TextBlock x:Name="WeakWifiSummaryText" Grid.Column="1" FontSize="11" FontWeight="SemiBold" Text="{Binding WeakWifiClients.Count, StringFormat=Weak signals: {0}, Mode=OneWay}"/></Grid>
@@ -180,10 +195,10 @@
             </Border>
 
             <!-- Attention and at most two meaningful recent events. -->
-            <Grid Grid.Row="4" Margin="0,0,0,7">
+            <Grid Grid.Row="3" Margin="0,0,0,7">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Padding="11" Style="{StaticResource Card}">
-                    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Attention"/><TextBlock x:Name="AttentionCountText" Margin="8,1,0,0" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}"/></StackPanel><Button Grid.Column="1" Padding="7,2" Style="{DynamicResource Button.Secondary}" Tag="network-health" Content="View all" Click="HealthIssueNavigate_Click"/></Grid><Grid Grid.Row="1" Margin="0,4,0,0"><ItemsControl x:Name="AttentionItemsList"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"/></StackPanel><Button Grid.Column="1" Margin="8,0,0,0" Padding="6,1" Style="{DynamicResource Button.Secondary}" Content="View" Tag="{Binding NavigationTarget}" Click="HealthIssueNavigate_Click"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><TextBlock x:Name="AttentionEmptyText" VerticalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="No active issue is currently reported."/></Grid></Grid>
+                    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Attention"/><TextBlock x:Name="AttentionCountText" Margin="8,1,0,0" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}"/></StackPanel><Button Grid.Column="1" Padding="7,2" Style="{DynamicResource Button.Secondary}" Tag="notifications" Content="View all" Click="HealthIssueNavigate_Click"/></Grid><Grid Grid.Row="1" Margin="0,4,0,0"><ItemsControl x:Name="AttentionItemsList"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"/></StackPanel><Button Grid.Column="1" Margin="8,0,0,0" Padding="6,1" Style="{DynamicResource Button.Secondary}" Content="View" Tag="{Binding NavigationTarget}" Click="HealthIssueNavigate_Click"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><TextBlock x:Name="AttentionEmptyText" VerticalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="No active issue is currently reported."/></Grid></Grid>
                 </Border>
                 <Border Grid.Column="2" Padding="11" Style="{StaticResource Card}">
                     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Recent Activity"/><Button Grid.Column="1" Padding="7,2" Style="{DynamicResource Button.Secondary}" Tag="timeline" Content="Activity log" Click="HealthIssueNavigate_Click"/></Grid><ItemsControl x:Name="RecentActivityList" Grid.Row="1" Margin="0,4,0,0"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding Message}" TextTrimming="CharacterEllipsis"/></StackPanel><TextBlock Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Top" FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding TimestampDisplay}"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><TextBlock x:Name="RecentActivityEmpty" Grid.Row="1" Margin="0,4,0,0" VerticalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="No meaningful activity has been recorded yet."/></Grid>
@@ -191,7 +206,7 @@
             </Grid>
 
             <!-- Compact toolbar reuses existing command and confirmation paths. -->
-            <WrapPanel Grid.Row="5" HorizontalAlignment="Right">
+            <WrapPanel Grid.Row="4" HorizontalAlignment="Right">
                 <Button x:Name="RefreshQuickAction" Margin="3,0" Padding="10,5" Style="{DynamicResource Button.Primary}" Tag="RefreshAll" Content="Refresh" Click="QuickAction_Click"/>
                 <Button x:Name="RouterUiQuickAction" Margin="3,0" Padding="10,5" Style="{DynamicResource Button.Secondary}" Tag="OpenRouter" Content="Router administration" Click="QuickAction_Click"/>
                 <Button x:Name="AdGuardUiQuickAction" Margin="3,0" Padding="10,5" Style="{DynamicResource Button.Secondary}" Tag="OpenAdGuard" Content="Open AdGuard Home" Click="QuickAction_Click"/>

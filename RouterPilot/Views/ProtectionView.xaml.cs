@@ -104,16 +104,20 @@ namespace RouterPilot.Views
             ScrollViewer? selected = ProtectionTabs.SelectedIndex switch
             {
                 0 => ProtectionScrollViewer,
-                1 => InsightsScrollViewer,
-                2 => FiltersScrollViewer,
-                3 => BlocklistsScrollViewer,
-                4 => BlockedServicesScrollViewer,
-                5 => SchedulesScrollViewer,
-                6 => ExposureScrollViewer,
+                1 => null,
+                2 => InsightsScrollViewer,
+                3 => FiltersScrollViewer,
+                4 => BlocklistsScrollViewer,
+                5 => BlockedServicesScrollViewer,
+                6 => SchedulesScrollViewer,
+                7 => ExposureScrollViewer,
                 _ => null
             };
 
-            if (ProtectionTabs.SelectedIndex == 3)
+            if (ProtectionTabs.SelectedIndex == 1 && _viewModel.QueryLogEnabled)
+                _viewModel.RefreshQueryLogCommand.Execute(null);
+
+            if (ProtectionTabs.SelectedIndex == 4)
                 _ = _viewModel.LoadBlocklistsAsync();
 
             // Let the TabControl activate and lay out its new content first;
@@ -124,20 +128,18 @@ namespace RouterPilot.Views
 
         private void ViewTopBlockedDomainActivity_Click(object sender, RoutedEventArgs e)
         {
-            if (_viewModel.HasTopBlockedDomain &&
-                Window.GetWindow(this) is DashboardWindow dashboard)
-            {
-                dashboard.NavigateToDnsActivityForDomain(_viewModel.TopBlockedDomain);
-            }
+            if (!_viewModel.HasTopBlockedDomain) return;
+            _viewModel.QueryLogSearch = _viewModel.TopBlockedDomain;
+            _viewModel.QueryLogResultFilter = "Blocked";
+            ProtectionTabs.SelectedIndex = 1;
         }
 
         private void ViewInsightsDomainActivity_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement { Tag: string domain } &&
-                Window.GetWindow(this) is DashboardWindow dashboard)
-            {
-                dashboard.NavigateToDnsActivityForDomain(domain);
-            }
+            if (sender is not FrameworkElement { Tag: string domain }) return;
+            _viewModel.QueryLogSearch = domain;
+            _viewModel.QueryLogResultFilter = "All results";
+            ProtectionTabs.SelectedIndex = 1;
         }
 
         private void CopyProtectionSummary_Click(object sender, RoutedEventArgs e)

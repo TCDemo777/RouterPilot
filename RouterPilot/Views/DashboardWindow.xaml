@@ -93,7 +93,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="HeaderVersion" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-                <Button Grid.Column="2" Padding="10,5" ToolTip="Open Network Health" Click="NetworkHealth_Click">
+                <Button Grid.Column="2" Padding="10,5" ToolTip="Open Overview attention summary" Click="Overview_Click">
                     <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Margin="0,0,6,0" Fill="{Binding NetworkHealthViewColour}"/><TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{Binding NetworkHealthViewColour}" Text="{Binding NetworkHealthView.OverallStatus}"/></StackPanel>
                 </Button>
             </Grid>
@@ -175,8 +175,6 @@
                             Foreground="{DynamicResource Brush.TextOnAccent}"
                             Content="Overview"
                             Click="Overview_Click"/>
-                    <Button x:Name="NetworkHealthButton" Style="{StaticResource SidebarNavigationButton}" Background="Transparent" Content="Network Health" ToolTip="Understand current network conditions" Click="NetworkHealth_Click"/>
-
                     <TextBlock Margin="18,4,0,2" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="NETWORK"/>
 
                     <Button x:Name="ProtectionButton"
@@ -389,12 +387,8 @@
                     <TextBlock VerticalAlignment="Center"
                                Foreground="{Binding DataFreshnessColour}"
                                FontSize="11"
-                               Text="{Binding DataFreshnessFooter}"/>
-                    <TextBlock Margin="12,0,0,0"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource Brush.TextMuted}"
-                               FontSize="11"
-                               Text="{Binding LastRefresh}"/>
+                               Text="{Binding DataFreshnessFooter}"
+                               ToolTip="{Binding DataFreshnessTooltip}"/>
                 </StackPanel>
             </Grid>
         </Border>

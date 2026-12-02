@@ -266,7 +266,7 @@ Require(waitingWifi.ReportedNetworkCountDisplay == "Waiting" &&
 
 string networkViewXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "NetworkView.xaml"));
 int wifiDeviceStart = networkViewXaml.IndexOf("x:Name=\"WifiDevicesHost\"", StringComparison.Ordinal);
-int wifiDeviceEnd = wifiDeviceStart < 0 ? -1 : networkViewXaml.IndexOf("<Border Margin=\"0,0,0,16\" Style=\"{DynamicResource Card}\" Visibility=\"Collapsed\"", wifiDeviceStart, StringComparison.Ordinal);
+int wifiDeviceEnd = wifiDeviceStart < 0 ? -1 : networkViewXaml.IndexOf("x:Name=\"WifiRadiosTabContent\"", wifiDeviceStart, StringComparison.Ordinal);
 string wifiDeviceSection = wifiDeviceStart >= 0 && wifiDeviceEnd > wifiDeviceStart
     ? networkViewXaml[wifiDeviceStart..wifiDeviceEnd]
     : string.Empty;
@@ -291,10 +291,28 @@ Require(wifiDeviceSection.Contains("ItemsSource=\"{Binding WifiDevices, Mode=One
     wifiHeroSection.Contains("<WrapPanel>", StringComparison.Ordinal) &&
     networkViewXaml.Contains("Restarting Wi-Fi may temporarily disconnect wireless devices.", StringComparison.Ordinal),
     "Wi-Fi current-device presentation is textual, non-interactive, MAC-free and uses wrapping layout");
+Require(networkViewXaml.Contains("x:Name=\"NetworkTabs\"", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("x:Name=\"WifiTabs\"", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("<TabItem Header=\"Wireless Networks\"/>", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("<TabItem Header=\"Radios\"/>", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("x:Name=\"WifiHeadingContent\"", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("<TabItem Header=\"Network Map\"/>", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("<TabItem Header=\"DHCP\"/>", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("<TabItem Header=\"Port Forwarding\"/>", StringComparison.Ordinal) &&
+    !networkViewXaml.Contains("<TabItem Header=\"Health\"/>", StringComparison.Ordinal) &&
+    !networkViewXaml.Contains("<TabItem Header=\"Internet Quality\"/>", StringComparison.Ordinal) &&
+    !networkViewXaml.Contains("<TabItem Header=\"Wi-Fi\"/>", StringComparison.Ordinal),
+    "Wi-Fi has an independent Overview, Wireless Networks and Radios tab strip; Network keeps Map, DHCP and Port Forwarding only");
 string networkViewCodeBehind = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "NetworkView.xaml.cs"));
+Require(networkViewCodeBehind.Contains("if (networkTab.HasValue) NetworkTabs.SelectedIndex = networkTab.Value", StringComparison.Ordinal) &&
+    networkViewCodeBehind.Contains("if (section is \"wireless-networks\" or \"radios\")", StringComparison.Ordinal),
+    "Network and Wi-Fi preserve independent selected tabs when switching between their destinations");
 Require(networkViewCodeBehind.Contains("dashboard.ShowClients()", StringComparison.Ordinal),
     "View all devices reuses the existing Clients destination");
 string dashboardWindowSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+Require(dashboardWindowSource.Contains("_networkView ??= new NetworkView()", StringComparison.Ordinal) &&
+    dashboardWindowSource.Contains("SelectNavigationButton(wifiDestination ? WifiButton : NetworkButton)", StringComparison.Ordinal),
+    "Network and Wi-Fi reuse one view instance while selecting the correct independent sidebar destination");
 Require(dashboardWindowSource.Contains("_viewModel.ClearWifiRadiosForRouterSwitch()", StringComparison.Ordinal) &&
     dashboardWindowSource.Contains("_viewModel.WifiRefreshError = string.Empty", StringComparison.Ordinal),
     "router switching clears accepted Wi-Fi radio state before refreshing the newly selected router");
@@ -752,21 +770,23 @@ Require(!overviewProjectionSource.Contains("RouterManager", StringComparison.Ord
     !overviewProjectionSource.Contains("Mutation", StringComparison.Ordinal),
     "Overview current-device projection is pure and introduces no router, AdGuard, SSH, refresh, or mutation path");
 string overviewXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "OverviewView.xaml"));
-int deviceSectionStart = overviewXaml.IndexOf("<!-- Accepted current-device inventory -->", StringComparison.Ordinal);
-int deviceSectionEnd = overviewXaml.IndexOf("<!-- Router performance -->", StringComparison.Ordinal);
-string overviewDeviceSection = deviceSectionStart >= 0 && deviceSectionEnd > deviceSectionStart
-    ? overviewXaml[deviceSectionStart..deviceSectionEnd]
+int statusStripStart = overviewXaml.IndexOf("x:Name=\"StatusStrip\"", StringComparison.Ordinal);
+int statusStripEnd = statusStripStart < 0 ? -1 : overviewXaml.IndexOf("x:Name=\"FreshnessItems\"", statusStripStart, StringComparison.Ordinal);
+string overviewStatusStrip = statusStripStart >= 0 && statusStripEnd > statusStripStart
+    ? overviewXaml[statusStripStart..statusStripEnd]
     : string.Empty;
-Require(overviewXaml.Contains("Network at a glance", StringComparison.Ordinal) &&
-    overviewXaml.Contains("ItemsSource=\"{Binding OverviewCoreConditions}\"", StringComparison.Ordinal) &&
-    overviewDeviceSection.Contains("Devices on your network", StringComparison.Ordinal) &&
-    overviewDeviceSection.Contains("CurrentDeviceSnapshot.ObservedCountDisplay", StringComparison.Ordinal) &&
-    overviewDeviceSection.Contains("CurrentDeviceSnapshot.WifiCount", StringComparison.Ordinal) &&
-    overviewDeviceSection.Contains("Content=\"View devices\"", StringComparison.Ordinal) &&
-    overviewDeviceSection.Contains("<WrapPanel", StringComparison.Ordinal) &&
-    !overviewDeviceSection.Contains("CurrentDeviceSnapshot.Preview", StringComparison.Ordinal) &&
-    !overviewDeviceSection.Contains("Mac", StringComparison.Ordinal),
-    "Overview binds accepted totals and supported aggregates with a route to Devices, without raw MAC or arbitrary device previews");
+Require(overviewXaml.Contains("x:Name=\"StatusStrip\"", StringComparison.Ordinal) &&
+    overviewXaml.Contains("Text=\"CONNECTED DEVICES\"", StringComparison.Ordinal) &&
+    overviewStatusStrip.Contains("CurrentDeviceSnapshot.ObservedCountDisplay", StringComparison.Ordinal) &&
+    overviewStatusStrip.Contains("WifiUniqueClientTotal", StringComparison.Ordinal) &&
+    overviewStatusStrip.Contains("CurrentDeviceSnapshot.EthernetCount", StringComparison.Ordinal) &&
+    !overviewStatusStrip.Contains("MacAddress", StringComparison.Ordinal) &&
+    !overviewStatusStrip.Contains("CurrentDeviceSnapshot.Preview", StringComparison.Ordinal),
+    "Overview status strip uses the accepted device snapshot and supported wired/Wi-Fi aggregates without raw MAC or arbitrary device previews");
+string overviewCodeBehind = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "OverviewView.xaml.cs"));
+Require(overviewXaml.Contains("x:Name=\"HealthCentreObservations\"", StringComparison.Ordinal) &&
+    overviewCodeBehind.Contains("NetworkHealthCentreProjection.Create(_dashboard)", StringComparison.Ordinal),
+    "Overview retains the shared Network Health projection without a separate health page");
 inventoryCharacterization.UpdateAuthoritativePresence(new Dictionary<string, bool>
 {
     ["aa-bb-cc-dd-ee-10"] = false,

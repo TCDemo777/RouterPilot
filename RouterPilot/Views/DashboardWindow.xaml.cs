@@ -56,6 +56,7 @@ namespace RouterPilot.Views
         private readonly IPublicIpService _publicIpService;
         private readonly INetworkHealthService _networkHealthService;
         private readonly NetworkHealthViewModel _networkHealthViewModel;
+        private NetworkView? _networkView;
         private readonly IDataFreshnessService _dataFreshnessService;
         private readonly IMetricHistoryService _metricHistoryService;
         private readonly DataStatisticsViewModel _dataStatistics;
@@ -301,6 +302,8 @@ namespace RouterPilot.Views
             cancellationToken = lifecycleCancellation.Token;
 
             _refreshInProgress = true;
+            _viewModel.IsDashboardRefreshing = true;
+            DataFreshnessService_Changed();
             string operation = _devLog.CreateOperationId("DASH");
             Stopwatch refreshTiming = Stopwatch.StartNew();
             _devLog.Write(RouterPilotDevLogCategory.Dashboard, operation,
@@ -550,6 +553,8 @@ namespace RouterPilot.Views
                 }
 
                 _refreshInProgress = false;
+                _viewModel.IsDashboardRefreshing = false;
+                DataFreshnessService_Changed();
                 _viewModel.IsInitialising = false;
                 lock (_refreshSync)
                 {
@@ -1334,12 +1339,6 @@ namespace RouterPilot.Views
                 OverviewButton);
         }
 
-        private void NetworkHealth_Click(object sender, RoutedEventArgs e)
-        {
-            NavigateToHealthTarget("network");
-            SelectNavigationButton(NetworkHealthButton);
-        }
-
         private OverviewView CreateOverviewView() => new(
             _maintenanceViewModel,
             _viewModel,
@@ -1370,7 +1369,11 @@ namespace RouterPilot.Views
                     break;
 
                 case "network-health":
-                    NavigateToNetworkSection("health");
+                    Overview_Click(this, new RoutedEventArgs());
+                    break;
+
+                case "notifications":
+                    Notification_Click(this, new RoutedEventArgs());
                     break;
 
                 case "maintenance-firmware":
@@ -1399,7 +1402,7 @@ namespace RouterPilot.Views
                     break;
 
                 case "health":
-                    NavigateToNetworkSection("health");
+                    Overview_Click(this, new RoutedEventArgs());
                     break;
 
                 case "network":
@@ -1435,9 +1438,10 @@ namespace RouterPilot.Views
 
         public void NavigateToNetworkSection(string section)
         {
-            NetworkView network = PageContent.Content as NetworkView ?? new NetworkView();
+            NetworkView network = _networkView ??= new NetworkView();
             PageContent.Content = network;
-            SelectNavigationButton(NetworkButton);
+            bool wifiDestination = section is "wifi" or "wireless-networks" or "radios";
+            SelectNavigationButton(wifiDestination ? WifiButton : NetworkButton);
             network.NavigateToSection(section);
         }
 
@@ -1516,10 +1520,11 @@ namespace RouterPilot.Views
                 case "about": About_Click(this, new RoutedEventArgs()); break;
                 case "router-logs": NavigateToRouterLogs(); break;
                 case "settings": NavigationSettings_Click(this, new RoutedEventArgs()); break;
-                case "health": NavigateToHealthTarget("network"); break;
+                case "health": NavigateToHealthTarget("overview"); break;
+                case "network": Network_Click(this, new RoutedEventArgs()); break;
                 case "network-map": NavigateToNetworkSection("map"); break;
                 case "vpn": Vpn_Click(this, new RoutedEventArgs()); break;
-                case "wifi": case "dhcp": case "port-forward":
+                case "wifi": case "wireless-networks": case "radios": case "dhcp": case "port-forward":
                     NavigateToNetworkSection(result.NavigationTarget);
                     var network = (NetworkView)PageContent.Content;
                     if (result.NavigationTarget == "dhcp" &&
@@ -1627,19 +1632,12 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
-            PageContent.Content =
-                new NetworkView();
-
-            SelectNavigationButton(
-                NetworkButton);
+            NavigateToNetworkSection("network");
         }
 
         private void Wifi_Click(object sender, RoutedEventArgs e)
         {
-            var view = new NetworkView();
-            PageContent.Content = view;
-            SelectNavigationButton(WifiButton);
-            view.NavigateToSection("wifi");
+            NavigateToNetworkSection("wifi");
         }
 
         private void Router_Click(object sender, RoutedEventArgs e)
@@ -1775,7 +1773,6 @@ namespace RouterPilot.Views
             Button[] navigationButtons =
             {
                 OverviewButton,
-                NetworkHealthButton,
                 ProtectionButton,
                 AnalyticsButton,
                 NetworkButton,
@@ -2215,26 +2212,38 @@ namespace RouterPilot.Views
         {
             void Apply()
             {
-                DataFreshnessInfo router = _dataFreshnessService.Get(RouterFreshnessSource);
-                _viewModel.DataFreshnessFooter = router.State switch
+                IReadOnlyList<DataFreshnessInfo> sources = _dataFreshnessService.GetAll();
+                DataFreshnessState state = sources.Any(source => source.State == DataFreshnessState.Stale)
+                    ? DataFreshnessState.Stale
+                    : _viewModel.IsDashboardRefreshing
+                        ? DataFreshnessState.Loading
+                        : sources.Count == 0 || sources.Any(source => source.State is DataFreshnessState.Unavailable or DataFreshnessState.Loading)
+                            ? DataFreshnessState.Unavailable
+                            : DataFreshnessState.Fresh;
+
+                _viewModel.DataFreshnessFooter = state switch
                 {
-                    DataFreshnessState.Fresh => "Updated " + FormatFreshnessAge(router.LastSuccessUtc) + " ago",
-                    DataFreshnessState.Stale => "Stale • " + FormatFreshnessAge(router.LastSuccessUtc),
-                    DataFreshnessState.Unavailable => "Data unavailable",
-                    _ => "Loading data"
+                    DataFreshnessState.Fresh => "Updated " + FormatFreshnessAge(sources.Min(source => source.LastSuccessUtc)) + " ago",
+                    DataFreshnessState.Stale => "Some data is stale",
+                    DataFreshnessState.Unavailable => sources.Count == 0 ? "Not yet observed" : "Refresh incomplete",
+                    _ => "Refreshing…"
                 };
-                _viewModel.DataFreshnessColour = RouterPilotStatusPresentation.Colour(router.State switch
+                _viewModel.DataFreshnessColour = RouterPilotStatusPresentation.Colour(state switch
                 {
                     DataFreshnessState.Fresh => RouterPilotStatus.Active,
-                    DataFreshnessState.Stale => RouterPilotStatus.Pending,
-                    DataFreshnessState.Unavailable => RouterPilotStatus.Error,
-                    _ => RouterPilotStatus.Pending
+                    DataFreshnessState.Stale or DataFreshnessState.Loading => RouterPilotStatus.Pending,
+                    _ => RouterPilotStatus.NotAvailable
                 });
+                _viewModel.DataFreshnessTooltip = sources.Count == 0
+                    ? "No subsystem refresh results have been recorded."
+                    : string.Join(Environment.NewLine, sources.Select(source =>
+                        $"{source.Source}: {source.State}" + (source.LastSuccessUtc is DateTimeOffset success
+                            ? $" · updated {FormatFreshnessAge(success)}{(FormatFreshnessAge(success) == "just now" ? string.Empty : " ago")}"
+                            : string.Empty)));
                 if (_healthSourcesReady) EvaluateNetworkHealth();
             }
             if (Dispatcher.CheckAccess()) Apply(); else _ = Dispatcher.InvokeAsync(Apply);
         }
-
         private static string FormatFreshnessAge(DateTimeOffset? timestamp)
         {
             if (timestamp is null) return "unknown";

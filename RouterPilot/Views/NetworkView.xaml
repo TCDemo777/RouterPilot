@@ -90,12 +90,17 @@
 
         <!-- Header -->
         <Grid Margin="24,24,24,0">
-            <StackPanel>
+            <StackPanel x:Name="NetworkHeadingContent">
                 <TextBlock Style="{DynamicResource Text.PageTitle}"
                            Text="Network"/>
                 <TextBlock Margin="0,5,0,0"
                            Style="{DynamicResource Text.Secondary}"
                            Text="WAN connectivity, DNS configuration, router information and system resources."/>
+            </StackPanel>
+            <StackPanel x:Name="WifiHeadingContent" Visibility="Collapsed">
+                <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Wi-Fi"/>
+                <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}"
+                           Text="Wireless networks, radio settings and live station signal observations."/>
             </StackPanel>
         </Grid>
 
@@ -109,8 +114,18 @@
             <TabItem Header="Network Map"/>
             <TabItem Header="DHCP"/>
             <TabItem Header="Port Forwarding"/>
-            <TabItem Header="Health"/>
-            <TabItem Header="Internet Quality"/>
+        </TabControl>
+
+        <TabControl x:Name="WifiTabs"
+                    Grid.Row="1"
+                    Margin="24,12,24,14"
+                    Style="{StaticResource RouterPilotTabControlStyle}"
+                    ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}"
+                    SelectionChanged="WifiTabs_SelectionChanged"
+                    Visibility="Collapsed">
+            <TabItem Header="Overview"/>
+            <TabItem Header="Wireless Networks"/>
+            <TabItem Header="Radios"/>
         </TabControl>
 
         <ScrollViewer x:Name="NetworkContentScrollViewer" Grid.Row="2"
@@ -171,35 +186,7 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Overview -->
-                <ContentControl x:Name="HealthContent" Visibility="Collapsed"/>
-                <StackPanel x:Name="InternetQualityContent" Margin="0,0,0,16" Visibility="Collapsed">
-                    <Border Style="{DynamicResource Card}">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Internet quality"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" Text="Short, manual gateway, Internet and DNS observations. This is not continuous monitoring." TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <Button x:Name="RunInternetQualityButton" Padding="12,6" Style="{DynamicResource Button.Primary}" Content="Run Internet Quality Test" Click="RunInternetQuality_Click"/>
-                                    <Button x:Name="CancelInternetQualityButton" Margin="8,0,0,0" Padding="12,6" Style="{DynamicResource Button.Secondary}" Content="Cancel" IsEnabled="False" Click="CancelInternetQuality_Click"/>
-                                </StackPanel>
-                            </Grid>
-                            <TextBlock x:Name="InternetQualityStatusText" Margin="0,14,0,0" Style="{DynamicResource Text.Muted}" Text="No manual test run in this session."/>
-                            <TextBlock x:Name="InternetQualityDetailsText" Margin="0,6,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"/>
-                            <Button x:Name="CopyInternetQualityButton" Margin="0,12,0,0" HorizontalAlignment="Left" Padding="12,6" Style="{DynamicResource Button.Secondary}" Content="Copy Internet Quality Report" Click="CopyInternetQuality_Click" IsEnabled="False"/>
-                            <TextBlock Margin="0,12,0,0" Style="{DynamicResource Text.Muted}" Text="Gateway latency is local gateway timing. Internet latency is the existing router-side diagnostic target. DNS timing measures the diagnostic resolver path and does not prove AdGuard processing time." TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Margin="0,12,0,0" Style="{DynamicResource Card.Compact}">
-                        <StackPanel>
-                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Recent manual tests"/>
-                            <ItemsControl x:Name="InternetQualityHistoryList" Margin="0,8,0,0"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                <!-- Network overview -->
                 <Grid x:Name="OverviewSummaryContent" Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -299,21 +286,6 @@
                     </StackPanel>
                 </Border>
 
-                <Border Margin="0,0,0,16" Style="{DynamicResource Card}" Visibility="Collapsed">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Connection diagnostics"/>
-                                <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" Text="Run a bounded, read-only DNS and Internet reachability check."/>
-                            </StackPanel>
-                            <Button x:Name="RunNetworkDiagnosticsButton" Grid.Column="1" Padding="12,6" Style="{DynamicResource Button.Secondary}" Content="Run diagnostics" Click="RunNetworkDiagnostics_Click"/>
-                        </Grid>
-                        <TextBlock x:Name="NetworkDiagnosticsStatusText" Margin="0,12,0,0" Style="{DynamicResource Text.Muted}" Text="No diagnostic run in this session."/>
-                        <TextBlock x:Name="NetworkDiagnosticsDetailsText" Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-
                 <Border x:Name="OverviewMaintenanceContent" Margin="0,0,0,16" Style="{DynamicResource Card}" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Quick maintenance"/>
@@ -333,7 +305,7 @@
                 <!-- Wi-Fi -->
                 <StackPanel x:Name="WifiContent" Margin="0,0,0,16" Visibility="Collapsed">
 
-                    <Border Margin="0,0,0,16" Style="{DynamicResource Card}">
+                    <Border x:Name="WifiStatusSummaryHost" Margin="0,0,0,16" Style="{DynamicResource Card}">
                         <StackPanel>
                             <WrapPanel Margin="0,0,0,4" VerticalAlignment="Center">
                                 <StackPanel>
@@ -354,17 +326,17 @@
                                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                 <WrapPanel>
                                     <StackPanel MinWidth="145" Margin="0,0,22,8">
-                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Wireless networks"/>
+                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Operational networks"/>
                                         <TextBlock Margin="0,4,0,0" FontSize="18" FontWeight="SemiBold"
-                                                   Text="{Binding ReportedNetworkCountDisplay, Mode=OneWay}"/>
+                                                   Text="{Binding ActiveNetworkCountDisplay, Mode=OneWay}"/>
                                     </StackPanel>
                                     <StackPanel MinWidth="190" Margin="0,0,22,8">
-                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Radio state"/>
+                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Live activity"/>
                                         <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap"
                                                    Text="{Binding RadioSummary, Mode=OneWay}"/>
                                     </StackPanel>
                                     <StackPanel MinWidth="130" Margin="0,0,0,8">
-                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Reported bands"/>
+                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Active bands"/>
                                         <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap"
                                                    Text="{Binding ReportedBands, Mode=OneWay}"/>
                                     </StackPanel>
@@ -374,7 +346,7 @@
                                 </WrapPanel>
                             </Border>
 
-                            <Grid Margin="0,0,0,16">
+                            <Grid x:Name="WifiMapBandHost" Margin="0,0,0,16">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="13*"/><ColumnDefinition Width="7*"/></Grid.ColumnDefinitions>
                                 <Border Grid.Column="0" MinHeight="390" Margin="0,0,8,0" Padding="14" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                     <Grid>
@@ -412,6 +384,7 @@
                                 </Border>
                             </Grid>
 
+                            <StackPanel x:Name="WifiNetworksTabContent">
                             <TextBlock Margin="0,0,0,10" FontSize="16" FontWeight="SemiBold"
                                        Text="Wireless networks"/>
 
@@ -478,6 +451,7 @@
                             <TextBlock Text="No accepted wireless-network information is available.">
                                 <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.EmptyStateMessage}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasWifiNetworks}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                             </TextBlock>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -519,7 +493,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Margin="0,0,0,16" Style="{DynamicResource Card}">
+                    <Border x:Name="WifiRadiosTabContent" Margin="0,0,0,16" Style="{DynamicResource Card}">
                         <StackPanel>
                             <Grid Margin="0,0,0,14">
                                 <StackPanel>
@@ -530,7 +504,7 @@
                             </Grid>
 
                             <Grid>
-                                <ItemsControl ItemsSource="{Binding WifiNetworks}">
+                                <ItemsControl x:Name="WifiRadioCards">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <WrapPanel/>
