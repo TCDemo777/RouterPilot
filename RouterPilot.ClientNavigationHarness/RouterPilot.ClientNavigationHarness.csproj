@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\RouterPilot\RouterPilot.csproj" />
+    <ProjectReference Include="..\RouterPilot\RouterPilot.csproj"
+                      AdditionalProperties="OutDir=$(MSBuildThisFileDirectory)..\RouterPilot\bin\DevelopmentValidation\" />
   </ItemGroup>
 </Project>

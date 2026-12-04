@@ -64,12 +64,11 @@
                         <TextBlock Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Current accepted inventory"/>
                     </Grid>
                     <WrapPanel Margin="0,14,0,0">
-                        <Border MinWidth="112" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="OBSERVED"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding CurrentDeviceCount}"/></StackPanel></Border>
-                        <Border MinWidth="96" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="WI-FI"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding WifiDeviceCount}"/></StackPanel></Border>
-                        <Border MinWidth="96" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ETHERNET"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding EthernetDeviceCount}"/></StackPanel></Border>
-                        <Border MinWidth="104" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="FAVOURITES"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding FavouriteDeviceCount}"/></StackPanel></Border>
-                        <Border MinWidth="104" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="MONITORED"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding MonitoredDeviceCount}"/></StackPanel></Border>
-                        <Border MinWidth="108" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.WarningSubtle}" BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TO REVIEW"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" Text="{Binding ReviewDeviceCount}"/></StackPanel></Border>
+                        <Border MinWidth="112" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ONLINE"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding OnlineDeviceCountDisplay, Mode=OneWay}"/></StackPanel></Border>
+                        <Border MinWidth="96" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="WI-FI"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding WifiDeviceCountDisplay, Mode=OneWay}"/></StackPanel></Border>
+                        <Border MinWidth="96" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="WIRED"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding EthernetDeviceCountDisplay, Mode=OneWay}"/></StackPanel></Border>
+                        <Border MinWidth="100" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="UNKNOWN"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding UnknownConnectionDeviceCountDisplay, Mode=OneWay}"/></StackPanel></Border>
+                        <Border MinWidth="108" Margin="0,0,10,8" Padding="12,9" Background="{DynamicResource Brush.WarningSubtle}" BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1" CornerRadius="9"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TO REVIEW"/><TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" Text="{Binding ReviewDeviceCountDisplay, Mode=OneWay}"/></StackPanel></Border>
                     </WrapPanel>
                 </StackPanel>
 
@@ -245,7 +244,7 @@
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="New devices"/>
+                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="New devices"/>
                     <TextBlock Grid.Column="1" Style="{DynamicResource Text.Secondary}" Text="{Binding NewDevices.Count, StringFormat={}{0} awaiting review}"/>
                 </Grid>
                 <ItemsControl Margin="0,10,0,0" ItemsSource="{Binding NewDevices}">
@@ -478,7 +477,7 @@
                                     <Separator />
                                     <MenuItem Header="Ping" Click="ContextPing_Click" />
                                     <MenuItem Header="Traceroute" Click="ContextTraceroute_Click" />
-                                    <MenuItem Header="View DNS Activity" Click="ContextDnsActivity_Click" />
+                                    <MenuItem Header="View DNS queries" Click="ContextDnsQueries_Click" />
                                     <Separator />
                                     <MenuItem Header="Favourite / Remove Favourite" Click="ContextFavorite_Click" />
                                     <MenuItem Header="Edit Profile" Click="ContextEditProfile_Click" />

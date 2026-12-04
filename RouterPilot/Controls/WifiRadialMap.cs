@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RouterPilot.Models;
+using RouterPilot.Services;
 
 namespace RouterPilot.Controls;
 
@@ -120,14 +121,26 @@ public sealed class WifiRadialMap : FrameworkElement
                 e.Handled = true;
             }
         };
-        Loaded += (_, _) => SubscribePoints();
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeChanged += ThemeChanged;
+            SubscribePoints();
+        };
         Unloaded += (_, _) =>
         {
+            ThemeService.ThemeChanged -= ThemeChanged;
             _hoverTimer.Stop();
             _dismissTimer.Stop();
             if (_observed is not null) _observed.CollectionChanged -= PointsChanged;
             _popup.IsOpen = false;
         };
+    }
+
+    private void ThemeChanged(object? sender, EventArgs e)
+    {
+        InvalidateVisual();
+        if (_pinned && _selected is not null)
+            UpdateCard(_selected);
     }
 
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
@@ -231,7 +244,7 @@ public sealed class WifiRadialMap : FrameworkElement
             _positions[point] = position;
             bool selected = _selectedIdentity is not null && Identity(point) == _selectedIdentity;
             bool hovered = _hovered is not null && Identity(point) == Identity(_hovered);
-            Color markerColor = quality < .35 ? Colors.Orange : palette[Math.Min(BandOrder(point.Band), palette.Length - 1)];
+            Color markerColor = quality < .35 ? ResourceColor("Color.Warning", Colors.DarkOrange) : palette[Math.Min(BandOrder(point.Band), palette.Length - 1)];
             dc.DrawEllipse(new SolidColorBrush(markerColor), new Pen(selected || hovered ? textBrush : new SolidColorBrush(markerColor), selected ? 3 : hovered ? 2.5 : 1), position, selected ? 9 : hovered ? 8 : 6.5, selected ? 9 : hovered ? 8 : 6.5);
             if (selected) DrawText(dc, point.Name, textBrush, new Point(position.X + 12, position.Y - 10), 12);
         }
@@ -429,7 +442,12 @@ public sealed class WifiRadialMap : FrameworkElement
         recommendation.Margin = new Thickness(0, 8, 0, 2);
         content.Children.Add(recommendation);
         var view = new Button { Content = "View device details", Margin = new Thickness(0, 9, 0, 0), Padding = new Thickness(10, 6, 10, 6), Style = (Style?)TryFindResource("Button.Primary"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        view.Click += (_, _) => { if (_selected is not null) ViewDeviceDetailsRequested?.Invoke(_selected); };
+        view.Click += (_, _) =>
+        {
+            if (_selected is not WifiSignalMapPoint selected) return;
+            CloseCard(clearSelection: true);
+            ViewDeviceDetailsRequested?.Invoke(selected);
+        };
         content.Children.Add(view);
         card.Child = content;
         return (card, name, rssi, quality, bar, recommendation, rateNote);

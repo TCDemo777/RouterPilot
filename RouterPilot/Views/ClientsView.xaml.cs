@@ -23,6 +23,7 @@ namespace RouterPilot.Views
         private bool _isRefreshNotifierSubscribed;
         private bool _isActivityFeedSubscribed;
         private bool _isActive;
+        private bool _allowClientBringIntoView;
 
     public ClientsView(bool knownDevicesMode = false)
         {
@@ -228,6 +229,63 @@ namespace RouterPilot.Views
             }
         }
 
+        /// <summary>Selects a live client by its stable MAC identity and opens the existing details window.</summary>
+        public async Task<bool> SelectDeviceAndOpenDetailsAsync(
+            string macAddress,
+            string expectedProfileId,
+            long expectedContextVersion)
+        {
+            IActiveRouterContext activeRouter = ((App)Application.Current).Services
+                .GetRequiredService<IActiveRouterContext>();
+            bool ContextMatches() =>
+                activeRouter.Version == expectedContextVersion &&
+                string.Equals(activeRouter.CurrentProfileId, expectedProfileId, StringComparison.Ordinal);
+
+            if (!ContextMatches() || !ClientIdentity.IsMacKey(macAddress)) return false;
+
+            _viewModel.IsKnownDevicesMode = false;
+            _viewModel.SearchText = string.Empty;
+            _viewModel.ShowFavoritesOnly = false;
+            _viewModel.HideClientsWithoutIp = false;
+            _viewModel.HideUnknownDevices = false;
+            _viewModel.OnlineDevicesOnly = false;
+
+            // Another page refresh may already be in flight against the shared
+            // view model. Wait for it to finish rather than treating its early
+            // return as a completed refresh and selecting an older list.
+            DateTime loadDeadline = DateTime.UtcNow.AddSeconds(20);
+            while (_viewModel.IsLoading && DateTime.UtcNow < loadDeadline)
+                await Task.Delay(50);
+            if (_viewModel.IsLoading || !ContextMatches()) return false;
+
+            await _viewModel.LoadClientsAsync();
+            if (!ContextMatches() || !_viewModel.HasCurrentAuthoritativeClientSnapshot) return false;
+
+            ClientInfo? client = _viewModel.Clients.FirstOrDefault(candidate =>
+                ClientIdentity.MacEquals(candidate.MacAddress, macAddress));
+            if (client is null) return false;
+
+            _viewModel.SelectedClient = client;
+            ClientsGrid.SelectedItem = client;
+            UpdateLayout();
+            _allowClientBringIntoView = true;
+            try
+            {
+                ClientsGrid.ScrollIntoView(client);
+                if (ClientsGrid.ItemContainerGenerator.ContainerFromItem(client) is FrameworkElement container)
+                    container.BringIntoView();
+            }
+            finally
+            {
+                _allowClientBringIntoView = false;
+            }
+            ClientsGrid.Focus();
+
+            if (!ContextMatches()) return false;
+            OpenClientDetails(client);
+            return true;
+        }
+
         private void SortOptionComboBox_SelectionChanged(
             object sender,
             SelectionChangedEventArgs e)
@@ -346,10 +404,10 @@ namespace RouterPilot.Views
                 await RunClientDiagnosticAsync(client, ping: false);
         }
 
-        private void ContextDnsActivity_Click(object sender, RoutedEventArgs e)
+        private void ContextDnsQueries_Click(object sender, RoutedEventArgs e)
         {
-            if (ContextClient(sender) is not null && Window.GetWindow(this) is DashboardWindow dashboard)
-                dashboard.NavigateToDnsActivity();
+            if (ContextClient(sender) is ClientInfo client && Window.GetWindow(this) is DashboardWindow dashboard)
+                dashboard.NavigateToProtectionQueryLog(clientAddress: client.IpAddress);
         }
 
         private void ContextFavorite_Click(object sender, RoutedEventArgs e)
@@ -464,7 +522,7 @@ namespace RouterPilot.Views
         {
             // The outer page owns page scrolling. Selection restoration and
             // keyboard/listbox focus must never implicitly reposition it.
-            e.Handled = true;
+            e.Handled = !_allowClientBringIntoView;
         }
 
         private void OpenSelectedClient()

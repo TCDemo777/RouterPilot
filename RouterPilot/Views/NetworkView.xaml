@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
              xmlns:controls="clr-namespace:RouterPilot.Controls"
+             xmlns:presentation="clr-namespace:RouterPilot.Presentation"
              Background="{DynamicResource Brush.WindowBackground}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
@@ -49,6 +50,16 @@
                TargetType="TextBlock">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        </Style>
+
+        <Style x:Key="Network.PortForwardMutationButton" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="IsEnabled" Value="{Binding DataContext.PortForwardingWriteSupported, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CanManage, Mode=OneWay}" Value="False">
+                    <Setter Property="IsEnabled" Value="False"/>
+                    <Setter Property="ToolTip" Value="This OpenWrt rule is visible but cannot be safely managed through the GL.iNet mutation interface."/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="Network.SearchTargetRow" TargetType="ListBoxItem">
@@ -385,10 +396,13 @@
                             </Grid>
 
                             <StackPanel x:Name="WifiNetworksTabContent">
-                            <TextBlock Margin="0,0,0,10" FontSize="16" FontWeight="SemiBold"
-                                       Text="Wireless networks"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel><TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wireless networks"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="Operational networks are shown first; configured but non-operational networks stay available below."/></StackPanel>
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Configuration editing unavailable on this router connection"/>
+                            </Grid>
 
-                            <ItemsControl ItemsSource="{Binding WifiNetworks}">
+                            <ItemsControl ItemsSource="{Binding ActiveWifiNetworks, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Margin="0,0,0,10" Background="{DynamicResource Brush.SurfaceMuted}"
@@ -448,6 +462,21 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <Expander Margin="0,4,0,0" Padding="10,8" IsExpanded="False">
+                                <Expander.Header>
+                                    <StackPanel Orientation="Horizontal"><TextBlock FontWeight="SemiBold" Text="Inactive or unconfirmed configurations"/><TextBlock Margin="8,0,0,0" Style="{DynamicResource Text.Muted}" Text="·"/><TextBlock Margin="5,0,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding InactiveWifiNetworks.Count, Mode=OneWay}"/></StackPanel>
+                                </Expander.Header>
+                                <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding InactiveWifiNetworks, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Border Margin="0,0,0,6" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <StackPanel><TextBlock FontWeight="SemiBold" Text="{Binding Ssid, Mode=OneWay}" TextTrimming="CharacterEllipsis"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding CollapsedSummary, Mode=OneWay}"/></StackPanel>
+                                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding StatusDisplay, Mode=OneWay}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Expander>
                             <TextBlock Text="No accepted wireless-network information is available.">
                                 <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.EmptyStateMessage}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasWifiNetworks}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                             </TextBlock>
@@ -597,7 +626,7 @@
                                     Background="{DynamicResource Brush.SurfaceMuted}"
                                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                 <StackPanel>
-                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Wireless band distribution"/>
+                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wireless band distribution"/>
                                     <Grid Margin="0,12,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
@@ -626,7 +655,7 @@
                                         Background="{DynamicResource Brush.SurfaceMuted}"
                                         BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                     <StackPanel>
-                                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="Wireless signal map"/>
+                                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wireless signal map"/>
                                         <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}"
                                                    Text="{Binding WifiSignalAvailabilityDisplay}"/>
                                         <Grid>
@@ -710,7 +739,7 @@
                                         Background="{DynamicResource Brush.SurfaceMuted}"
                                         BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                     <StackPanel>
-                                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="Wi-Fi recommendations"/>
+                                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wi-Fi recommendations"/>
                                         <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="Recommendations are based only on current observed station signal."/>
                                         <ItemsControl Margin="0,10,0,0" ItemsSource="{Binding WeakWifiClients}">
                                             <ItemsControl.ItemTemplate>
@@ -1148,109 +1177,230 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <StackPanel x:Name="PortForwardContent" Margin="0,0,0,16" Visibility="Collapsed">
-                    <Border Style="{DynamicResource Card}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Port Forwarding"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" Text="Review configured inbound mappings and the LAN destination they target."/>
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Refresh" Margin="8,0,0,0" Click="RefreshPortForward_Click"/>
-                                <Button Grid.Column="2" Content="Add Port Forward" Margin="8,0,0,0" Click="AddPortForward_Click" IsEnabled="{Binding PortForwardingWriteSupported, Mode=OneWay}"/>
+                <StackPanel x:Name="PortForwardContent" Margin="0,0,0,16" Visibility="Collapsed"
+                            PreviewMouseLeftButtonDown="PortForwardContent_PreviewMouseLeftButtonDown"
+                            PreviewKeyDown="PortForwardContent_PreviewKeyDown">
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Port Forwarding" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Height="36" Padding="14,0" Style="{DynamicResource Button.Primary}"
+                                Content="＋  Add Rule" Click="AddPortForward_Click"
+                                IsEnabled="{Binding PortForwardingWriteSupported, Mode=OneWay}"/>
+                    </Grid>
+                    <UniformGrid Columns="3" Margin="0,0,0,10">
+                        <Border Margin="0,0,8,0" Padding="14,10" MinHeight="88" Style="{DynamicResource Card.Compact}">
+                            <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Style="{DynamicResource Text.CardCaption}" Text="TOTAL RULES"/><TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.TextMuted}" Text="▤"/>
+                                <TextBlock Grid.Row="1" Margin="0,4,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding StaticPortForwardCountDisplay, Mode=OneWay}"/>
                             </Grid>
-                            <TextBlock Text="{Binding PortForwardStatus, Mode=OneWay}" Foreground="{DynamicResource Brush.TextMuted}"/>
-                            <WrapPanel Margin="0,14,-12,4">
-                                <Border Width="190" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CONFIGURED RULES"/><TextBlock Margin="0,6,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding StaticPortForwardCountDisplay}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="Router-reported mappings"/></StackPanel>
-                                </Border>
-                                <Border Width="170" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ENABLED"/><TextBlock Margin="0,6,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding EnabledStaticPortForwardCountDisplay}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="Configured rules"/></StackPanel>
-                                </Border>
-                                <Border Width="170" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DISABLED"/><TextBlock Margin="0,6,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding DisabledStaticPortForwardCountDisplay}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="Configured rules"/></StackPanel>
-                                </Border>
-                                <Border Width="260" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CONFIGURATION STATE"/><TextBlock Margin="0,6,0,0" FontWeight="SemiBold" Text="{Binding PortForwardingLoadState}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding PortForwardingSummaryDetail}" TextWrapping="Wrap"/></StackPanel>
-                                </Border>
-                            </WrapPanel>
-                            <Border Margin="0,0,0,12" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
-                                <TextBlock Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="External port is where outside clients connect. Internal port is used by the service on the destination device. A configured rule does not prove that the device, service, WAN, or upstream network accepts inbound traffic."/>
-                            </Border>
-                            <StackPanel Margin="0,10,0,0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Margin="0,0,8,0" VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="Show:"/>
-                                <ComboBox x:Name="PortForwardFilterComboBox"
-                                          MinWidth="150"
-                                          Style="{StaticResource RouterPilot.ComboBox}"
-                                          ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
-                                          SelectedIndex="0"
-                                          SelectionChanged="PortForwardFilter_SelectionChanged">
-                                    <ComboBoxItem Content="All"/>
-                                    <ComboBoxItem Content="Needs attention"/>
+                        </Border>
+                        <Border Margin="4,0" Padding="14,10" MinHeight="88" Style="{DynamicResource Card.Compact}">
+                            <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Style="{DynamicResource Text.CardCaption}" Text="ENABLED"/><TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.Success}" Text="✓"/>
+                                <TextBlock Grid.Row="1" Margin="0,4,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding EnabledStaticPortForwardCountDisplay, Mode=OneWay}"/>
+                            </Grid>
+                        </Border>
+                        <Border Margin="8,0,0,0" Padding="14,10" MinHeight="88" Style="{DynamicResource Card.Compact}">
+                            <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Style="{DynamicResource Text.CardCaption}" Text="DISABLED"/><TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.TextMuted}" Text="Ⅱ"/>
+                                <TextBlock Grid.Row="1" Margin="0,4,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding DisabledStaticPortForwardCountDisplay, Mode=OneWay}"/>
+                            </Grid>
+                        </Border>
+                    </UniformGrid>
+                    <Grid Height="32" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="PortForwardCoverageIcon" VerticalAlignment="Center" Margin="1,0,9,0" FontSize="15" Text="●" Foreground="{DynamicResource Brush.Warning}">
+                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/><Style.Triggers><DataTrigger Binding="{Binding PortForwardingCoverageComplete, Mode=OneWay}" Value="True"><Setter Property="Text" Value="✓"/><Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding PortForwardingCoverageStatusDisplay, Mode=OneWay}"
+                                   ToolTip="{Binding PortForwardingSummaryDetail, Mode=OneWay}" TextTrimming="CharacterEllipsis">
+                            <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}"><Style.Triggers><DataTrigger Binding="{Binding PortForwardingCoverageComplete, Mode=OneWay}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding PortForwardingCoverageComplete, Mode=OneWay}" Value="False"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                        </TextBlock>
+                        <Button Grid.Column="2" Width="30" Height="30" Padding="0" Style="{DynamicResource Button.Secondary}"
+                                Content="↻" ToolTip="Refresh discovery from GL.iNet and OpenWrt" Click="RefreshPortForward_Click"/>
+                    </Grid>
+                    <Border Padding="0" Style="{DynamicResource Card}" CornerRadius="10" ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid Margin="12,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="140"/></Grid.ColumnDefinitions>
+                                <TextBox x:Name="PortForwardSearchBox" Height="35" Margin="0,0,8,0" Padding="10,5" VerticalContentAlignment="Center"
+                                         TextChanged="PortForwardSearch_TextChanged" ToolTip="Search rule name, protocol, ports or destination" AutomationProperties.Name="Search port forwarding rules"/>
+                                <ComboBox x:Name="PortForwardFilterComboBox" Grid.Column="1" Height="35" Margin="0,0,8,0" Style="{StaticResource RouterPilot.ComboBox}" ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
+                                          SelectedIndex="0" SelectionChanged="PortForwardFilter_SelectionChanged" AutomationProperties.Name="Filter rules by state">
+                                    <ComboBoxItem Content="All rules"/><ComboBoxItem Content="Enabled"/><ComboBoxItem Content="Disabled"/>
                                 </ComboBox>
-                            </StackPanel>
-                            <TextBlock Margin="0,10,0,0" Text="Loading port forwarding rules…" Visibility="{Binding PortForwardIsLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <ListBox x:Name="PortForwardRulesList"
-                                     ItemsSource="{Binding PortForwardRules}"
-                                     ItemContainerStyle="{StaticResource Network.SearchTargetRow}"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Margin="0,10,0,0" Padding="14" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="8">
-                                            <StackPanel>
-                                                <TextBlock FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding RoutingSummary}"/>
-                                                <Grid Margin="0,10,0,0">
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="RULE"/><TextBlock Margin="0,3,0,0" Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/><TextBlock Margin="0,3,0,0" Text="{Binding ConfiguredStateDisplay}" Style="{DynamicResource Text.Secondary}"/></StackPanel>
-                                                    <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="PROTOCOL"/><TextBlock Margin="0,3,0,0" Text="{Binding ProtocolDisplay}" Foreground="{DynamicResource Brush.TextPrimary}"/></StackPanel>
-                                                    <StackPanel Grid.Column="2"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="EXTERNAL"/><TextBlock Margin="0,3,0,0" Text="{Binding ExternalPort}" Foreground="{DynamicResource Brush.TextPrimary}"/></StackPanel>
-                                                    <StackPanel Grid.Column="3"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DESTINATION"/><TextBlock Margin="0,3,0,0" Text="{Binding DestinationIp}" Foreground="{DynamicResource Brush.TextPrimary}"/></StackPanel>
-                                                    <StackPanel Grid.Column="4"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="INTERNAL"/><TextBlock Margin="0,3,0,0" Text="{Binding InternalPort}" Foreground="{DynamicResource Brush.TextPrimary}"/></StackPanel>
-                                                    <StackPanel Grid.Column="5" Orientation="Horizontal">
-                                                        <Button Content="Edit" Tag="{Binding}" Click="EditPortForward_Click" IsEnabled="{Binding DataContext.PortForwardingWriteSupported, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                                                        <Button Content="Enable / Disable" Tag="{Binding}" Margin="6,0,0,0" Click="TogglePortForward_Click" IsEnabled="{Binding DataContext.PortForwardingWriteSupported, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                                                        <Button Content="Delete" Tag="{Binding}" Margin="6,0,0,0" Click="DeletePortForward_Click" IsEnabled="{Binding DataContext.PortForwardingWriteSupported, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                                                    </StackPanel>
-                                                </Grid>
-                                                <Border Margin="0,10,0,0" Padding="10" Background="{DynamicResource Brush.Surface}" CornerRadius="6">
-                                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TARGET DEVICE"/><TextBlock Margin="0,3,0,0" FontWeight="SemiBold" Text="{Binding TargetDisplay}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="Friendly device identity is shown only when RouterPilot has an accepted match." TextWrapping="Wrap"/></StackPanel>
-                                                </Border>
-                                                <StackPanel Margin="0,5,0,0" Visibility="{Binding HasTargetStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                    <TextBlock Text="{Binding TargetStatusTitle}" FontSize="12" FontWeight="SemiBold">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}"/>
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding TargetStatusSeverity}" Value="Success"><Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/></DataTrigger>
-                                                                    <DataTrigger Binding="{Binding TargetStatusSeverity}" Value="Warning"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/></DataTrigger>
-                                                                    <DataTrigger Binding="{Binding TargetStatusSeverity}" Value="Critical"><Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/></DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                    <TextBlock Margin="0,2,0,0" Text="{Binding TargetStatusDetail}" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Visibility="{Binding HasTargetStatusDetail, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                            <Border Margin="0,12,0,0" Padding="16" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                                <ComboBox x:Name="PortForwardSourceFilterComboBox" Grid.Column="2" Height="35" Style="{StaticResource RouterPilot.ComboBox}" ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
+                                          SelectedIndex="0" SelectionChanged="PortForwardSourceFilter_SelectionChanged" AutomationProperties.Name="Filter by discovery source">
+                                    <ComboBoxItem Content="All sources"/><ComboBoxItem Content="GL.iNet"/><ComboBoxItem Content="OpenWrt"/><ComboBoxItem Content="Both"/>
+                                </ComboBox>
+                            </Grid>
+                            <DataGrid Grid.Row="1" x:Name="PortForwardRulesList" ItemsSource="{Binding PortForwardRules}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                      CanUserSortColumns="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="{DynamicResource Brush.Border}" RowHeight="42" ColumnHeaderHeight="32"
+                                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                      RowDetailsVisibilityMode="Collapsed" LoadingRow="PortForwardRulesList_LoadingRow"
+                                      UnloadingRow="PortForwardRulesList_UnloadingRow" SelectionChanged="PortForwardRulesList_SelectionChanged"
+                                      Background="{DynamicResource Brush.Surface}"
+                                      Foreground="{DynamicResource Brush.TextPrimary}" BorderThickness="0"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      AutomationProperties.Name="Unified GL.iNet and OpenWrt forwarding rules">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                        <Setter Property="Margin" Value="0,2"/>
+                                        <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="DataGridRow">
+                                                    <Grid SnapsToDevicePixels="True">
+                                                        <Border Background="{TemplateBinding Background}"
+                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                CornerRadius="6" />
+                                                        <Grid>
+                                                            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                                            <DataGridCellsPresenter ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                                                    SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                                                            <DataGridDetailsPresenter Grid.Row="1"
+                                                                                      Visibility="{TemplateBinding DetailsVisibility}"
+                                                                                      SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical" />
+                                                        </Grid>
+                                                    </Grid>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="DataGridRow">
+                                                    <Grid SnapsToDevicePixels="True">
+                                                        <Border x:Name="RowSurface" Background="{TemplateBinding Background}"
+                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                CornerRadius="6" />
+                                                        <Grid>
+                                                            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                                            <DataGridCellsPresenter Grid.Row="0" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                                                    SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                                                            <DataGridDetailsPresenter Grid.Row="1" Visibility="{TemplateBinding DetailsVisibility}"
+                                                                                      SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical" />
+                                                        </Grid>
+                                                    </Grid>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Brush.PrimarySubtle}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.PrimarySubtleBorder}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.RowStyle>
+                                <DataGrid.CellStyle>
+                                    <Style TargetType="DataGridCell">
+                                        <Setter Property="Padding" Value="8,0"/>
+                                        <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+                                        <Setter Property="BorderThickness" Value="0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Brush.PrimarySubtle}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+                                            </DataTrigger>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/>
+                                                <Setter Property="BorderThickness" Value="1"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.CellStyle>
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="RULE" Width="2.2*" Binding="{Binding DisplayName, Mode=OneWay}"/>
+                                    <DataGridTextColumn Header="EXTERNAL" Width="1.25*" Binding="{Binding ExternalDisplay, Mode=OneWay}"/>
+                                    <DataGridTextColumn Header="DESTINATION" Width="1.8*" Binding="{Binding DestinationDisplay, Mode=OneWay}"/>
+                                    <DataGridTextColumn Header="SOURCE" Width="1.1*" Binding="{Binding DiscoverySourceDisplay, Mode=OneWay}"/>
+                                <DataGridTemplateColumn Header="ENABLED" Width="78">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <Grid Width="40" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="False">
+                                                <Button Width="40" Height="22" MinWidth="0" MinHeight="0"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        Padding="0" Background="Transparent" BorderThickness="0" Tag="{Binding}"
+                                                        presentation:ToggleSwitchVisual.IsOn="{Binding Enabled, Mode=OneWay}"
+                                                        presentation:ToggleSwitchVisual.IsBusy="{Binding IsMutationPending, Mode=OneWay}"
+                                                        Click="PortForwardSwitch_Click" ToolTip="Click to change the rule state. Read-only rules cannot be changed here."
+                                                        AutomationProperties.Name="{Binding DisplayName, Mode=OneWay, StringFormat=Toggle {0}}"
+                                                        AutomationProperties.HelpText="{Binding EnabledDisplay, Mode=OneWay}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource RouterPilot.CompactToggleSwitch}">
+                                                            <Setter Property="IsEnabled" Value="False"/>
+                                                            <Style.Triggers>
+                                                                <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding CanManage, Mode=OneWay}" Value="True"/><Condition Binding="{Binding DataContext.PortForwardingMutationAvailable, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="IsEnabled" Value="True"/></MultiDataTrigger>
+                                                                <DataTrigger Binding="{Binding IsMutationPending, Mode=OneWay}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="ACTIONS" Width="72">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <Button Width="32" Height="30" MinWidth="0" MinHeight="0" Padding="0"
+                                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                                    VerticalAlignment="Center" FontSize="19" Content="⋯" Tag="{Binding}"
+                                                    ToolTip="Rule actions" AutomationProperties.Name="Rule actions"
+                                                    Click="PortForwardActionMenu_Click" IsEnabled="{Binding CanManage, Mode=OneWay}">
+                                                <Button.ContextMenu><ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                                    <MenuItem Header="Edit rule" Tag="{Binding}" Click="EditPortForward_Click" IsEnabled="{Binding CanManage, Mode=OneWay}"/>
+                                                    <Separator/>
+                                                    <MenuItem Header="Delete rule…" Tag="{Binding}" Click="DeletePortForward_Click" IsEnabled="{Binding CanManage, Mode=OneWay}"/>
+                                                </ContextMenu></Button.ContextMenu>
+                                            </Button>
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                                <DataGrid.RowDetailsTemplate><DataTemplate>
+                                    <Border Margin="8,2,8,8" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="6">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold" Text="{Binding RoutingSummary, Mode=OneWay}"/>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding DiscoverySourceDisplay, Mode=OneWay, StringFormat=Discovery source: {0}}"/>
+                                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding AdvancedOptionsDisplay, Mode=OneWay}" TextWrapping="Wrap" Visibility="{Binding HasAdvancedOptions, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding TargetStatusDetail, Mode=OneWay}" TextWrapping="Wrap" Visibility="{Binding HasTargetStatusDetail, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="A configured mapping does not confirm external reachability."/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate></DataGrid.RowDetailsTemplate>
+                            </DataGrid>
+                            <Grid Grid.Row="2" Margin="12,8">
+                                <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding ElementName=PortForwardRulesList, Path=Items.Count, Mode=OneWay, StringFormat=Showing {0} forwarding rule(s)}"/>
+                                <TextBlock HorizontalAlignment="Right" Style="{DynamicResource Text.Muted}" Text="Use the three-dot menu for rule details and actions"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <Border Margin="0,8,0,0" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                                 <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding PortForwardingSupported}" Value="True"/><Condition Binding="{Binding PortForwardIsLoading}" Value="False"/><Condition Binding="{Binding PortForwardRules.Count}" Value="0"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></Border.Style>
-                                <StackPanel><TextBlock Style="{DynamicResource Text.EmptyStateTitle}" Text="No rules returned by the router interface"/><TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="Rules configured through LuCI may not be included by this router interface. A configured rule is not proof of external reachability."/></StackPanel>
-                            </Border>
-                            <Border Margin="0,12,0,0" Padding="16" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1" CornerRadius="8">
+                                <StackPanel Orientation="Horizontal"><TextBlock FontWeight="SemiBold" Text="No forwarding rules found."/><TextBlock Margin="8,0,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding PortForwardingSummaryDetail, Mode=OneWay}"/></StackPanel>
+                    </Border>
+                    <Border Margin="0,8,0,0" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1" CornerRadius="8">
                                 <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding PortForwardingSupported}" Value="False"/><Condition Binding="{Binding PortForwardIsLoading}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></Border.Style>
-                                <StackPanel><TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" Text="Port forwarding information unavailable"/><TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="RouterPilot could not read this router's configured forwarding rules. Refresh to try again; no rule changes were made."/></StackPanel>
-                            </Border>
-                            <Border x:Name="NoPortForwardAttentionRulesState" Margin="0,12,0,0" Padding="14" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
+                                <TextBlock Foreground="{DynamicResource Brush.Warning}" Text="Forwarding discovery unavailable. Review source coverage in the status details above."/>
+                    </Border>
+                    <Border x:Name="NoPortForwardAttentionRulesState" Margin="0,8,0,0" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
                                 <TextBlock Style="{DynamicResource Network.Value}" FontWeight="Normal" Text="No port forwarding rules need attention."/>
-                            </Border>
-                        </StackPanel>
                     </Border>
                 </StackPanel>
                 <!-- Overview details -->

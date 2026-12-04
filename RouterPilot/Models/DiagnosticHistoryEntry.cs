@@ -17,6 +17,7 @@ public enum DiagnosticExecutionSource
 
 public sealed class DiagnosticHistoryEntry
 {
+    public Guid Id { get; init; } = Guid.NewGuid();
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 
     public DiagnosticExecutionOutcome Outcome { get; init; }

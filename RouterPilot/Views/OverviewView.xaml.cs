@@ -23,7 +23,7 @@ namespace RouterPilot.Views
         private readonly Func<Task> _refreshAll;
         private readonly DashboardPreferencesService _dashboardPreferences;
         private readonly DashboardViewModel _dashboard;
-        private readonly NotificationCentreViewModel _notificationCentre;
+        private readonly ActivityLogService _activityLogService;
         private readonly DataStatisticsViewModel _dataStatistics;
         private readonly List<OverviewAttentionItem> _attentionItems = [];
         private bool _backupPrivacyWarningAcknowledged;
@@ -35,8 +35,8 @@ namespace RouterPilot.Views
             _maintenance = maintenance;
             _maintenance.AttachDashboard(dashboard);
             _dashboard = dashboard;
-            _notificationCentre = ((App)Application.Current).Services
-                .GetRequiredService<NotificationCentreViewModel>();
+            _activityLogService = ((App)Application.Current).Services
+                .GetRequiredService<ActivityLogService>();
             _dataStatistics = ((App)Application.Current).Services
                 .GetRequiredService<DataStatisticsViewModel>();
             _refreshAll = refreshAll;
@@ -57,7 +57,7 @@ namespace RouterPilot.Views
                 RefreshAdGuardSummary();
                 RefreshDeviceBreakdown();
                 UpdateResponsiveLayout();
-                ((INotifyCollectionChanged)_notificationCentre.Notifications).CollectionChanged += Notifications_CollectionChanged;
+                _activityLogService.Changed += ActivityLogService_Changed;
                 _dataStatistics.PropertyChanged += DataStatistics_PropertyChanged;
             };
             Unloaded += (_, _) =>
@@ -65,7 +65,7 @@ namespace RouterPilot.Views
                 _maintenance.PropertyChanged -= Maintenance_PropertyChanged;
                 _dashboard.PropertyChanged -= Dashboard_PropertyChanged;
                 _dashboardPreferences.Changed -= DashboardPreferences_Changed;
-                ((INotifyCollectionChanged)_notificationCentre.Notifications).CollectionChanged -= Notifications_CollectionChanged;
+                _activityLogService.Changed -= ActivityLogService_Changed;
                 _dataStatistics.PropertyChanged -= DataStatistics_PropertyChanged;
             };
         }
@@ -187,25 +187,25 @@ namespace RouterPilot.Views
                 ? $"{seconds * 1000d:0.##} ms"
                 : "Unavailable";
 
-            if (!_dashboard.IsAdGuardAvailable || !TryReadCount(_dashboard.AdGuardQueriesDisplay, out long queries)
-                || !TryReadCount(_dashboard.AdGuardBlockedDisplay, out long blocked) || blocked > queries)
-            {
-                AdGuardBlockedBar.Value = 0;
-                AdGuardBlockedBar.IsEnabled = false;
-                AdGuardHistoryEmptyText.Text = "AdGuard statistics unavailable.";
-                AdGuardHistoryEmptyText.Visibility = Visibility.Visible;
-                AdGuardReportingWindowText.Text = "Current statistics are unavailable.";
-            }
-            else
+            if (_dashboard.IsAdGuardAvailable &&
+                _dashboard.HasAdGuardAggregateStatistics &&
+                TryReadCount(_dashboard.AdGuardQueriesDisplay, out long queries) &&
+                TryReadCount(_dashboard.AdGuardBlockedDisplay, out long blocked) &&
+                blocked <= queries)
             {
                 AdGuardBlockedBar.Value = queries == 0 ? 0 : Math.Clamp((double)blocked / queries * 100d, 0d, 100d);
                 AdGuardBlockedBar.IsEnabled = true;
-                AdGuardHistoryEmptyText.Text = "No DNS history available.";
-                AdGuardReportingWindowText.Text = "AdGuard totals; interval not supplied";
-                AdGuardHistoryEmptyText.Visibility = _dashboard.AdGuardQueryHistory.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                AdGuardBlockedBar.Value = 0;
+                AdGuardBlockedBar.IsEnabled = false;
             }
 
-            AdGuardHistoryPeriodText.Text = _dashboard.AdGuardQueryHistory.Count > 1
+            bool hasHistory = _dashboard.HasAdGuardQueryHistory;
+            AdGuardSparkline.Visibility = hasHistory ? Visibility.Visible : Visibility.Collapsed;
+            AdGuardHistoryEmptyText.Visibility = hasHistory ? Visibility.Collapsed : Visibility.Visible;
+            AdGuardHistoryPeriodText.Text = hasHistory && _dashboard.AdGuardQueryHistory.Count > 1
                 ? $"{_dashboard.AdGuardQueryHistory[0].Timestamp:HH:mm}–{_dashboard.AdGuardQueryHistory[^1].Timestamp:HH:mm}"
                 : string.Empty;
         }
@@ -224,7 +224,7 @@ namespace RouterPilot.Views
             if (!IsLoaded)
                 return;
             double width = OverviewScrollViewer.ViewportWidth > 0 ? OverviewScrollViewer.ViewportWidth : ActualWidth;
-            StatusStrip.Columns = width < 860 ? 2 : 4;
+            StatusStrip.Columns = width < 860 ? 2 : 3;
             bool compact = width < 920;
             DashboardDetailsGrid.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(12);
             DashboardDetailsGrid.ColumnDefinitions[2].Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
@@ -255,13 +255,13 @@ namespace RouterPilot.Views
             }
         }
 
-        private void Notifications_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        private void ActivityLogService_Changed(object? sender, EventArgs e) =>
             Dispatcher.InvokeAsync(RefreshRecentActivity);
 
         private void RefreshRecentActivity()
         {
-            var latest = _notificationCentre.Notifications
-                .Where(item => item.EventType is not NotificationEventType.General and not NotificationEventType.DiagnosticsCompleted)
+            var latest = _activityLogService.Entries
+                .Where(item => !item.IsDeveloperEntry)
                 .Take(2).ToList();
             RecentActivityList.ItemsSource = latest;
             RecentActivityEmpty.Visibility = latest.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

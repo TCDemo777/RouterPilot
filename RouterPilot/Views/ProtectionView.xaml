@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             xmlns:presentation="clr-namespace:RouterPilot.Presentation"
              Background="{DynamicResource Brush.WindowBackground}">
     <UserControl.Resources>
         <Style x:Key="Protection.ActionButton"
@@ -105,6 +106,27 @@
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
         </Style>
 
+        <Style x:Key="Protection.InsightRow" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="Margin" Value="0,0,0,3"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="Schedule.CompactButton"
                TargetType="Button"
                BasedOn="{StaticResource Button.Secondary}">
@@ -178,29 +200,23 @@
         </Grid.RowDefinitions>
 
         <!-- Page header -->
-        <Grid Margin="24,24,24,0">
+        <Grid Margin="24,18,24,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel>
-                <TextBlock Style="{DynamicResource Text.PageTitle}"
-                           Text="DNS &amp; Protection"/>
-                <TextBlock Margin="0,5,0,0"
-                           Style="{DynamicResource Text.Secondary}"
-                           Text="See whether DNS protection is active, review recent activity, and manage AdGuard Home controls."/>
-            </StackPanel>
+            <TextBlock Style="{DynamicResource Text.PageTitle}" Text="DNS &amp; Protection" VerticalAlignment="Center"/>
 
-            <Button Grid.Column="1"
-                    MinWidth="112"
-                    Height="38"
-                    Style="{DynamicResource Button.Secondary}"
-                    Content="Refresh all"
-                    Command="{Binding RefreshAllCommand}"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button MinWidth="132" Height="34" Margin="0,0,8,0" Padding="12,5" FontSize="12"
+                        Style="{DynamicResource Button.Secondary}" Content="Open AdGuard" Click="OpenAdGuard_Click"/>
+                <Button MinWidth="78" Height="34" Padding="10,5" FontSize="12"
+                        Style="{DynamicResource Button.Secondary}" Content="Refresh" Command="{Binding RefreshAllCommand}"/>
+            </StackPanel>
         </Grid>
 
-        <TabControl x:Name="ProtectionTabs" Grid.Row="2" Margin="24,0,0,0"
+        <TabControl x:Name="ProtectionTabs" Grid.Row="2" Margin="24,0,24,12"
                      Style="{StaticResource RouterPilotTabControlStyle}"
                      ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}"
                      SelectionChanged="ProtectionTabs_SelectionChanged">
@@ -243,53 +259,6 @@
                                        Text="{Binding ProfileName}"/>
                         </Border>
                     </Grid>
-                </Border>
-
-                <TextBlock Margin="0,0,0,8" Style="{DynamicResource Text.SectionTitle}" Text="DNS activity"/>
-                <TextBlock Margin="0,0,0,12" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
-                           Text="AdGuard Home statistics for its current reporting window. A dash means the metric is unavailable, not zero."/>
-                <WrapPanel Margin="0,0,-12,8">
-                    <Border Width="210" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                        <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DNS QUERIES"/>
-                            <TextBlock Margin="0,8,0,0" FontSize="24" FontWeight="SemiBold" Text="{Binding TotalQueriesText}"/>
-                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="Current statistics window"/></StackPanel>
-                    </Border>
-                    <Border Width="210" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                        <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="BLOCKED"/>
-                            <TextBlock Margin="0,8,0,0" FontSize="24" FontWeight="SemiBold" Text="{Binding BlockedQueriesText}"/>
-                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="Requests stopped by protection"/></StackPanel>
-                    </Border>
-                    <Border Width="210" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                        <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="BLOCK RATE"/>
-                            <TextBlock Margin="0,8,0,0" FontSize="24" FontWeight="SemiBold" Text="{Binding BlockPercentageText}"/>
-                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="Share of DNS queries blocked"/></StackPanel>
-                    </Border>
-                </WrapPanel>
-
-                <Border Margin="0,0,0,16" Padding="14" Style="{DynamicResource Card}">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="What protection is blocking"/>
-                            <TextBlock Margin="0,4,12,0" Style="{DynamicResource Text.Secondary}"
-                                       Text="Most frequently blocked domain in the current statistics window."/>
-                            <TextBlock Margin="0,8,12,0" FontSize="17" FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding TopBlockedDomain}"
-                                       Text="{Binding TopBlockedDomain}"/>
-                        </StackPanel>
-                        <Button Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"
-                                Style="{DynamicResource Button.Secondary}" Content="View DNS activity"
-                                Visibility="{Binding HasTopBlockedDomain, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                Click="ViewTopBlockedDomainActivity_Click"/>
-                    </Grid>
-                </Border>
-
-                <Border Margin="0,0,0,16" Style="{DynamicResource Card.Compact}">
-                    <StackPanel>
-                        <TextBlock Style="{DynamicResource Text.CardCaption}" Text="DNS VISIBILITY"/>
-                        <TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Secondary}"
-                                   TextWrapping="Wrap" Text="{Binding DnsObservabilityText}"/>
-                    </StackPanel>
                 </Border>
 
                 <!-- Confirmed global protection actions -->
@@ -448,11 +417,9 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}"
-                                           Text="Blocked services"/>
-                                <TextBlock Margin="0,5,0,0"
-                                           Style="{DynamicResource Text.Secondary}"
-                                           Text="Choose online services to block across the network."/>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Blocked services"/>
+                                <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}"
+                                           Text="Changes stay pending until applied."/>
                             </StackPanel>
                             <TextBlock Grid.Column="1"
                                        Margin="16,2,0,0"
@@ -533,21 +500,14 @@
                                 </TextBlock>
                             </StackPanel>
 
-                            <WrapPanel Grid.Column="1" Margin="16,0,0,0">
-                                <Button Style="{StaticResource Protection.ActionButton}"
-                                        MinWidth="88"
-                                        Content="Select all"
-                                        Command="{Binding SelectAllServicesCommand}"/>
-                                <Button Style="{StaticResource Protection.ActionButton}"
-                                        MinWidth="88"
-                                        Content="Clear all"
-                                        Command="{Binding ClearAllServicesCommand}"/>
-                                <Button Style="{DynamicResource Button.Primary}"
-                                        MinWidth="120"
-                                        Margin="0,0,0,8"
-                                        Content="Save changes"
-                                        Command="{Binding SaveBlockedServicesCommand}"/>
-                            </WrapPanel>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Margin="0,0,6,0" Padding="9,5" Style="{DynamicResource Button.Secondary}" Content="Select all" Command="{Binding SelectAllServicesCommand}"/>
+                                <Button Margin="0,0,6,0" Padding="9,5" Style="{DynamicResource Button.Secondary}" Content="Clear all" Command="{Binding ClearAllServicesCommand}"/>
+                                <Button Margin="0,0,6,0" Padding="9,5" Style="{DynamicResource Button.Secondary}" Content="Discard" Click="DiscardBlockedServiceChanges_Click"
+                                        Visibility="{Binding HasPendingBlockedServiceChanges, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}"/>
+                                <Button Padding="10,5" Style="{DynamicResource Button.Primary}" Content="Apply changes" Command="{Binding SaveBlockedServicesCommand}"
+                                        IsEnabled="{Binding HasPendingBlockedServiceChanges, Mode=OneWay}"/>
+                            </StackPanel>
                         </Grid>
 
                         <ListBox Grid.Row="4"
@@ -575,7 +535,7 @@
                                             <Setter Property="Margin" Value="0"/>
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                             <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-                                            <Setter Property="Focusable" Value="False"/>
+                                            <Setter Property="Focusable" Value="True"/>
                                             <Setter Property="Template">
                                                 <Setter.Value>
                                                     <ControlTemplate TargetType="ListBoxItem">
@@ -588,22 +548,41 @@
 
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Height="48"
+                                            <Border Height="56"
                                                     Margin="8"
-                                                    Padding="10,6"
+                                                    Padding="9,5"
                                                     Background="{DynamicResource Brush.Surface}"
                                                     BorderBrush="{DynamicResource Brush.Border}"
                                                     BorderThickness="1"
                                                     CornerRadius="8">
                                                 <CheckBox VerticalAlignment="Center"
                                                           HorizontalAlignment="Stretch"
-                                                          HorizontalContentAlignment="Left"
-                                                          FontWeight="SemiBold"
+                                                          HorizontalContentAlignment="Stretch"
                                                           Foreground="{DynamicResource Brush.TextPrimary}"
-                                                          ToolTip="{Binding Name}"
+                                                          ToolTip="{Binding Name, Mode=OneWay}"
+                                                          AutomationProperties.Name="{Binding Name, Mode=OneWay}"
                                                           IsChecked="{Binding IsBlocked, Mode=TwoWay}"
-                                                          IsEnabled="{Binding DataContext.ControlsEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                          IsEnabled="{Binding DataContext.ControlsEnabled, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                        <Grid Width="24" Height="24" VerticalAlignment="Center">
+                                                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                                       Foreground="{DynamicResource Brush.Primary}" Text="&#xE713;"
+                                                                       Visibility="{Binding IconSvg, Converter={StaticResource AdGuardServiceIconVisibilityConverter}, ConverterParameter=Fallback, Mode=OneWay}"/>
+                                                            <Path Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                                  Fill="{DynamicResource Brush.Primary}"
+                                                                  Data="{Binding IconSvg, Converter={StaticResource AdGuardServiceIconGeometryConverter}, Mode=OneWay}"
+                                                                  Visibility="{Binding IconSvg, Converter={StaticResource AdGuardServiceIconVisibilityConverter}, Mode=OneWay}"/>
+                                                        </Grid>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding Category, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                            <TextBlock FontSize="10" FontWeight="SemiBold" Text="{Binding SavedStateDisplay, Mode=OneWay}"/>
+                                                            <TextBlock FontSize="9" Foreground="{DynamicResource Brush.Warning}" Text="{Binding PendingStateDisplay, Mode=OneWay}"/>
+                                                        </StackPanel>
+                                                    </Grid>
                                                 </CheckBox>
                                             </Border>
                                         </DataTemplate>
@@ -624,17 +603,21 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel>
+                            <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Schedules"/>
-                                <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}"
-                                           Text="Allow or block AdGuard services automatically at selected local times."/>
+                                <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}"
+                                           Text="Allowed-time windows and scheduled one-time actions."/>
                             </StackPanel>
-                            <Button Grid.Column="1" MinWidth="190" Height="36" Margin="12,0,0,0"
-                                    Style="{DynamicResource Button.Primary}" Content="Add allowed-time window"
-                                    Command="{Binding NewWindowCommand}" Click="OpenAllowedWindow_Click"/>
-                            <Button Grid.Column="2" MinWidth="188" Height="36" Margin="8,0,0,0"
-                                    Style="{DynamicResource Button.Secondary}" Content="Advanced single action"
-                                    Command="{Binding NewScheduleCommand}" Click="AddSchedule_Click"/>
+                            <Button x:Name="NewScheduleMenuButton" Grid.Column="1" MinWidth="132" Height="34" Margin="12,0,0,0"
+                                    Style="{DynamicResource Button.Primary}" Content="New schedule"
+                                    Click="OpenScheduleMenu_Click" AutomationProperties.Name="Create a schedule">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Allowed-time window" Click="NewAllowedWindowMenu_Click"/>
+                                        <MenuItem Header="Advanced single action" Click="NewAdvancedScheduleMenu_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
                         </Grid>
 
                         <Border Margin="0,14,0,0" Padding="10,8"
@@ -647,7 +630,7 @@
                         <ItemsControl Margin="0,14,0,0" ItemsSource="{Binding Windows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Margin="0,0,0,10" Padding="14" Background="{DynamicResource Brush.SurfaceMuted}"
+                                    <Border Margin="0,0,0,8" Padding="10,9" Background="{DynamicResource Brush.SurfaceMuted}"
                                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                         <Grid>
                                             <Grid.RowDefinitions>
@@ -797,8 +780,30 @@
                                 <ItemsControl.ItemTemplate><DataTemplate>
                                     <Border Margin="0,0,0,8" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <StackPanel><TextBlock FontWeight="SemiBold" Text="{Binding Name}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding ServiceDisplay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding NextExecutionDisplay}"/></StackPanel>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal"><Button Style="{StaticResource Schedule.CompactButton}" Content="Edit" Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Click="EditSchedule_Click"/><Button Style="{StaticResource Schedule.CompactButton}" Content="Run now" Click="RunScheduleNow_Click"/><Button Style="{StaticResource Schedule.CompactButton}" Content="Duplicate" Command="{Binding DataContext.DuplicateCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/><Button Style="{StaticResource Schedule.CompactButton}" Content="Delete" Click="DeleteSchedule_Click"/></StackPanel>
+                                            <StackPanel>
+                                                <TextBlock FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}"/>
+                                                <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding ServiceDisplay, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding RecurrenceDisplay, Mode=OneWay}"/>
+                                                <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding NextExecutionDisplay, Mode=OneWay}"/>
+                                                <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding LastResultDisplay, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <CheckBox Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource Protection.Option}" Content="Enabled"
+                                                          IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                          Command="{Binding DataContext.ToggleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                          CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource Schedule.CompactButton}" Content="Edit" Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Click="EditSchedule_Click"/>
+                                            <Button Style="{StaticResource Schedule.CompactButton}" Content="⋯" ToolTip="More schedule actions" Click="ScheduleMenu_Click">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                        <MenuItem Header="Run now" Click="RunScheduleNow_Click"/>
+                                                        <MenuItem Header="Duplicate" Click="DuplicateSchedule_Click"/>
+                                                        <Separator/>
+                                                        <MenuItem Header="Delete" Click="DeleteSchedule_Click"/>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </StackPanel>
                                         </Grid>
                                     </Border>
                                 </DataTemplate></ItemsControl.ItemTemplate>
@@ -839,20 +844,12 @@
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="PROTECTION SERVICES"/>
-                                    <Grid Margin="0,6,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Safe Browsing"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeBrowsingStateDisplay}"/></Grid>
-                                    <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Parental protection"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding ParentalStateDisplay}"/></Grid>
-                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Safe Search"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchStateDisplay}"/></Grid>
-                                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="SAFE SEARCH SERVICES"/>
-                                    <StackPanel Margin="0,6,0,0">
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Bing"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchBingDisplay}"/></Grid>
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="DuckDuckGo"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchDuckDuckGoDisplay}"/></Grid>
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Ecosia"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchEcosiaDisplay}"/></Grid>
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Google"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchGoogleDisplay}"/></Grid>
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Pixabay"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchPixabayDisplay}"/></Grid>
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Yandex"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchYandexDisplay}"/></Grid>
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="YouTube"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding SafeSearchYouTubeDisplay}"/></Grid>
-                                    </StackPanel>
+                                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="ADGUARD HOME"/>
+                                    <Grid Margin="0,6,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Connection"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding AdGuardConnectionDisplay, Mode=OneWay}"/></Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.Secondary}" Text="Version"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding DataContext.AdGuardVersionDisplay, Mode=OneWay, RelativeSource={RelativeSource AncestorType=Window}}"/></Grid>
+                                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="DNS CONFIGURATION"/>
+                                    <TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
+                                               Text="Upstream resolver and DNS cache details are not exposed by the configuration data currently available."/>
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
@@ -863,70 +860,7 @@
                 <StackPanel>
                 <!-- Rules and rewrites -->
                 <Grid Margin="0,0,0,16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <Border Grid.Column="0" Style="{DynamicResource Card}">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}"
-                                           Text="Allow and block rules"/>
-                                <TextBlock Margin="0,5,0,0"
-                                           Style="{DynamicResource Text.Secondary}"
-                                           Text="Enter a domain without a protocol or path."/>
-                            </StackPanel>
-
-                            <Grid Grid.Row="1" Margin="0,16,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-
-                                <TextBox Style="{StaticResource Protection.Input}"
-                                         Text="{Binding NewRuleDomain, UpdateSourceTrigger=PropertyChanged}"/>
-                                <Button Grid.Column="1"
-                                        Width="84"
-                                        Margin="8,0,0,0"
-                                        Style="{DynamicResource Button.Secondary}"
-                                        Content="Block"
-                                        Command="{Binding AddDenyRuleCommand}"/>
-                                <Button Grid.Column="2"
-                                        Width="84"
-                                        Margin="8,0,0,0"
-                                        Style="{DynamicResource Button.Secondary}"
-                                        Content="Allow"
-                                        Command="{Binding AddAllowRuleCommand}"/>
-                            </Grid>
-
-                            <ListBox Grid.Row="2"
-                                     Height="205"
-                                     Style="{StaticResource Protection.List}"
-                                     ItemsSource="{Binding FilteringRules}"
-                                     SelectedItem="{Binding SelectedRule}"
-                                     DisplayMemberPath="Display"/>
-
-                            <Button Grid.Row="3"
-                                    Margin="0,12,0,0"
-                                    MinWidth="136"
-                                    HorizontalAlignment="Left"
-                                    Style="{StaticResource Protection.DangerButton}"
-                                    Content="Delete selected"
-                                    Command="{Binding DeleteRuleCommand}"/>
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Column="2" Style="{DynamicResource Card}">
+                    <Border Style="{DynamicResource Card}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -995,18 +929,151 @@
                 </DataTemplate>
             </TabControl.Resources>
 
-            <TabItem Header="Protection">
-                <ScrollViewer x:Name="ProtectionScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,18,24,24">
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.Core}"/>
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.ConfigurationDetails}"/>
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.DnsManagement}"/>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
+<TabItem x:Name="InsightsTab" Header="Overview">
+    <ScrollViewer x:Name="InsightsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+        <Grid Margin="0,12,0,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="68"/><RowDefinition Height="10"/><RowDefinition Height="98"/>
+                <RowDefinition Height="10"/><RowDefinition Height="240"/><RowDefinition Height="10"/>
+                <RowDefinition Height="204"/><RowDefinition Height="10"/><RowDefinition Height="56"/>
+            </Grid.RowDefinitions>
 
-            <TabItem x:Name="QueryLogTab" Header="Query Log">
-                <Grid Margin="0,18,24,24">
+            <!-- Compact protection banner: service reachability, protection state and traffic observation are separate. -->
+            <Border Grid.Row="0" Padding="12,8" Style="{DynamicResource Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="22" VerticalAlignment="Center" HorizontalAlignment="Center"
+                               Foreground="{Binding AdGuardProtectionStatusColour}" Text="&#xE72E;" AutomationProperties.Name="Protection status"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,12,0">
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Foreground="{Binding AdGuardProtectionStatusColour, Mode=OneWay}" Text="{Binding AdGuardProtectionStatusText, Mode=OneWay}"/>
+                        <TextBlock Margin="0,3,0,0" FontSize="12" Style="{DynamicResource Text.Secondary}">
+                            <Run Text="AdGuard Home: "/><Run Text="{Binding AdGuardStatusText, Mode=OneWay}"/><Run Text="  ·  DNS queries in reporting window: "/><Run Text="{Binding AdGuardQueriesDisplay, Mode=OneWay}"/>
+                        </TextBlock>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox Width="125" Height="32" Margin="0,0,6,0" FontSize="12"
+                                  ItemsSource="{Binding DataContext.PauseDurationOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                  SelectedItem="{Binding DataContext.SelectedPauseDuration, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
+                                  Style="{StaticResource RouterPilot.ComboBox}" ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
+                                  AutomationProperties.Name="Pause duration"/>
+                        <Button Height="32" MinWidth="64" Padding="10,4" FontSize="12" Style="{DynamicResource Button.Secondary}" Content="Pause"
+                                Command="{Binding DataContext.PauseSelectedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                        <Button Height="32" Margin="6,0,0,0" MinWidth="76" Padding="10,4" FontSize="12" Style="{DynamicResource Button.Secondary}" Content="Resume"
+                                ToolTip="Enabled when AdGuard Home reports a temporary pause."
+                                Command="{Binding DataContext.ResumeProtectionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Equal-width statistics; the reporting period appears once beneath the strip. -->
+            <Grid Grid.Row="2">
+                <Grid.RowDefinitions><RowDefinition Height="78"/><RowDefinition Height="20"/></Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Padding="12,9" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DNS QUERIES"/><TextBlock Margin="0,5,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding AdGuardQueriesDisplay, Mode=OneWay}"/></StackPanel></Border>
+                    <Border Grid.Column="2" Padding="12,9" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,5,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding AdGuardBlockedDisplay, Mode=OneWay}"/><TextBlock Margin="0,1,0,0" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardBlockRateDisplay, Mode=OneWay}"/></StackPanel></Border>
+                    <Border Grid.Column="4" Padding="12,9" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,5,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding AdGuardAllowedQueriesDisplay, Mode=OneWay}"/><TextBlock Margin="0,1,0,0" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardAllowedPercentageDisplay, Mode=OneWay}"/></StackPanel></Border>
+                    <Border Grid.Column="6" Padding="12,9" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="AVERAGE DNS PROCESSING"/><TextBlock Margin="0,5,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding AdGuardAverageProcessingMillisecondsDisplay, Mode=OneWay}"/></StackPanel></Border>
+                </Grid>
+                <TextBlock Grid.Row="1" Margin="2,3,0,0" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardStatisticsPeriodDisplay, Mode=OneWay}"/>
+            </Grid>
+
+            <!-- Stable, compact stacked query history. A single series is shown when blocked buckets are not supplied. -->
+            <Border Grid.Row="4" Padding="12,9" Style="{DynamicResource Card}">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="*"/><RowDefinition Height="16"/></Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="DNS activity"/>
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardHistoryPeriodDisplay, Mode=OneWay}"/>
+                    </Grid>
+                    <Grid Grid.Row="1">
+                        <lvc:CartesianChart Height="172" MinHeight="160" Background="Transparent" LegendPosition="Top" LegendTextSize="12"
+                                            LegendTextPaint="{Binding AdGuardActivityLegendTextPaint, Mode=OneWay}"
+                                            TooltipTextPaint="{Binding AdGuardActivityTooltipTextPaint, Mode=OneWay}"
+                                            TooltipBackgroundPaint="{Binding AdGuardActivityTooltipBackgroundPaint, Mode=OneWay}"
+                                            Series="{Binding AdGuardActivitySeries, Mode=OneWay}"
+                                            XAxes="{Binding AdGuardActivityXAxes, Mode=OneWay}"
+                                            YAxes="{Binding AdGuardActivityYAxes, Mode=OneWay}"
+                                            AnimationsSpeed="0:0:0"/>
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="Historical DNS activity is unavailable">
+                            <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasAdGuardQueryHistory, Mode=OneWay}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                    <TextBlock Grid.Row="2" FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardHistoryLimitationText, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+            </Border>
+
+            <!-- Three equal-width panels; names and counts come from AdGuard statistics and existing identity resolution. -->
+            <Grid Grid.Row="6">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Padding="12,10" Style="{DynamicResource Card}">
+                    <Grid><Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top blocked domains"/>
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding TopBlockedDomainsPreview, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate><DataTemplate><Button Height="29" Padding="4,2" Margin="0,0,0,3" HorizontalContentAlignment="Stretch" Style="{StaticResource Protection.InsightRow}" Tag="{Binding Name, Mode=OneWay}" Click="ViewTopBlockedQueryLog_Click" ToolTip="{Binding Name, Mode=OneWay}">
+                                <Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="3"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Name, Mode=OneWay}"/><TextBlock Grid.Column="1" Margin="8,0,2,0" VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, Mode=OneWay, StringFormat={}{0:N0}}"/>
+                                    <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="2" Minimum="0" Value="{Binding Count, Mode=OneWay}" Maximum="{Binding DataContext.TopBlockedDomainsPreview[0].Count, RelativeSource={RelativeSource AncestorType=ItemsControl}, Mode=OneWay}" Foreground="{DynamicResource Brush.Success}" Background="{DynamicResource Brush.SurfaceMuted}" BorderThickness="0" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Button></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="{Binding TopBlockedDomainsEmptyText, Mode=OneWay}" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding TopBlockedDomainsPreview.Count, Mode=OneWay}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="2" Padding="12,10" Style="{DynamicResource Card}">
+                    <Grid><Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top queried domains"/>
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding TopQueriedDomainsPreview, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate><DataTemplate><Button Height="29" Padding="4,2" Margin="0,0,0,3" HorizontalContentAlignment="Stretch" Style="{StaticResource Protection.InsightRow}" Tag="{Binding Name, Mode=OneWay}" Click="ViewInsightsDomainActivity_Click" ToolTip="{Binding Name, Mode=OneWay}">
+                                <Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="3"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Name, Mode=OneWay}"/><TextBlock Grid.Column="1" Margin="8,0,2,0" VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, Mode=OneWay, StringFormat={}{0:N0}}"/>
+                                    <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="2" Minimum="0" Value="{Binding Count, Mode=OneWay}" Maximum="{Binding DataContext.TopQueriedDomainsPreview[0].Count, RelativeSource={RelativeSource AncestorType=ItemsControl}, Mode=OneWay}" Foreground="{DynamicResource Brush.Primary}" Background="{DynamicResource Brush.SurfaceMuted}" BorderThickness="0" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Button></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="{Binding TopQueriedDomainsEmptyText, Mode=OneWay}" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding TopQueriedDomainsPreview.Count, Mode=OneWay}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="4" Padding="12,10" Style="{DynamicResource Card}">
+                    <Grid><Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Most active clients"/>
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding TopClientsPreview, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate><DataTemplate><Button Height="29" Padding="4,2" Margin="0,0,0,3" HorizontalContentAlignment="Stretch" Style="{StaticResource Protection.InsightRow}" Tag="{Binding Name, Mode=OneWay}" Click="ViewInsightsDomainActivity_Click" ToolTip="{Binding Name, Mode=OneWay}">
+                                <Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="3"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName, Mode=OneWay}"/><TextBlock Grid.Column="1" Margin="8,0,2,0" VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, Mode=OneWay, StringFormat={}{0:N0}}"/>
+                                    <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="2" Minimum="0" Value="{Binding Count, Mode=OneWay}" Maximum="{Binding DataContext.TopClientsPreview[0].Count, RelativeSource={RelativeSource AncestorType=ItemsControl}, Mode=OneWay}" Foreground="{DynamicResource Brush.TextSecondary}" Background="{DynamicResource Brush.SurfaceMuted}" BorderThickness="0" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Button></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="{Binding TopClientsEmptyText, Mode=OneWay}" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding TopClientsPreview.Count, Mode=OneWay}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Protection services remain read-only here and are managed from Filtering. -->
+            <Border Grid.Row="8" Padding="10,7" Style="{DynamicResource Card.Compact}"
+                    DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Margin="0,0,8,0"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsAdGuardAvailable}" Value="True"/><Condition Binding="{Binding SafeBrowsingEnabled}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></MultiDataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="Safe Browsing"/><TextBlock Margin="8,0,0,0" FontSize="12" Style="{DynamicResource Text.Secondary}" Text="{Binding SafeBrowsingStateDisplay, Mode=OneWay}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Margin="0,0,8,0"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsAdGuardAvailable}" Value="True"/><Condition Binding="{Binding ParentalEnabled}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></MultiDataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="Parental protection"/><TextBlock Margin="8,0,0,0" FontSize="12" Style="{DynamicResource Text.Secondary}" Text="{Binding ParentalStateDisplay, Mode=OneWay}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Margin="0,0,8,0"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsAdGuardAvailable}" Value="True"/><Condition Binding="{Binding SafeSearchEnabled}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></MultiDataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="Safe Search"/><TextBlock Margin="8,0,0,0" FontSize="12" Style="{DynamicResource Text.Secondary}" Text="{Binding SafeSearchStateDisplay, Mode=OneWay}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </ScrollViewer>
+</TabItem><TabItem x:Name="QueryLogTab" Header="Query Log">
+                <Grid Margin="0,16,0,20">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -1016,199 +1083,141 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="220"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="150"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="8"/><ColumnDefinition Width="170"/>
+                            <ColumnDefinition Width="8"/><ColumnDefinition Width="185"/>
+                            <ColumnDefinition Width="8"/><ColumnDefinition Width="130"/>
+                            <ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox Grid.Column="0" Style="{StaticResource Protection.Input}"
-                                 Text="{Binding QueryLogSearch, UpdateSourceTrigger=PropertyChanged}"
+                                 Text="{Binding QueryLogSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  ToolTip="Search domains, clients or result" AutomationProperties.Name="Search DNS query log"/>
-                        <ComboBox Grid.Column="2" ItemsSource="{Binding QueryLogClientOptions}"
+                        <TextBox Grid.Column="2" Style="{StaticResource Protection.Input}"
+                                 Text="{Binding QueryLogDomainFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Filter by domain" AutomationProperties.Name="Filter DNS queries by domain"/>
+                        <ComboBox Grid.Column="4" ItemsSource="{Binding QueryLogClientOptions, Mode=OneWay}"
                                   SelectedItem="{Binding SelectedQueryLogClient, Mode=TwoWay}"
                                   Style="{StaticResource RouterPilot.ComboBox}"
                                   ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
                                   AutomationProperties.Name="Filter DNS queries by client"/>
-                        <ComboBox Grid.Column="4" SelectedValue="{Binding QueryLogResultFilter, Mode=TwoWay}"
+                        <ComboBox Grid.Column="6" SelectedValue="{Binding QueryLogResultFilter, Mode=TwoWay}"
                                   SelectedValuePath="Content" Style="{StaticResource RouterPilot.ComboBox}"
                                   ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
                                   AutomationProperties.Name="Filter DNS query result">
-                            <ComboBoxItem Content="All results"/><ComboBoxItem Content="Blocked"/><ComboBoxItem Content="Allowed"/>
+                            <ComboBoxItem Content="All results"/><ComboBoxItem Content="Blocked"/><ComboBoxItem Content="Allowed"/><ComboBoxItem Content="Error"/><ComboBoxItem Content="Unknown"/>
                         </ComboBox>
-                        <Button Grid.Column="6" Style="{DynamicResource Button.Secondary}" Content="Refresh"
+                        <Button Grid.Column="8" Style="{DynamicResource Button.Secondary}" Content="Clear filters" Click="ClearQueryLogFilters_Click"
+                                AutomationProperties.Name="Clear DNS query filters"/>
+                        <Button Grid.Column="10" Style="{DynamicResource Button.Secondary}" Content="Refresh"
                                 Command="{Binding RefreshQueryLogCommand}" IsEnabled="{Binding QueryLogEnabled}"
                                 ToolTip="Refresh is available while AdGuard query logging is enabled."
                                 AutomationProperties.Name="Refresh DNS query log"/>
+                        <TextBlock x:Name="QueryFeedIndicator" Grid.Column="12" VerticalAlignment="Center" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Success}" Text="● Live"/>
+                        <Button x:Name="QueryFeedToggleButton" Grid.Column="14" Style="{DynamicResource Button.Secondary}"
+                                Content="Pause live" Click="ToggleQueryFeed_Click"
+                                AutomationProperties.Name="Pause or resume query log updates"/>
                     </Grid>
-                    <TextBlock Grid.Row="1" Margin="0,8,0,8" Style="{DynamicResource Text.Muted}"
-                               Text="{Binding QueryLogStatus}" AutomationProperties.LiveSetting="Polite"/>
-                    <DataGrid Grid.Row="2" ItemsSource="{Binding QueryLogView}"
-                              SelectedItem="{Binding SelectedQueryLogEntry, Mode=TwoWay}"
+                    <Grid Grid.Row="1" Margin="0,8,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding QueryLogStatus, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock x:Name="QueryFeedStatus" Grid.Column="1" Style="{DynamicResource Text.Muted}" Text="Live feed · refreshes every 3 seconds"/>
+                    </Grid>
+                    <DataGrid x:Name="QueryLogGrid" Grid.Row="2" ItemsSource="{Binding QueryLogView}"
                               AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                               CanUserDeleteRows="False" CanUserSortColumns="True" HeadersVisibility="Column"
                               GridLinesVisibility="None" EnableRowVirtualization="True"
                               EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
+                              MouseDoubleClick="QueryLogGrid_MouseDoubleClick"
+                              LoadingRow="QueryLogGrid_LoadingRow"
                               Background="{DynamicResource Brush.SurfaceMuted}" Foreground="{DynamicResource Brush.TextPrimary}"
                               BorderBrush="{DynamicResource Brush.Border}" AutomationProperties.Name="Recent DNS queries">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="TIME" Width="150" Binding="{Binding Time}"/>
-                            <DataGridTextColumn Header="CLIENT" Width="220" Binding="{Binding Client}"/>
-                            <DataGridTextColumn Header="DOMAIN" Width="*" Binding="{Binding Domain}"/>
-                            <DataGridTextColumn Header="RESULT" Width="120" Binding="{Binding Status}"/>
+                            <DataGridTextColumn Header="TIME" Width="160" Binding="{Binding Time, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="CLIENT" Width="210" Binding="{Binding Client, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="DOMAIN" Width="*" Binding="{Binding Domain, Mode=OneWay}">
+                                <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding Domain, Mode=OneWay}"/></Style></DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="TYPE" Width="72" Binding="{Binding QueryTypeDisplay, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="RESULT" Width="96" Binding="{Binding Status, Mode=OneWay}"/>
+                            <DataGridTextColumn Header="PROCESSING" Width="105" Binding="{Binding ProcessingTimeDisplay, Mode=OneWay}"/>
+                            <DataGridTemplateColumn Header="DETAILS" Width="74">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Details" Padding="7,2" Tag="{Binding}" Click="QueryDetails_Click"
+                                                Style="{DynamicResource Button.Secondary}" AutomationProperties.Name="Open DNS query details"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="BLOCK DOMAIN" Width="96">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Width="42" Height="24" Padding="0" BorderThickness="0"
+                                                Background="Transparent" Tag="{Binding}"
+                                                presentation:ToggleSwitchVisual.IsOn="{Binding IsCurrentDomainBlocked, Mode=OneWay}"
+                                                presentation:ToggleSwitchVisual.IsBusy="{Binding IsDomainPolicyCheckPending, Mode=OneWay}"
+                                                IsEnabled="{Binding CanChangeCurrentDomainPolicy, Mode=OneWay}"
+                                                Style="{StaticResource RouterPilot.CompactToggleSwitch}"
+                                                Click="QueryPolicyToggle_Click"
+                                                ToolTip="{Binding CurrentDomainPolicyToolTip, Mode=OneWay}"
+                                                AutomationProperties.Name="{Binding CurrentDomainPolicyAccessibilityText, Mode=OneWay}">
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <Border Grid.Row="3" Margin="0,10,0,0" Padding="10" Style="{DynamicResource Card.Compact}">
+                    <Border Grid.Row="3" Margin="0,10,0,0" Padding="12" Style="{DynamicResource Card.Compact}"
+                            Visibility="{Binding IsQueryDetailsOpen, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.CardCaption}" Text="SELECTED QUERY"/>
-                                <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding SelectedQueryLogEntry.Domain, TargetNullValue=Select a query to view its details.}" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding SelectedQueryLogEntry.Client}" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                <TextBlock HorizontalAlignment="Right" Text="{Binding SelectedQueryLogEntry.Status}"/>
-                                <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding SelectedQueryLogEntry.Time}"/>
-                            </StackPanel>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="QUERY DETAILS"/><TextBlock Margin="12,0,0,0" FontWeight="SemiBold" Text="{Binding QueryDetailsEntry.Domain, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding QueryDetailsEntry.Domain, Mode=OneWay}"/></StackPanel>
+                                <Button Grid.Column="1" Style="{DynamicResource Button.Secondary}" Content="Close" Click="CloseQueryDetails_Click"/>
+                            </Grid>
+                            <Grid Grid.Row="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.4*"/></Grid.ColumnDefinitions>
+                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CLIENT / TIME"/><TextBlock Margin="0,3,8,0" Text="{Binding QueryDetailsEntry.Client, Mode=OneWay, TargetNullValue=—}" TextTrimming="CharacterEllipsis"/><TextBlock Margin="0,2,8,0" Style="{DynamicResource Text.Muted}" Text="{Binding QueryDetailsEntry.Time, Mode=OneWay}"/></StackPanel>
+                                <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="RESULT / REASON"/><TextBlock Margin="0,3,8,0" Text="{Binding QueryDetailsEntry.Status, Mode=OneWay}"/><TextBlock Margin="0,2,8,0" Style="{DynamicResource Text.Muted}" Text="{Binding QueryDetailsEntry.ReasonDisplay, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding QueryDetailsEntry.Reason, Mode=OneWay}"/></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="QUERY TYPE"/><TextBlock Margin="0,3,8,0" Text="{Binding QueryDetailsEntry.QueryTypeDisplay, Mode=OneWay, TargetNullValue=Not reported}"/><TextBlock Margin="0,2,8,0" Style="{DynamicResource Text.Muted}" Text="{Binding QueryDetailsEntry.ProcessingTimeDisplay, Mode=OneWay}"/></StackPanel>
+                                <StackPanel Grid.Column="3"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="MATCHING RULE / FILTER"/><TextBlock Margin="0,3,8,0" Text="{Binding QueryDetailsEntry.MatchingRuleDisplay, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding QueryDetailsEntry.MatchingRule, Mode=OneWay}"/><TextBlock Margin="0,2,8,0" Style="{DynamicResource Text.Muted}" Text="{Binding QueryDetailsEntry.FilterDisplay, Mode=OneWay, StringFormat=Filter: {0}}"/></StackPanel>
+                                <StackPanel Grid.Column="4"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="UPSTREAM"/><TextBlock Margin="0,3,0,0" Text="{Binding QueryDetailsEntry.UpstreamDisplay, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding QueryDetailsEntry.Upstream, Mode=OneWay}"/></StackPanel>
+                            </Grid>
                         </Grid>
                     </Border>
                 </Grid>
             </TabItem>
-
-            <TabItem x:Name="InsightsTab" Header="Insights">
-                <ScrollViewer x:Name="InsightsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,18,24,24">
-                        <Border Margin="0,0,0,12" Padding="14" Style="{DynamicResource Card}">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="ADGUARD HOME"/>
-                                    <TextBlock Margin="0,4,0,0" FontSize="20" FontWeight="SemiBold"
-                                               Foreground="{Binding AdGuardProtectionStatusColour}"
-                                               Text="{Binding AdGuardProtectionStatusText}"/>
-                                    <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}"
-                                               Text="{Binding AdGuardStatusSubtitle}"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                    <TextBlock HorizontalAlignment="Right" Style="{DynamicResource Text.CardCaption}" Text="SERVICE"/>
-                                    <TextBlock Margin="0,4,0,0" HorizontalAlignment="Right" FontWeight="SemiBold"
-                                               Foreground="{Binding AdGuardStatusColour}" Text="{Binding AdGuardStatusText}"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                        <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}"
-                                   Text="Read-only AdGuard Home activity and protection statistics." />
-
-                        <WrapPanel Margin="0,0,-12,16">
-                            <Border Width="220" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DNS REQUESTS"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding AdGuardQueriesDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="Current statistics period"/></StackPanel>
-                            </Border>
-                            <Border Width="220" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="BLOCKED"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding AdGuardBlockedDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="Requests stopped by protection"/></StackPanel>
-                            </Border>
-                            <Border Width="220" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="PROTECTION RATE"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding AdGuardBlockRateDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="DNS requests blocked"/></StackPanel>
-                            </Border>
-                            <Border Width="220" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="AVERAGE DNS TIME"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold"
-                                               Text="{Binding AdGuardAverageProcessingTimeSeconds, StringFormat={}{0:0.000} s, TargetNullValue=—, FallbackValue=—}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="AdGuard processing time"/></StackPanel>
-                            </Border>
-                        </WrapPanel>
-
-                        <Border Margin="0,0,0,16" Padding="14" Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.SectionTitle}" Text="RouterPilot session"/><TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="AdGuard statistics observed during this RouterPilot session; not a daily or billing total."/></StackPanel>
-                                    <Button Grid.Column="1" Content="Copy Protection Summary" Style="{DynamicResource Button.Secondary}" Click="CopyProtectionSummary_Click"/>
-                                </Grid>
-                                <UniformGrid Columns="4">
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="REQUESTS"/><TextBlock Margin="0,3,0,0" Text="{Binding AdGuardSessionQueriesDisplay}"/></StackPanel>
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,3,0,0" Text="{Binding AdGuardSessionBlockedDisplay}"/></StackPanel>
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="BLOCK RATE"/><TextBlock Margin="0,3,0,0" Text="{Binding AdGuardSessionBlockRateDisplay}"/></StackPanel>
-                                    <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="SAMPLES"/><TextBlock Margin="0,3,0,0" Text="{Binding AdGuardSessionSamplesDisplay}"/></StackPanel>
-                                </UniformGrid>
-                                <TextBlock Margin="0,10,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding AdGuardSessionHistoryDisplay}" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Margin="0,0,0,16" Padding="12" Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="DNS activity trend"/>
-                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Requests and blocked requests reported by AdGuard Home."/>
-                                <lvc:CartesianChart MinHeight="220" Background="Transparent" LegendPosition="Top"
-                                                    Series="{Binding QueryHistorySeries}"
-                                                    XAxes="{Binding QueryHistoryXAxes}"
-                                                    YAxes="{Binding QueryHistoryYAxes}" />
-                            </StackPanel>
-                        </Border>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Padding="14" Style="{DynamicResource Card}">
-                                <StackPanel>
-                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top blocked domains"/>
-                                    <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Most frequently blocked domains."/>
-                                    <ItemsControl ItemsSource="{Binding TopBlockedDomains}">
-                                        <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
-                                            <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View query log" Click="ViewInsightsDomainActivity_Click"/>
-                                        </Grid></DataTemplate></ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock Text="{Binding TopBlockedDomainsEmptyText}">
-                                        <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding TopBlockedDomains.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Border>
-                            <Border Grid.Column="2" Padding="14" Style="{DynamicResource Card}">
-                                <StackPanel>
-                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top requested domains"/>
-                                    <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Most frequently requested domains."/>
-                                    <ItemsControl ItemsSource="{Binding TopQueriedDomains}">
-                                        <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
-                                            <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View query log" Click="ViewInsightsDomainActivity_Click"/>
-                                        </Grid></DataTemplate></ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock Text="{Binding TopQueriedDomainsEmptyText}">
-                                        <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding TopQueriedDomains.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Border>
-                            <Border Grid.Column="4" Padding="14" Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top clients"/>
-                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Client ranking reported by AdGuard Home."/>
-                                <ItemsControl ItemsSource="{Binding TopClients}">
-                                    <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Grid.Column="1" Margin="10,0,8,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
-                                        <Button Grid.Column="2" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="{Binding Name}" Content="View queries" Click="ViewInsightsDomainActivity_Click"/>
-                                    </Grid></DataTemplate></ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <TextBlock Text="{Binding TopClientsEmptyText}">
-                                    <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding TopClients.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
-                        </Border>
-                        </Grid>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <TabItem Header="Filters">
+<TabItem Header="Filtering">
+    <Grid Margin="0,8,0,8">
+        <Grid.RowDefinitions><RowDefinition Height="76"/><RowDefinition Height="8"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Padding="12,8" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ENABLED BLOCKLISTS"/><TextBlock Margin="0,4,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding EnabledBlocklistsDisplay, Mode=OneWay}"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}"><Run Text="of "/><Run Text="{Binding TotalBlocklistsDisplay, Mode=OneWay}"/></TextBlock></StackPanel></Border>
+            <Border Grid.Column="2" Padding="12,8" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="REPORTED USER RULES"/><TextBlock Margin="0,4,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding FilteringRulesCountDisplay, Mode=OneWay}"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="Block, allow and custom rules"/></StackPanel></Border>
+            <Border Grid.Column="4" Padding="12,8" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="LIST RULE COUNTS"/><TextBlock Margin="0,4,0,0" FontSize="13" FontWeight="SemiBold" Text="Reported per list"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="Lists can overlap; not a unique total"/></StackPanel></Border>
+        </Grid>
+        <TabControl x:Name="FilteringTabs" Grid.Row="2" Margin="0" Style="{StaticResource RouterPilotTabControlStyle}" ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}" SelectionChanged="FilteringTabs_SelectionChanged">
+<TabItem Header="Custom rules">
                 <ScrollViewer x:Name="FiltersScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,18,24,24">
                         <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}"
-                                   Text="Read-only DNS filtering configuration and custom rules reported by AdGuard Home." />
+                                   Text="Review existing rules and add a narrowly scoped allow or block rule for one domain." />
+
+                        <Border Margin="0,0,0,16" Padding="14" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Add a domain rule"/>
+                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="The exact domain and rule scope are confirmed before saving. Changes are checked against the latest AdGuard rules and verified after saving."/>
+                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox Style="{StaticResource Protection.Input}" Text="{Binding NewRuleDomain, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Domain for custom DNS rule"/>
+                                    <Button Grid.Column="2" Style="{DynamicResource Button.Secondary}" Content="Block domain" Click="AddBlockRule_Click"/>
+                                    <Button Grid.Column="4" Style="{DynamicResource Button.Secondary}" Content="Allow domain" Click="AddAllowRule_Click"/>
+                                </Grid>
+                                <TextBlock Margin="0,10,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
+                        </Border>
 
                         <WrapPanel Margin="0,0,-12,16">
                             <Border Width="170" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TOTAL RULES"/><TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding TotalFilteringRuleCount, StringFormat={}{0:N0}}"/></StackPanel></Border>
@@ -1220,7 +1229,7 @@
                         <Border Padding="14" Style="{DynamicResource Card}">
                             <StackPanel>
                                 <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Custom filtering rules"/>
-                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Read-only rules reported by AdGuard Home. Allow is a rule classification, not a separate allowlist."/>
+                                <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Custom rules reported by AdGuard Home. Allow rules use AdGuard's exception syntax."/>
                                 <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="220"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <TextBlock VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="Show"/>
                                     <ComboBox Grid.Column="2"
@@ -1261,7 +1270,7 @@
                                     </Grid>
                                 </Grid>
                                 <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TYPE"/><TextBlock Grid.Column="1" Style="{DynamicResource Text.CardCaption}" Text="RULE"/></Grid>
-                                <ListBox MaxHeight="420" IsHitTestVisible="False" ItemsSource="{Binding FilteringRulesView}"
+                                <ListBox MaxHeight="420" ItemsSource="{Binding FilteringRulesView}" SelectedItem="{Binding SelectedRule, Mode=TwoWay}"
                                          Style="{StaticResource Protection.List}"
                                          VirtualizingPanel.IsVirtualizing="True"
                                          VirtualizingPanel.VirtualizationMode="Recycling"
@@ -1271,6 +1280,7 @@
                                         <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding Rule}"/>
                                     </Grid></DataTemplate></ListBox.ItemTemplate>
                                 </ListBox>
+                                <Button Margin="0,10,0,0" HorizontalAlignment="Left" Style="{StaticResource Protection.DangerButton}" Content="Delete selected rule" Click="DeleteCustomRule_Click"/>
                                 <TextBlock Margin="0,10,0,0" Text="No custom filtering rules are configured.">
                                     <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding HasFilteringRulesData}" Value="True"/><Condition Binding="{Binding TotalFilteringRuleCount}" Value="0"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
                                 </TextBlock>
@@ -1285,8 +1295,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-
-            <TabItem Header="Blocklists">
+<TabItem Header="Blocklists">
                 <ScrollViewer x:Name="BlocklistsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,18,24,24">
                         <StackPanel Margin="0,0,0,12">
@@ -1345,78 +1354,97 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-
-            <TabItem Header="Blocked Services">
+<TabItem Header="Protection">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Margin="0,16,24,24">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Padding="16" Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Protection services"/>
+                    <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="Service switches apply through AdGuard Home and are read back for verification." TextWrapping="Wrap"/>
+                    <StackPanel Margin="0,0,0,10" Orientation="Horizontal">
+                        <Button Margin="0,0,8,0" Style="{DynamicResource Button.Secondary}" Content="Enable protection" Command="{Binding EnableProtectionCommand}" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}"/>
+                        <Button Style="{DynamicResource Button.Secondary}" Content="Disable protection" Command="{Binding DisableProtectionCommand}" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}" ToolTip="Requires confirmation; protection remains disabled until manually re-enabled."/>
+                    </StackPanel>
+                    <CheckBox Margin="0,4" Style="{StaticResource Protection.Option}" Content="DNS filtering" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}" IsChecked="{Binding FilteringEnabled, Mode=TwoWay}"/>
+                    <CheckBox Margin="0,4" Style="{StaticResource Protection.Option}" Content="Safe Browsing" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}" IsChecked="{Binding SafeBrowsingEnabled, Mode=TwoWay}"/>
+                    <CheckBox Margin="0,4" Style="{StaticResource Protection.Option}" Content="Parental protection" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}" IsChecked="{Binding ParentalEnabled, Mode=TwoWay}"/>
+                    <CheckBox Margin="0,4" Style="{StaticResource Protection.Option}" Content="Safe Search" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}" IsChecked="{Binding SafeSearchEnabled, Mode=TwoWay}"/>
+                    <TextBlock Margin="0,10,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding Message, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </Border>
+            <StackPanel Grid.Column="2">
+                <Border Padding="14" Style="{DynamicResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Safe Search providers"/>
+                        <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Provider settings are reported by AdGuard Home; edit them in its administration interface." TextWrapping="Wrap"/>
+                        <Expander Header="Show provider details" IsExpanded="False">
+                            <UniformGrid Columns="2" Margin="0,10,0,0">
+                                <TextBlock Margin="0,3"><Run Text="Bing: "/><Run Text="{Binding SafeSearchBingDisplay, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Margin="0,3"><Run Text="DuckDuckGo: "/><Run Text="{Binding SafeSearchDuckDuckGoDisplay, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Margin="0,3"><Run Text="Ecosia: "/><Run Text="{Binding SafeSearchEcosiaDisplay, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Margin="0,3"><Run Text="Google: "/><Run Text="{Binding SafeSearchGoogleDisplay, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Margin="0,3"><Run Text="Pixabay: "/><Run Text="{Binding SafeSearchPixabayDisplay, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Margin="0,3"><Run Text="Yandex: "/><Run Text="{Binding SafeSearchYandexDisplay, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Margin="0,3"><Run Text="YouTube: "/><Run Text="{Binding SafeSearchYouTubeDisplay, Mode=OneWay}"/></TextBlock>
+                            </UniformGrid>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+                <Border Margin="0,12,0,0" Padding="14" Style="{DynamicResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Quick profiles"/>
+                        <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Muted}" Text="Profiles change several protection options together. Review the resulting state after applying." TextWrapping="Wrap"/>
+                        <UniformGrid Columns="3">
+                            <Button Margin="0,0,6,0" Style="{DynamicResource Button.Secondary}" Content="Standard" Command="{Binding ApplyStandardProfileCommand}" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}"/>
+                            <Button Margin="0,0,6,0" Style="{DynamicResource Button.Secondary}" Content="Family" Command="{Binding ApplyFamilyProfileCommand}" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}"/>
+                            <Button Style="{DynamicResource Button.Secondary}" Content="Privacy" Command="{Binding ApplyPrivacyProfileCommand}" IsEnabled="{Binding ControlsEnabled, Mode=OneWay}"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</TabItem>
+</TabControl>
+    </Grid>
+</TabItem>
+<TabItem Header="Blocked Services">
                 <ScrollViewer x:Name="BlockedServicesScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ContentControl Margin="0,18,24,24" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.BlockedServices}"/>
                 </ScrollViewer>
             </TabItem>
-
-            <TabItem Header="Schedules">
+<TabItem Header="Schedules">
                 <ScrollViewer x:Name="SchedulesScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ContentControl Margin="0,18,24,24" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.Schedules}"/>
                 </ScrollViewer>
             </TabItem>
-
-            <TabItem x:Name="ExposureTab" Header="Firewall &amp; Inbound Access" Visibility="Collapsed">
-                <ScrollViewer x:Name="ExposureScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,18,24,24">
-                        <TextBlock Margin="0,0,0,6" Style="{DynamicResource Text.SectionTitle}" Text="Inbound forwarding summary"/>
-                        <TextBlock Margin="0,0,0,16" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
-                                   Text="Read-only forwarding facts from the router. A configured mapping is not proof that a service is reachable from the public Internet."/>
-                        <StackPanel Margin="0,0,0,12" Orientation="Horizontal">
-                            <TextBlock Style="{DynamicResource Text.Muted}" Text="Firewall telemetry: "/>
-                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding ExposureTelemetryDisplay, FallbackValue=Unknown, TargetNullValue=Unknown}"/>
-                        </StackPanel>
-                        <TextBlock Margin="0,0,0,12" Style="{DynamicResource Text.Muted}" Text="{Binding PortForwardStatus, FallbackValue=Firewall telemetry is loading, TargetNullValue=Firewall telemetry is loading}" TextWrapping="Wrap"/>
-
-                        <WrapPanel Margin="0,0,-12,16">
-                            <Border Width="210" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="PORT-FORWARD TELEMETRY"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding ExposureTelemetryDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="Aggregate read-only snapshot"/></StackPanel>
-                            </Border>
-                            <Border Width="170" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="STATIC FORWARDS"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding StaticPortForwardCountDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="Configured rules"/></StackPanel>
-                            </Border>
-                            <Border Width="150" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ENABLED"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding EnabledStaticPortForwardCountDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="Static rules"/></StackPanel>
-                            </Border>
-                            <Border Width="150" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DISABLED"/>
-                                    <TextBlock Margin="0,8,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding DisabledStaticPortForwardCountDisplay}"/>
-                                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="Static rules"/></StackPanel>
-                            </Border>
-                        </WrapPanel>
-
-                        <Border Padding="14" Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Other inbound-access observations"/>
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                                    <TextBlock Style="{DynamicResource Text.Secondary}" Text="Firewall engine"/><TextBlock Grid.Column="1" Text="{Binding FirewallEngineDisplay}"/>
-                                    <TextBlock Grid.Row="1" Style="{DynamicResource Text.Secondary}" Text="WAN → LAN forwarding"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding WanLanForwardingDisplay}"/>
-                                    <TextBlock Grid.Row="2" Style="{DynamicResource Text.Secondary}" Text="UPnP"/><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding UpnpDisplay}"/>
-                                    <TextBlock Grid.Row="3" Style="{DynamicResource Text.Secondary}" Text="Active dynamic mappings"/><TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding UpnpMappingCountDisplay}"/>
-                                    <TextBlock Grid.Row="4" Style="{DynamicResource Text.Secondary}" Text="DMZ"/><TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding DmzDisplay}"/>
-                                    <TextBlock Grid.Row="5" Style="{DynamicResource Text.Secondary}" Text="WAN remote administration"/><TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding WanRemoteAdministrationDisplay}"/>
-                                </Grid>
-                                <Button Margin="0,16,0,0" HorizontalAlignment="Left" Style="{DynamicResource Button.Secondary}" Content="Copy Firewall &amp; Exposure Summary" Click="CopyFirewallExposureSummary_Click"/>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Margin="0,16,0,0" Padding="14" Style="{DynamicResource Card}">
-                            <TextBlock Style="{DynamicResource Text.Muted}" TextWrapping="Wrap"
-                                       Text="RouterPilot reports configured forwards and runtime telemetry only. It does not externally scan ports or claim that a mapping is reachable from the Internet."/>
-                        </Border>
-                    </StackPanel>
+<TabItem Header="Settings">
+                <ScrollViewer x:Name="SettingsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="0,18,0,24">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <ContentControl Grid.Column="0" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.ConfigurationDetails}"/>
+                        <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource ProtectionTab.DnsManagement}"/>
+                    </Grid>
                 </ScrollViewer>
             </TabItem>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         </TabControl>
     </Grid>
 </UserControl>

@@ -92,7 +92,7 @@ healthMemory.ApplyMemoryTelemetry(new RouterInfo
     MemoryAvailable = consistencyPresentation.Available, MemoryBuffered = consistencyPresentation.Buffered,
     MemoryCache = consistencyPresentation.Cached
 });
-Require(healthMemory.MemoryHealthText == "Healthy" && healthMemory.MemoryHealthColour == "#16803C",
+Require(healthMemory.MemoryHealthText == "Healthy" && healthMemory.MemoryHealthColour == RouterPilotStatusPresentation.Colour(RouterPilotStatus.Active),
     "memory health consumes the same canonical usage percentage as the detail values");
 var notifiedMemoryProperties = new List<string?>();
 dashboardMemory.PropertyChanged += (_, args) => notifiedMemoryProperties.Add(args.PropertyName);

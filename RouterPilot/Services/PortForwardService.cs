@@ -13,16 +13,21 @@ public sealed class PortForwardService : IPortForwardService
 {
     private readonly IRouterManagerProvider _provider;
     private readonly TimelineService _timeline;
+    private readonly IActiveRouterContext _activeRouter;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
-    public PortForwardService(IRouterManagerProvider provider, TimelineService timeline)
+    public PortForwardService(IRouterManagerProvider provider, TimelineService timeline, IActiveRouterContext activeRouter)
     {
         _provider = provider;
         _timeline = timeline;
+        _activeRouter = activeRouter;
     }
 
     public async Task<IReadOnlyList<PortForwardRuleInfo>> GetRulesAsync(CancellationToken token) =>
-        await (await _provider.GetRouterManagerAsync(token)).GetPortForwardRulesAsync(token);
+        (await GetDiscoveryAsync(token)).Rules;
+
+    public async Task<PortForwardDiscoveryResult> GetDiscoveryAsync(CancellationToken token) =>
+        await (await _provider.GetRouterManagerAsync(token)).GetPortForwardDiscoveryAsync(token);
 
     public async Task<PortForwardOperationResult> AddAsync(PortForwardRuleRequest request, CancellationToken token)
     {
@@ -30,7 +35,7 @@ public sealed class PortForwardService : IPortForwardService
         try
         {
             RouterManager manager = await _provider.GetRouterManagerAsync(token);
-            IReadOnlyList<PortForwardRuleInfo> before = await manager.GetPortForwardRulesAsync(token);
+            IReadOnlyList<PortForwardRuleInfo> before = (await manager.GetPortForwardDiscoveryAsync(token)).Rules;
             string? validation = await ValidateAsync(manager, request, before, null, token);
             if (validation is not null) return await CompleteAsync(Failure(validation), "Add", request.Name, token);
 
@@ -60,21 +65,31 @@ public sealed class PortForwardService : IPortForwardService
         finally { _operationGate.Release(); }
     }
 
-    public async Task<PortForwardOperationResult> UpdateAsync(string id, PortForwardRuleRequest request, CancellationToken token)
+    public async Task<PortForwardOperationResult> UpdateAsync(string id, PortForwardRuleRequest request, CancellationToken token,
+        PortForwardRuleInfo? expectedCurrent = null)
     {
         await _operationGate.WaitAsync(token);
         try
         {
+            string profileId = _activeRouter.CurrentProfileId;
+            long contextVersion = _activeRouter.Version;
+            bool IsCurrentContext() => profileId == _activeRouter.CurrentProfileId && contextVersion == _activeRouter.Version;
             RouterManager manager = await _provider.GetRouterManagerAsync(token);
-            IReadOnlyList<PortForwardRuleInfo> before = await manager.GetPortForwardRulesAsync(token);
+            if (!IsCurrentContext()) return await CompleteAsync(Failure("ContextChanged"), "Update", request.Name, token);
+            IReadOnlyList<PortForwardRuleInfo> before = (await manager.GetPortForwardDiscoveryAsync(token)).Rules;
             PortForwardRuleInfo? original = before.SingleOrDefault(rule => rule.Id == id);
             if (original is null) return await CompleteAsync(Failure("RuleNotFound"), "Update", request.Name, token);
+            if (expectedCurrent is not null && !SameSnapshot(original, expectedCurrent))
+                return await CompleteAsync(Failure("ConfigurationConflict", "This forwarding rule changed on the router. Refresh the list and review it before applying another change."), "Update", request.Name, token);
             string? validation = await ValidateAsync(manager, request, before, id, token);
             if (validation is not null) return await CompleteAsync(Failure(validation), "Update", request.Name, token);
+            if (!IsCurrentContext()) return await CompleteAsync(Failure("ContextChanged"), "Update", request.Name, token);
 
             PortForwardOperationResult applied = await manager.MutatePortForwardAsync(PortForwardRpcOperation.Update, id, request, token);
             PortForwardRuleInfo? updated = (await manager.GetPortForwardRulesAsync(token)).SingleOrDefault(rule => rule.Id == id);
-            if (applied.Success && updated is not null && Same(updated, request))
+            if (!IsCurrentContext())
+                return await CompleteAsync(Failure("UnknownOutcome", "The active router changed while the update was being verified. Reconnect to the original router and inspect its current rule state."), "Update", request.Name, token);
+            if (PortForwardRuleVerification.IsUpdateVerified(applied.Success, id, request, updated is null ? [] : [updated]))
             {
                 string operation = original.Enabled != request.Enabled ? (request.Enabled ? "Enable" : "Disable") : "Update";
                 return await CompleteAsync(new PortForwardOperationResult { Success = true, RuleId = id }, operation, request.Name, token);
@@ -173,4 +188,12 @@ public sealed class PortForwardService : IPortForwardService
     private static HashSet<string> ProtocolParts(string value) => value.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
     private static PortForwardRuleRequest ToRequest(PortForwardRuleInfo rule) => new() { Name = rule.Name, Protocol = rule.Protocol, SourceZone = rule.SourceZone, ExternalPort = rule.ExternalPort, DestinationZone = rule.DestinationZone, DestinationIp = rule.DestinationIp, InternalPort = rule.InternalPort, Enabled = rule.Enabled };
     private static bool Same(PortForwardRuleInfo rule, PortForwardRuleRequest request) => rule.Name == request.Name && rule.Protocol == request.Protocol && rule.SourceZone == request.SourceZone && rule.ExternalPort == request.ExternalPort && rule.DestinationZone == request.DestinationZone && rule.DestinationIp == request.DestinationIp && rule.InternalPort == request.InternalPort && rule.Enabled == request.Enabled;
+    private static bool SameSnapshot(PortForwardRuleInfo current, PortForwardRuleInfo expected) =>
+        current.Id == expected.Id && current.Name == expected.Name && current.Protocol == expected.Protocol &&
+        current.SourceZone == expected.SourceZone && current.ExternalPort == expected.ExternalPort &&
+        current.DestinationZone == expected.DestinationZone && current.DestinationIp == expected.DestinationIp &&
+        current.InternalPort == expected.InternalPort && current.Enabled == expected.Enabled &&
+        current.OpenWrtSectionId == expected.OpenWrtSectionId && current.SourceAddress == expected.SourceAddress &&
+        current.AddressFamily == expected.AddressFamily && current.AdditionalOptions.OrderBy(pair => pair.Key)
+            .SequenceEqual(expected.AdditionalOptions.OrderBy(pair => pair.Key));
 }

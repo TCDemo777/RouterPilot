@@ -22,7 +22,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <TextBlock FontSize="26" FontWeight="Bold" Text="Router &amp; System"/>
+        <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Router &amp; System"/>
         <TextBlock Grid.Row="1" Margin="0,4,0,18" Style="{DynamicResource Text.Muted}"
                    Text="Your router identity, current system performance and software details"/>
         <TabControl x:Name="RouterTabs" Grid.Row="2" Margin="0,0,0,14"
@@ -30,13 +30,13 @@
                     ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}">
             <TabItem Header="Overview">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="0,18,0,0">
-                        <Border Margin="0,0,0,18" Padding="20" Style="{DynamicResource Card}">
+                    <StackPanel Margin="0,12,12,12">
+                        <Border Margin="0,0,0,10" Padding="14" Style="{DynamicResource Card}">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Style="{DynamicResource Text.CardCaption}" Text="CURRENTLY MANAGING"/>
-                                    <TextBlock Margin="0,6,12,0" FontSize="26" FontWeight="SemiBold"
+                                    <TextBlock Margin="0,4,12,0" FontSize="20" FontWeight="SemiBold"
                                                TextWrapping="Wrap" Text="{Binding RouterModel}"/>
                                     <TextBlock Margin="0,2,12,0" Text="{Binding CurrentRouterProfileName}">
                                         <TextBlock.Style>
@@ -66,37 +66,21 @@
                             </Grid>
                         </Border>
 
-                        <TextBlock Margin="0,0,0,10" Style="{DynamicResource Text.SectionTitle}" Text="System performance"/>
-                        <WrapPanel Margin="0,0,-12,8">
-                            <Border Width="205" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CPU"/><TextBlock Margin="0,7,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding CpuUsageDisplay}"/></StackPanel>
-                            </Border>
-                            <Border Width="205" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="MEMORY"/><TextBlock Margin="0,7,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding MemoryUsage}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding MemoryTotal, StringFormat=Total: {0}}"/></StackPanel>
-                            </Border>
-                            <Border Width="205" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TEMPERATURE"/><TextBlock Margin="0,7,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding Temperature}"/></StackPanel>
-                            </Border>
-                            <Border Width="205" Margin="0,0,12,12" Style="{DynamicResource Card.Compact}">
-                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="STORAGE"/><TextBlock Margin="0,7,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding StorageUsage}"/></StackPanel>
-                            </Border>
-                        </WrapPanel>
-                        <TextBlock Margin="0,0,0,10" Style="{DynamicResource Text.SectionTitle}" Text="Router software"/>
-                        <Border Margin="0,0,0,18" Padding="16" Style="{DynamicResource Card}">
+                        <TextBlock Margin="0,0,0,8" Style="{DynamicResource Text.SectionTitle}" Text="System resources"/>
+                        <UniformGrid Columns="4" Margin="0,0,0,10">
+                            <Border Margin="0,0,8,0" Padding="11" Style="{DynamicResource Card.Compact}"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CPU UTILISATION"/><TextBlock Margin="0,5,0,0" FontSize="19" FontWeight="SemiBold" Foreground="{Binding CpuHealthColour, Mode=OneWay}" Text="{Binding CpuUsageDisplay, Mode=OneWay}"/><ProgressBar Margin="0,6,0,0" Height="7" Maximum="100" Value="{Binding CpuPercentage, Mode=OneWay}" Foreground="{Binding CpuHealthColour, Mode=OneWay}" Style="{StaticResource Leaderboard.Track}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding LoadAverage, Mode=OneWay, StringFormat=Load: {0}}"/></StackPanel></Border>
+                            <Border Margin="4,0" Padding="11" Style="{DynamicResource Card.Compact}"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="MEMORY"/><TextBlock Margin="0,5,0,0" FontSize="19" FontWeight="SemiBold" Foreground="{Binding MemoryHealthColour, Mode=OneWay}" Text="{Binding MemoryUsage, Mode=OneWay}"/><ProgressBar Margin="0,6,0,0" Height="7" Maximum="100" Value="{Binding MemoryPercentage, Mode=OneWay}" Foreground="{Binding MemoryHealthColour, Mode=OneWay}" Style="{StaticResource Leaderboard.Track}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding MemoryUsed, Mode=OneWay, StringFormat=Used: {0}}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding MemoryTotal, Mode=OneWay, StringFormat=Total: {0}}"/></StackPanel></Border>
+                            <Border Margin="4,0" Padding="11" Style="{DynamicResource Card.Compact}"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="STORAGE"/><TextBlock Margin="0,5,0,0" FontSize="19" FontWeight="SemiBold" Foreground="{Binding StorageHealthColour, Mode=OneWay}" Text="{Binding StorageUsage, Mode=OneWay}"/><ProgressBar Margin="0,6,0,0" Height="7" Maximum="100" Value="{Binding StoragePercentage, Mode=OneWay}" Foreground="{Binding StorageHealthColour, Mode=OneWay}" Style="{StaticResource Leaderboard.Track}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding StorageUsed, Mode=OneWay, StringFormat=Used: {0}}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding StorageTotal, Mode=OneWay, StringFormat=Total: {0}}"/></StackPanel></Border>
+                            <Border Margin="8,0,0,0" Padding="11" Style="{DynamicResource Card.Compact}"><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TEMPERATURE"/><TextBlock Margin="0,5,0,0" FontSize="19" FontWeight="SemiBold" Foreground="{Binding TemperatureHealthColour, Mode=OneWay}" Text="{Binding Temperature, Mode=OneWay}" ToolTip="{Binding TemperatureHealthToolTip, Mode=OneWay}"/></StackPanel></Border>
+                        </UniformGrid>
+                        <TextBlock Margin="0,0,0,7" Style="{DynamicResource Text.SectionTitle}" Text="Platform"/>
+                        <Border Margin="0,0,0,10" Padding="12" Style="{DynamicResource Card.Compact}">
                             <WrapPanel>
-                                <StackPanel MinWidth="190" Margin="0,0,24,8"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="FIRMWARE"/><TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding RouterFirmwareVersion}"/></StackPanel>
-                                <StackPanel MinWidth="190" Margin="0,0,24,8"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="KERNEL"/><TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding RouterKernelVersion}"/></StackPanel>
+                                <StackPanel MinWidth="190" Margin="0,0,24,8"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="OPENWRT / KERNEL"/><TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding RouterKernelVersion, Mode=OneWay}"/></StackPanel>
                                 <StackPanel MinWidth="150" Margin="0,0,0,8"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="PLATFORM"/><TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding RouterArchitecture}"/></StackPanel>
                             </WrapPanel>
                         </Border>
 
-                        <TextBlock Margin="0,0,0,10" Style="{DynamicResource Text.SectionTitle}" Text="Connectivity &amp; services"/>
-                        <UniformGrid Columns="2">
-                            <GroupBox Header="INTERNET / WAN" Margin="0,0,12,12"><StackPanel Margin="14"><TextBlock FontSize="16" Text="{Binding InternetStatusText}"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="Router public IP"/><TextBlock Text="{Binding PublicIpDisplay}"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="DNS server"/><TextBlock Text="{Binding DnsServer}"/></StackPanel></GroupBox>
-                            <GroupBox Header="SERVICES" Margin="12,0,0,12"><StackPanel Margin="14"><TextBlock Style="{DynamicResource Text.Muted}" Text="AdGuard Home"/><TextBlock FontSize="16" Text="{Binding AdGuardServiceDisplay}"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="VPN"/><TextBlock Text="{Binding VpnStatusText}"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="Wi-Fi summary"/><TextBlock Text="{Binding WifiSignalEmptyMessage}"/></StackPanel></GroupBox>
-                        </UniformGrid>
-                        <TextBlock Margin="0,2,0,12" Style="{DynamicResource Text.Muted}"
-                                   Text="More detailed performance history and diagnostics are available in the tabs above." TextWrapping="Wrap"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -231,7 +215,7 @@
             <TabItem Header="DNS">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,18,0,0">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="DNS overview"/>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="DNS overview"/>
                         <TextBlock x:Name="DnsStatus" Margin="0,4,0,16" Style="{DynamicResource Text.Muted}" Text="DNS telemetry is currently unavailable."/>
                         <UniformGrid Columns="2">
                             <GroupBox Header="CONFIGURATION" Margin="0,0,12,12">
@@ -264,10 +248,10 @@
             <TabItem Header="SQM">
                 <ContentControl x:Name="SqmTabContent"/>
             </TabItem>
-            <TabItem Header="Performance">
+            <TabItem Header="System Monitor">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,18,12,0">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Performance"/>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Performance"/>
                         <TextBlock x:Name="PerformanceStatus" Margin="0,4,0,16" Style="{DynamicResource Text.Muted}" Text="Loading router resource telemetry…"/>
                         <UniformGrid Columns="2">
                             <GroupBox Header="SYSTEM LOAD" Margin="0,0,12,12">
@@ -354,7 +338,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="Storage">
+            <TabItem Header="Advanced">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,18,0,0">
                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Storage &amp; File Sharing"/>
@@ -396,14 +380,14 @@
                                 <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="No credentials, share paths, or files are read." TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
+                        <Expander x:Name="RouterLogsExpander" Margin="0,12,0,0" Header="Router logs">
+                            <ContentControl x:Name="RouterLogsTabContent" Margin="0,8,0,0"/>
+                        </Expander>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
             <TabItem Header="Firmware">
                 <ContentControl x:Name="RouterFirmwareTabContent"/>
-            </TabItem>
-            <TabItem Header="Router Logs">
-                <ContentControl x:Name="RouterLogsTabContent" />
             </TabItem>
         </TabControl>
     </Grid>

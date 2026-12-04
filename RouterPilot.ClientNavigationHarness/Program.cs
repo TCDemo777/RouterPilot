@@ -119,12 +119,11 @@ string clientsSummary = clientsSummaryStart >= 0 && clientsSummaryEnd > clientsS
     : string.Empty;
 Require(clientsViewSource.Contains("Text=\"Devices\"", StringComparison.Ordinal) &&
     clientsSummary.Contains("CurrentDeviceSummary", StringComparison.Ordinal) &&
-    clientsSummary.Contains("CurrentDeviceCount", StringComparison.Ordinal) &&
-    clientsSummary.Contains("WifiDeviceCount", StringComparison.Ordinal) &&
-    clientsSummary.Contains("EthernetDeviceCount", StringComparison.Ordinal) &&
-    clientsSummary.Contains("FavouriteDeviceCount", StringComparison.Ordinal) &&
-    clientsSummary.Contains("MonitoredDeviceCount", StringComparison.Ordinal) &&
-    clientsSummary.Contains("ReviewDeviceCount", StringComparison.Ordinal) &&
+    clientsSummary.Contains("OnlineDeviceCountDisplay", StringComparison.Ordinal) &&
+    clientsSummary.Contains("WifiDeviceCountDisplay", StringComparison.Ordinal) &&
+    clientsSummary.Contains("EthernetDeviceCountDisplay", StringComparison.Ordinal) &&
+    clientsSummary.Contains("UnknownConnectionDeviceCountDisplay", StringComparison.Ordinal) &&
+    clientsSummary.Contains("ReviewDeviceCountDisplay", StringComparison.Ordinal) &&
     clientsSummary.Contains("<WrapPanel", StringComparison.Ordinal) &&
     !clientsSummary.Contains("Mac", StringComparison.Ordinal) &&
     !clientsSummary.Contains("<Button", StringComparison.Ordinal) &&
@@ -214,15 +213,14 @@ WifiExperienceSnapshot wifiPresentation = WifiExperienceProjection.Create(
     new WifiRadioInfo { Band = "5 GHz", Status = "unrecognized" }
 ],
     string.Empty,
+    8,
     wifiInventory.DeviceSnapshot,
     "router-wifi",
     12);
-Require(wifiPresentation.ReportedNetworkCount == 3 && wifiPresentation.ReportedNetworkCountDisplay == "3 reported networks" &&
+Require(wifiPresentation.ActiveNetworkCount == 1 && wifiPresentation.ActiveNetworkCountDisplay == "1 active network" &&
     wifiPresentation.RadioSummary.Contains("1 active", StringComparison.Ordinal) &&
-    wifiPresentation.RadioSummary.Contains("1 disabled", StringComparison.Ordinal) &&
-    wifiPresentation.RadioSummary.Contains("1 status not reported", StringComparison.Ordinal) &&
-    wifiPresentation.ReportedBands == "2.4 GHz · 5 GHz",
-    "Wi-Fi summary reflects only reported radio bands and preserves active, disabled and unknown distinctions");
+    wifiPresentation.ReportedBands == "5 GHz",
+    "Wi-Fi live summary includes only networks with confirmed operational state and supported active bands");
 Require(wifiPresentation.WifiDeviceCount == 5 && wifiPresentation.WifiDevices.Count == WifiExperienceProjection.DevicePreviewLimit,
     $"Wi-Fi device projection counts all current Wi-Fi observations and caps preview at four (count={wifiPresentation.WifiDeviceCount}, preview={wifiPresentation.WifiDevices.Count})");
 Require(wifiPresentation.WifiDevices.Select(item => item.Name).SequenceEqual(["Alpha", "Beta", "Beta", "Delta"]) &&
@@ -240,27 +238,27 @@ unknownPresenceWifiInventory.Update(
     "router-wifi",
     12);
 WifiExperienceSnapshot unknownPresenceWifi = WifiExperienceProjection.Create(
-    [], string.Empty, unknownPresenceWifiInventory.DeviceSnapshot, "router-wifi", 12);
+    [], string.Empty, 0, unknownPresenceWifiInventory.DeviceSnapshot, "router-wifi", 12);
 Require(unknownPresenceWifi.WifiDeviceCount == 1 &&
     unknownPresenceWifi.WifiDevices.Single().PresenceDisplay == "Observed · online status not confirmed" &&
     !unknownPresenceWifi.WifiDevices.Single().IsExplicitlyOnline,
     "unknown Wi-Fi presence remains observed without being described as online");
 
-Require(WifiExperienceProjection.Create([], string.Empty, wifiInventory.DeviceSnapshot, "router-other", 12)
+Require(WifiExperienceProjection.Create([], string.Empty, 0, wifiInventory.DeviceSnapshot, "router-other", 12)
         .WifiDeviceSummary == "Waiting for current Wi-Fi device information…" &&
-    WifiExperienceProjection.Create([], string.Empty, wifiInventory.DeviceSnapshot, "router-wifi", 13)
+    WifiExperienceProjection.Create([], string.Empty, 0, wifiInventory.DeviceSnapshot, "router-wifi", 13)
         .WifiDeviceCount == 0,
     "Wi-Fi device projection rejects inventory from another router profile or context version");
 wifiInventory.Clear();
-Require(WifiExperienceProjection.Create([], string.Empty, wifiInventory.DeviceSnapshot, "router-wifi", 12)
+Require(WifiExperienceProjection.Create([], string.Empty, 0, wifiInventory.DeviceSnapshot, "router-wifi", 12)
         .WifiDeviceSummary == "Waiting for current Wi-Fi device information…",
     "Wi-Fi device projection clears when the accepted inventory is reset during router switching");
 
-WifiExperienceSnapshot waitingWifi = WifiExperienceProjection.Create([], string.Empty, null, "router-wifi", 12);
-WifiExperienceSnapshot unavailableWifi = WifiExperienceProjection.Create([], "Wi-Fi read unavailable", null, "router-wifi", 12);
-Require(waitingWifi.ReportedNetworkCountDisplay == "Waiting" &&
+WifiExperienceSnapshot waitingWifi = WifiExperienceProjection.Create([], string.Empty, 0, null, "router-wifi", 12);
+WifiExperienceSnapshot unavailableWifi = WifiExperienceProjection.Create([], "Wi-Fi read unavailable", 0, null, "router-wifi", 12);
+Require(waitingWifi.ActiveNetworkCountDisplay == "Not yet observed" &&
     waitingWifi.RadioSummary == "Waiting for accepted router Wi-Fi information." &&
-    unavailableWifi.ReportedNetworkCountDisplay == "Unavailable" &&
+    unavailableWifi.ActiveNetworkCountDisplay == "Unavailable" &&
     unavailableWifi.RadioDetail == "Wi-Fi read unavailable",
     "Wi-Fi summary distinguishes not-yet-available information from an existing read failure");
 
@@ -771,7 +769,7 @@ Require(!overviewProjectionSource.Contains("RouterManager", StringComparison.Ord
     "Overview current-device projection is pure and introduces no router, AdGuard, SSH, refresh, or mutation path");
 string overviewXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "OverviewView.xaml"));
 int statusStripStart = overviewXaml.IndexOf("x:Name=\"StatusStrip\"", StringComparison.Ordinal);
-int statusStripEnd = statusStripStart < 0 ? -1 : overviewXaml.IndexOf("x:Name=\"FreshnessItems\"", statusStripStart, StringComparison.Ordinal);
+int statusStripEnd = statusStripStart < 0 ? -1 : overviewXaml.IndexOf("</UniformGrid>", statusStripStart, StringComparison.Ordinal);
 string overviewStatusStrip = statusStripStart >= 0 && statusStripEnd > statusStripStart
     ? overviewXaml[statusStripStart..statusStripEnd]
     : string.Empty;
@@ -1091,6 +1089,63 @@ ClientDetailsNavigationTarget?[] concurrent = await Task.WhenAll(
     ResolveColdAsync(concurrentInventory, concurrentCoordinator));
 Require(concurrentLoadCount == 1 && concurrent.All(result => ReferenceEquals(result?.LiveClient, target)),
     "Concurrent deep links did not coalesce authoritative reconciliation.");
+
+var dhcpProjectionSettings = new SettingsService(System.IO.Path.GetTempPath());
+var dhcpProjectionInventory = new ClientInventoryState();
+var dhcpProjectionNames = new ClientDisplayNameService(dhcpProjectionSettings);
+var dhcpProjectionClients = new ClientsViewModel(
+    null!, new AdGuardAvailabilityService(), dhcpProjectionSettings, dhcpProjectionNames,
+    null!, null!, null!, new DataFreshnessService(), dhcpProjectionInventory, null!,
+    new DeviceIdentityResolver(), new HarnessMdnsIdentityService());
+MethodInfo? mergeCurrentDhcpLeaseClients = typeof(ClientsViewModel).GetMethod(
+    "MergeCurrentDhcpLeaseClients", BindingFlags.Instance | BindingFlags.NonPublic);
+Require(mergeCurrentDhcpLeaseClients is not null, "Clients DHCP identity projection is available");
+var dhcpProjectedClients = new List<ClientInfo>
+{
+    Client("AA:BB:CC:DD:EE:10", "Existing wireless identity", "192.168.8.10")
+};
+mergeCurrentDhcpLeaseClients!.Invoke(dhcpProjectionClients, new object[]
+{
+    dhcpProjectedClients,
+    new[]
+    {
+        new DhcpLeaseInfo
+        {
+            MacAddress = "AA:BB:CC:DD:EE:11", IpAddress = "192.168.8.11",
+            ClientName = "DHCP-only device", Hostname = "lease-host",
+            Expiry = DateTimeOffset.UtcNow.AddMinutes(30)
+        },
+        new DhcpLeaseInfo
+        {
+            MacAddress = "AA:BB:CC:DD:EE:12", IpAddress = "192.168.8.12",
+            ClientName = "Expired device", Expiry = DateTimeOffset.UtcNow.AddMinutes(-1)
+        },
+        new DhcpLeaseInfo
+        {
+            MacAddress = "AA:BB:CC:DD:EE:10", IpAddress = "192.168.8.99",
+            ClientName = "Conflicting duplicate"
+        }
+    }
+});
+ClientInfo? projectedDhcpClient = dhcpProjectedClients.SingleOrDefault(client =>
+    ClientIdentity.MacEquals(client.MacAddress, "AA:BB:CC:DD:EE:11"));
+Require(projectedDhcpClient is not null && projectedDhcpClient.IpAddress == "192.168.8.11" &&
+    projectedDhcpClient.ConnectionType == "Unknown" && projectedDhcpClient.Name == "DHCP-only device",
+    "A current DHCP-only identity becomes selectable without inventing its connection type");
+Require(dhcpProjectedClients.Count == 2 &&
+    !dhcpProjectedClients.Any(client => ClientIdentity.MacEquals(client.MacAddress, "AA:BB:CC:DD:EE:12")) &&
+    dhcpProjectedClients.Single(client => ClientIdentity.MacEquals(client.MacAddress, "AA:BB:CC:DD:EE:10")).IpAddress == "192.168.8.10",
+    "Expired DHCP observations are excluded and existing MAC records are not overwritten by a duplicate lease");
+
+string mapDashboardWindowSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+int mapNavigationStart = mapDashboardWindowSource.IndexOf("NavigateToClientAndOpenDetailsAsync(string? deviceIdentity)", StringComparison.Ordinal);
+int mapNavigationEnd = mapDashboardWindowSource.IndexOf("private bool OpenClientDetailsForNavigationTarget", mapNavigationStart, StringComparison.Ordinal);
+string mapNavigation = mapNavigationStart >= 0 && mapNavigationEnd > mapNavigationStart
+    ? mapDashboardWindowSource[mapNavigationStart..mapNavigationEnd]
+    : string.Empty;
+Require(mapNavigation.Contains("SelectDeviceAndOpenDetailsAsync(macKey", StringComparison.Ordinal) &&
+    !mapNavigation.Contains("ClientDetailsNavigationPreparation.ResolveAsync", StringComparison.Ordinal),
+    "Map details navigation delegates identity matching to the refreshed Clients inventory instead of a stale shared projection");
 
 Console.WriteLine("Client Details deep-link regression fixtures passed, including DHCP configured-name fixtures.");
 

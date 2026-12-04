@@ -25,6 +25,7 @@ namespace RouterPilot.ViewModels
         private readonly IDataFreshnessService _dataFreshnessService;
         private readonly ClientInventoryState _clientInventoryState;
         private readonly ClientInventoryCoordinator _clientInventoryCoordinator;
+        private readonly IActiveRouterContext? _activeRouter;
         private readonly IDeviceIdentityResolver _deviceIdentityResolver;
         private readonly IMdnsIdentityService _mdnsIdentityService;
         private readonly ClientIdentityEnrichmentCoordinator _identityEnrichmentCoordinator;
@@ -43,6 +44,7 @@ namespace RouterPilot.ViewModels
         // A retained snapshot remains useful for details/navigation, but it must
         // never be presented as current presence after a failed refresh.
         private bool _hasCurrentAuthoritativeClientSnapshot;
+        public bool HasCurrentAuthoritativeClientSnapshot => _hasCurrentAuthoritativeClientSnapshot;
 
         public ObservableCollection<ClientInfo> Clients { get; } = new();
         public ObservableCollection<ClientInfo> NewDevices { get; } = new();
@@ -134,9 +136,15 @@ namespace RouterPilot.ViewModels
         public int CurrentDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count : 0;
         public int WifiDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.IsWifiConnection) : 0;
         public int EthernetDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.IsEthernetConnection) : 0;
+        public int UnknownConnectionDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => !client.IsWifiConnection && !client.IsEthernetConnection) : 0;
         public int FavouriteDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.IsFavorite) : 0;
         public int MonitoredDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.MonitorAvailability) : 0;
         public int ReviewDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.NeedsReview) : 0;
+        public string OnlineDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? CurrentDeviceCount.ToString("N0") : "—";
+        public string WifiDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? WifiDeviceCount.ToString("N0") : "—";
+        public string EthernetDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? EthernetDeviceCount.ToString("N0") : "—";
+        public string UnknownConnectionDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? UnknownConnectionDeviceCount.ToString("N0") : "—";
+        public string ReviewDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? ReviewDeviceCount.ToString("N0") : "—";
         public string CurrentDeviceSummary => !_hasCurrentAuthoritativeClientSnapshot
             ? "Waiting for current device information…"
             : $"{CurrentDeviceCount:N0} {(CurrentDeviceCount == 1 ? "device" : "devices")} in the current router inventory";
@@ -195,7 +203,8 @@ namespace RouterPilot.ViewModels
             ClientInventoryState clientInventoryState,
             ClientInventoryCoordinator clientInventoryCoordinator,
             IDeviceIdentityResolver deviceIdentityResolver,
-            IMdnsIdentityService mdnsIdentityService)
+            IMdnsIdentityService mdnsIdentityService,
+            IActiveRouterContext? activeRouter = null)
         {
             _routerManagerProvider = routerManagerProvider;
             _adGuardAvailabilityService = adGuardAvailabilityService;
@@ -207,6 +216,7 @@ namespace RouterPilot.ViewModels
             _dataFreshnessService = dataFreshnessService;
             _clientInventoryState = clientInventoryState;
             _clientInventoryCoordinator = clientInventoryCoordinator;
+            _activeRouter = activeRouter;
             _deviceIdentityResolver = deviceIdentityResolver;
             _mdnsIdentityService = mdnsIdentityService;
             _identityEnrichmentCoordinator = new ClientIdentityEnrichmentCoordinator(deviceIdentityResolver, mdnsIdentityService);
@@ -248,6 +258,11 @@ namespace RouterPilot.ViewModels
                 // existing authoritative router refresh lifecycle instead.
                 RouterManager routerManager =
                     await _routerManagerProvider.GetRouterManagerAsync();
+                string? profileId = _activeRouter?.CurrentProfileId;
+                long contextVersion = _activeRouter?.Version ?? 0;
+                bool IsCurrentContext() => _activeRouter is null ||
+                    (_activeRouter.Version == contextVersion &&
+                     string.Equals(_activeRouter.CurrentProfileId, profileId, StringComparison.Ordinal));
 
                 string? selectedKey = SelectedClient is null
                     ? null
@@ -261,6 +276,7 @@ namespace RouterPilot.ViewModels
                     CaptureClientRefreshAsync(routerManager.GetGlClientInventoryAsync());
 
                 await Task.WhenAll(adGuardClientsTask, wifiNetworksTask, inventoryTask);
+                if (!IsCurrentContext()) return;
 
                 ClientRefreshResult<List<ClientInfo>> adGuardResult = await adGuardClientsTask;
                 ClientRefreshResult<List<WifiRadioInfo>> wifiResult = await wifiNetworksTask;
@@ -320,13 +336,29 @@ namespace RouterPilot.ViewModels
                 AdGuardDataAvailability = _adGuardAvailabilityService.State;
 
                 List<ClientInfo> clients = BuildRouterClients(liveClients);
+                // The Network Map also uses current DHCP leases as device
+                // observations. Keep that authoritative source in the Clients
+                // inventory so a map identity can always resolve to the same
+                // device details workflow, even when GL.iNet omits it from its
+                // separate client inventory response.
+                DhcpSnapshot? dhcpSnapshot = null;
+                try
+                {
+                    dhcpSnapshot = await routerManager.GetDhcpSnapshotAsync();
+                    if (!IsCurrentContext()) return;
+                    MergeCurrentDhcpLeaseClients(clients, dhcpSnapshot.Leases);
+                }
+                catch (Exception ex)
+                {
+                    // DHCP is an optional client source. A failure must not
+                    // discard the independently authoritative Wi-Fi/router list.
+                    System.Diagnostics.Debug.WriteLine($"[Clients] DHCP enrichment unavailable: {ex.GetType().Name}");
+                }
+
                 ApplyAdGuardEnrichment(clients, adGuardResult.Value ?? [], AdGuardDataAvailability);
                 _displayNames.UpdateAdGuardClients(adGuardResult.Value ?? []);
-                if (SelectedClientNameSource?.Source == ClientNameSource.Router)
-                {
-                    DhcpSnapshot dhcp = await routerManager.GetDhcpSnapshotAsync();
-                    _displayNames.UpdateRouterReservations(dhcp.Reservations);
-                }
+                if (dhcpSnapshot is not null)
+                    _displayNames.UpdateRouterReservations(dhcpSnapshot.Reservations);
 
                 await InitializeOrDetectNewDevicesAsync(clients);
 
@@ -342,6 +374,8 @@ namespace RouterPilot.ViewModels
                 }
 
                 RebuildNewDevices(clients);
+
+                if (!IsCurrentContext()) return;
 
                 _allClients.Clear();
                 _allClients.AddRange(clients);
@@ -455,6 +489,40 @@ namespace RouterPilot.ViewModels
                     QueryLogAvailable = false
                 })
                 .ToList();
+        }
+
+        private void MergeCurrentDhcpLeaseClients(
+            ICollection<ClientInfo> clients,
+            IEnumerable<DhcpLeaseInfo> leases)
+        {
+            HashSet<string> knownMacs = clients
+                .Select(client => ClientIdentity.NormalizeMac(client.MacAddress))
+                .Where(ClientIdentity.IsMacKey)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DhcpLeaseInfo lease in leases)
+            {
+                string mac = ClientIdentity.NormalizeMac(lease.MacAddress);
+                if (!ClientIdentity.IsMacKey(mac) || knownMacs.Contains(mac) ||
+                    (!lease.IsStatic && lease.Expiry is { } expiry && expiry <= DateTimeOffset.UtcNow))
+                    continue;
+
+                string reportedName = HasUsefulValue(lease.ClientName)
+                    ? lease.ClientName
+                    : lease.Hostname;
+                string name = _displayNames.Resolve(lease.MacAddress, lease.IpAddress, reportedName);
+                clients.Add(new ClientInfo
+                {
+                    Name = name,
+                    AutomaticName = name,
+                    RouterName = reportedName,
+                    MacAddress = lease.MacAddress,
+                    IpAddress = lease.IpAddress,
+                    ConnectionType = "Unknown",
+                    QueryLogAvailable = false
+                });
+                knownMacs.Add(mac);
+            }
         }
 
         private static void ApplyAdGuardEnrichment(
@@ -1172,9 +1240,15 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(CurrentDeviceCount));
             OnPropertyChanged(nameof(WifiDeviceCount));
             OnPropertyChanged(nameof(EthernetDeviceCount));
+            OnPropertyChanged(nameof(UnknownConnectionDeviceCount));
             OnPropertyChanged(nameof(FavouriteDeviceCount));
             OnPropertyChanged(nameof(MonitoredDeviceCount));
             OnPropertyChanged(nameof(ReviewDeviceCount));
+            OnPropertyChanged(nameof(OnlineDeviceCountDisplay));
+            OnPropertyChanged(nameof(WifiDeviceCountDisplay));
+            OnPropertyChanged(nameof(EthernetDeviceCountDisplay));
+            OnPropertyChanged(nameof(UnknownConnectionDeviceCountDisplay));
+            OnPropertyChanged(nameof(ReviewDeviceCountDisplay));
             OnPropertyChanged(nameof(CurrentDeviceSummary));
             OnPropertyChanged(nameof(ClientEmptyTitle));
             OnPropertyChanged(nameof(ClientEmptyMessage));

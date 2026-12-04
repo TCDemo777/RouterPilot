@@ -42,7 +42,6 @@ namespace RouterPilot.Views
         private readonly DashboardViewModel _viewModel;
         private readonly SettingsService _settingsService;
         private readonly NotificationService _notificationService;
-        private readonly NotificationCentreViewModel _notificationCentreViewModel;
         private readonly MaintenanceViewModel _maintenanceViewModel;
         private readonly AdGuardProtectionNotificationTracker _protectionNotificationTracker;
         private readonly RefreshCoordinator _refreshCoordinator;
@@ -57,6 +56,7 @@ namespace RouterPilot.Views
         private readonly INetworkHealthService _networkHealthService;
         private readonly NetworkHealthViewModel _networkHealthViewModel;
         private NetworkView? _networkView;
+        private ProtectionView? _protectionView;
         private readonly IDataFreshnessService _dataFreshnessService;
         private readonly IMetricHistoryService _metricHistoryService;
         private readonly DataStatisticsViewModel _dataStatistics;
@@ -86,23 +86,12 @@ namespace RouterPilot.Views
 
         private readonly NetworkTrafficAccumulator _trafficAccumulator = new();
 
-        private readonly Brush _selectedNavigationBackground =
-            new SolidColorBrush(
-                Color.FromRgb(
-                    53,
-                    64,
-                    77));
-
-        private readonly Brush _unselectedNavigationForeground =
-            new SolidColorBrush(
-                Color.FromRgb(
-                    215,
-                    220,
-                    226));
-
         public DashboardWindow()
         {
             InitializeComponent();
+#if DEBUG
+            Title = "RouterPilot — DEVELOPMENT";
+#endif
 
             _viewModel = ((App)Application.Current).Services
                 .GetRequiredService<DashboardViewModel>();
@@ -121,8 +110,6 @@ namespace RouterPilot.Views
 
             _notificationService = ((App)Application.Current)
                 .Services.GetRequiredService<NotificationService>();
-            _notificationCentreViewModel = ((App)Application.Current)
-                .Services.GetRequiredService<NotificationCentreViewModel>();
             _maintenanceViewModel = ((App)Application.Current)
                 .Services.GetRequiredService<MaintenanceViewModel>();
             _protectionNotificationTracker = ((App)Application.Current)
@@ -177,7 +164,6 @@ namespace RouterPilot.Views
             ApplyPublicIpResult(_publicIpService.Current);
             _viewModel.NetworkHealth = _networkHealthService.Current;
             _viewModel.NetworkHealthView = _networkHealthViewModel.Snapshot;
-            TimelineButton.DataContext = ((App)Application.Current).Services.GetRequiredService<TimelineService>();
             _viewModel.RouterFirmwareVersion = string.IsNullOrWhiteSpace(
                 _firmwareUpdateService.Current.CurrentVersion)
                 ? "-"
@@ -711,16 +697,25 @@ namespace RouterPilot.Views
             // its usage gate before starting the normal one-shot refresh path.
             _ = Dispatcher.InvokeAsync(async () =>
             {
-                _firmwareUpdateService.ResetForRouterSession();
-                _viewModel.ClearMapSelection();
-                _viewModel.ClearWifiRadiosForRouterSwitch();
-                _viewModel.WifiRefreshError = string.Empty;
-                _healthSourcesReady = false;
-                _initialFirmwareCheckScheduled = false;
-                await ShowConnectionErrorAsync("Connecting to the selected router...", notifyConnectivityChange: false, clearPreviousData: true);
-                await _routerManagerUsageGate.WaitAsync();
-                _routerManagerUsageGate.Release();
-                await _refreshCoordinator.RunNowAsync(DashboardRefreshTask);
+                _viewModel.NotifyActiveRouterProfileChanged();
+                _viewModel.HeaderRouterConnecting = _viewModel.HasActiveRouterProfile;
+                try
+                {
+                    _firmwareUpdateService.ResetForRouterSession();
+                    _viewModel.ClearMapSelection();
+                    _viewModel.ClearWifiRadiosForRouterSwitch();
+                    _viewModel.WifiRefreshError = string.Empty;
+                    _healthSourcesReady = false;
+                    _initialFirmwareCheckScheduled = false;
+                    await ShowConnectionErrorAsync("Connecting to the selected router...", notifyConnectivityChange: false, clearPreviousData: true);
+                    await _routerManagerUsageGate.WaitAsync();
+                    _routerManagerUsageGate.Release();
+                    await _refreshCoordinator.RunNowAsync(DashboardRefreshTask);
+                }
+                finally
+                {
+                    _viewModel.HeaderRouterConnecting = false;
+                }
             });
         }
 
@@ -1414,26 +1409,12 @@ namespace RouterPilot.Views
             }
         }
 
-        public void NavigateToDnsActivity()
+        public void NavigateToProtectionQueryLog(string? domain = null, string? clientAddress = null)
         {
-            PageContent.Content = new LogsView();
-            SelectNavigationButton(LogsButton);
-        }
-
-        public void NavigateToDnsActivityForDomain(
-            string? domain)
-        {
-            LogsView logsView =
-                PageContent.Content as LogsView ??
-                new LogsView();
-
-            if (!string.IsNullOrWhiteSpace(domain))
-            {
-                logsView.ApplyDomainFilter(domain);
-            }
-
-            PageContent.Content = logsView;
-            SelectNavigationButton(LogsButton);
+            ProtectionView view = _protectionView ??= new ProtectionView();
+            view.NavigateToQueryLog(domain, clientAddress);
+            PageContent.Content = view;
+            SelectNavigationButton(ProtectionButton);
         }
 
         public void NavigateToNetworkSection(string section)
@@ -1508,13 +1489,16 @@ namespace RouterPilot.Views
                 case "protection": Protection_Click(this, new RoutedEventArgs()); break;
                 case "analytics": Analytics_Click(this, new RoutedEventArgs()); break;
                 case "timeline": Timeline_Click(this, new RoutedEventArgs()); break;
+                case "activity-notifications": NavigateToActivity("Notifications"); break;
+                case "activity-dev": NavigateToActivity("Dev only"); break;
+                case "activity-system": NavigateToActivity("All activity", "Router & System"); break;
                 case "maintenance": Maintenance_Click(this, new RoutedEventArgs()); break;
                 case "maintenance-overview": NavigateToMaintenanceTab(MaintenanceTab.Overview); break;
                 case "maintenance-health": NavigateToMaintenanceTab(MaintenanceTab.Health); break;
                 case "maintenance-snapshots": NavigateToMaintenanceTab(MaintenanceTab.Snapshots); break;
                 case "maintenance-firmware":
                 case "router-firmware": NavigateToRouterFirmware(); break;
-                case "maintenance-logs": NavigateToMaintenanceTab(MaintenanceTab.LogsEvents); break;
+                case "maintenance-logs": NavigateToActivity("All activity", "Maintenance"); break;
                 case "maintenance-reports": NavigateToMaintenanceTab(MaintenanceTab.Reports); break;
                 case "maintenance-support": NavigateToMaintenanceTab(MaintenanceTab.Support); break;
                 case "about": About_Click(this, new RoutedEventArgs()); break;
@@ -1577,6 +1561,28 @@ namespace RouterPilot.Views
             return OpenClientDetailsForNavigationTarget(target);
         }
 
+        /// <summary>Navigates from a live map observation to the corresponding Clients entry and its details.</summary>
+        public async Task<bool> NavigateToClientAndOpenDetailsAsync(string? deviceIdentity)
+        {
+            string profileId = _activeRouter.CurrentProfileId;
+            long contextVersion = _activeRouter.Version;
+            string macKey = ClientIdentity.NormalizeMac(deviceIdentity);
+            if (!ClientIdentity.IsMacKey(macKey)) return false;
+
+            // Network Map also contains current DHCP lease observations. Those
+            // are authoritative device identities, but they are not necessarily
+            // present in the session-level Wi-Fi/client snapshot. Resolve the
+            // MAC again against the Clients page's fresh combined inventory.
+            if (_activeRouter.Version != contextVersion ||
+                !string.Equals(_activeRouter.CurrentProfileId, profileId, StringComparison.Ordinal))
+                return false;
+
+            var clientsView = new ClientsView();
+            PageContent.Content = clientsView;
+            SelectNavigationButton(ClientsButton);
+            return await clientsView.SelectDeviceAndOpenDetailsAsync(macKey, profileId, contextVersion);
+        }
+
         private bool OpenClientDetailsForNavigationTarget(ClientDetailsNavigationTarget? target)
         {
             if (target?.LiveClient is ClientInfo liveClient)
@@ -1606,8 +1612,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
-            PageContent.Content =
-                new ProtectionView();
+            PageContent.Content = _protectionView ??= new ProtectionView();
 
             SelectNavigationButton(
                 ProtectionButton);
@@ -1689,22 +1694,19 @@ namespace RouterPilot.Views
             SelectNavigationButton(ClientsButton);
         }
 
-        private void Logs_Click(
-            object sender,
-            RoutedEventArgs e)
-        {
-            PageContent.Content =
-                new LogsView();
-
-            SelectNavigationButton(
-                LogsButton);
-        }
-
         private void Timeline_Click(
             object sender,
             RoutedEventArgs e)
         {
             PageContent.Content = new TimelineView();
+            SelectNavigationButton(TimelineButton);
+        }
+
+        public void NavigateToActivity(string? quickFilter = null, string? category = null)
+        {
+            TimelineView activity = new();
+            activity.ApplyFilters(quickFilter, category);
+            PageContent.Content = activity;
             SelectNavigationButton(TimelineButton);
         }
 
@@ -1742,10 +1744,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
-            PageContent.Content =
-                new NotificationCentreView(_notificationCentreViewModel);
-
-            SelectNavigationButton(NotificationButton);
+            NavigateToActivity("Notifications");
         }
 
         private void NavigationSettings_Click(
@@ -1782,9 +1781,7 @@ namespace RouterPilot.Views
                 ApplicationsButton,
                 MaintenanceButton,
                 ClientsButton,
-                LogsButton,
                 TimelineButton,
-                NotificationButton,
                 SearchButton,
                 NavigationSettingsButton,
                 AboutButton
@@ -1797,13 +1794,13 @@ namespace RouterPilot.Views
 
                 button.Background =
                     isSelected
-                        ? _selectedNavigationBackground
+                        ? TryFindResource("Brush.PrimarySubtle") as Brush ?? Brushes.Transparent
                         : Brushes.Transparent;
 
                 button.Foreground =
                     isSelected
-                        ? Brushes.White
-                        : _unselectedNavigationForeground;
+                        ? TryFindResource("Brush.TextPrimary") as Brush ?? Brushes.Black
+                        : TryFindResource("Brush.TextSecondary") as Brush ?? Brushes.Gray;
             }
 
         }

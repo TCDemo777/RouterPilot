@@ -84,7 +84,12 @@ public partial class RouterView : UserControl
         else if (RouterTabs.SelectedIndex == 6) await RefreshPerformanceAsync();
     }
 
-    public void NavigateToLogs() => RouterTabs.SelectedIndex = 9;
+    public void NavigateToLogs()
+    {
+        RouterTabs.SelectedIndex = 7;
+        RouterLogsExpander.IsExpanded = true;
+        RouterLogsExpander.BringIntoView();
+    }
 
     public void NavigateToFirmware() => RouterTabs.SelectedIndex = 8;
 

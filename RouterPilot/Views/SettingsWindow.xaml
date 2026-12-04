@@ -23,11 +23,9 @@
 
         <!-- Title -->
 
-        <TextBlock
-            Text="GL.iNet Connection Settings"
-            FontSize="24"
-            FontWeight="Bold"
-            Margin="0,0,0,25"/>
+        <TextBlock Style="{DynamicResource Text.PageTitle}"
+                   Text="GL.iNet Connection Settings"
+                   Margin="0,0,0,25"/>
 
         <!-- Router IP -->
 

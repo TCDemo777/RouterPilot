@@ -1,9 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Extensions.DependencyInjection;
-using RouterPilot.Services;
 using RouterPilot.ViewModels;
-using RouterPilot.Models;
 
 namespace RouterPilot.Views;
 
@@ -16,11 +14,18 @@ public partial class TimelineView : UserControl
         InitializeComponent();
         _viewModel = ((App)Application.Current).Services.GetRequiredService<TimelineViewModel>();
         DataContext = _viewModel;
-        Loaded += async (_, _) => await _viewModel.MarkReadAsync();
     }
 
-    private void ToggleIncident_Click(object sender, RoutedEventArgs e)
+    private void QuickFilter_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: NetworkIncident incident }) incident.IsExpanded = !incident.IsExpanded;
+        if (sender is Button { Tag: string filter })
+            _viewModel.SelectedQuickFilter = filter;
+    }
+
+    private void ToggleLive_Click(object sender, RoutedEventArgs e) => _viewModel.IsLive = !_viewModel.IsLive;
+
+    public void ApplyFilters(string? quickFilter = null, string? category = null)
+    {
+        _viewModel.SetNavigationFilters(quickFilter, category);
     }
 }

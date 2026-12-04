@@ -1176,9 +1176,12 @@ internal static class Program
 
     private static void RunDevLogTests()
     {
-        string aboutSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AboutView.xaml.cs"));
-        Require(aboutSource.Contains("_aboutControlsInitialized = true", StringComparison.Ordinal) && aboutSource.Contains("if (!_aboutControlsInitialized) return;", StringComparison.Ordinal),
-            "About Devlog event handlers are gated until InitializeComponent has completed");
+        string aboutMarkup = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AboutView.xaml"));
+        string activitySource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Services", "ActivityLogService.cs"));
+        Require(!aboutMarkup.Contains("DevLog", StringComparison.OrdinalIgnoreCase) && !aboutMarkup.Contains("Developer Log", StringComparison.OrdinalIgnoreCase),
+            "standalone developer log presentation is consolidated out of About");
+        Require(activitySource.Contains("_developerLog.Entries.Select", StringComparison.Ordinal) && activitySource.Contains("ActivityLogKind.Developer", StringComparison.Ordinal),
+            "central Activity & Logs projection retains developer diagnostics");
         RouterPilotDevLog log = new(100);
         List<RouterPilotDevLogEntry> notified = [];
         log.EntryAdded += (_, entry) => notified.Add(entry);

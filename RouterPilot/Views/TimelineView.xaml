@@ -5,115 +5,134 @@
              Background="{DynamicResource Brush.WindowBackground}"
              Foreground="{DynamicResource Brush.TextPrimary}">
     <UserControl.Resources>
-        <Style x:Key="Timeline.Entry" TargetType="Border" BasedOn="{StaticResource Card.Compact}">
-            <Setter Property="Margin" Value="0,0,0,8"/>
-            <Setter Property="Padding" Value="14"/>
+        <Style x:Key="Activity.FilterBox" TargetType="ComboBox" BasedOn="{StaticResource RouterPilot.ComboBox}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
         </Style>
-        <Style x:Key="Timeline.FilterTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-            <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
-            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
-            <Setter Property="CaretBrush" Value="{DynamicResource Brush.TextPrimary}"/>
+        <Style x:Key="Activity.Row" TargetType="Border" BasedOn="{StaticResource Card.Compact}">
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
         </Style>
-        <DataTemplate DataType="{x:Type models:TimelineEventItem}">
-            <Border Style="{StaticResource Timeline.Entry}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="5"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Border CornerRadius="3"><Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource Brush.Primary}"/><Style.Triggers><DataTrigger Binding="{Binding Event.Severity}" Value="Success"><Setter Property="Background" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding Event.Severity}" Value="Warning"><Setter Property="Background" Value="{DynamicResource Brush.Warning}"/></DataTrigger><DataTrigger Binding="{Binding Event.Severity}" Value="Error"><Setter Property="Background" Value="{DynamicResource Brush.Danger}"/></DataTrigger></Style.Triggers></Style></Border.Style></Border><StackPanel Grid.Column="2"><TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Event.Title}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Body}" TextWrapping="Wrap" Text="{Binding Event.Message}"/><StackPanel Margin="0,8,0,0" Orientation="Horizontal"><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Event.Category}"/><TextBlock Margin="8,0" Style="{DynamicResource Text.Muted}" Text="•"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Event.EventType}"/></StackPanel></StackPanel><TextBlock Grid.Column="3" Margin="16,0,0,0" VerticalAlignment="Top" Style="{DynamicResource Text.Muted}" Text="{Binding Event.TimestampDisplay}"/></Grid></Border>
-        </DataTemplate>
-        <DataTemplate DataType="{x:Type models:NetworkIncident}">
-            <Border Style="{StaticResource Timeline.Entry}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="5"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Border CornerRadius="3"><Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource Brush.Primary}"/><Style.Triggers><DataTrigger Binding="{Binding IsOngoing}" Value="True"><Setter Property="Background" Value="{DynamicResource Brush.Warning}"/></DataTrigger></Style.Triggers></Style></Border.Style></Border><StackPanel Grid.Column="2"><StackPanel Orientation="Horizontal"><TextBlock FontSize="15" FontWeight="SemiBold" Text="NETWORK INTERRUPTION"/><TextBlock Margin="10,1,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding DurationDisplay}"/></StackPanel><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Body}" TextWrapping="Wrap" Text="{Binding Summary}"/><TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding TimeRangeDisplay}"/><Button Margin="0,8,0,0" HorizontalAlignment="Left" Click="ToggleIncident_Click"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}"><Setter Property="Content" Value="Show related events"/><Style.Triggers><DataTrigger Binding="{Binding IsExpanded}" Value="True"><Setter Property="Content" Value="Hide related events"/></DataTrigger></Style.Triggers></Style></Button.Style></Button><ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Events}" Visibility="{Binding IsExpanded, Converter={StaticResource BooleanToVisibilityConverter}}"><ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,3,0,0"><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding TimestampDisplay}"/><TextBlock FontWeight="SemiBold" Text="{Binding Title}"/><TextBlock Style="{DynamicResource Text.Body}" TextWrapping="Wrap" Text="{Binding Message}"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel><TextBlock Grid.Column="3" Margin="16,0,0,0" VerticalAlignment="Top" Style="{DynamicResource Text.Muted}" Text="{Binding TimestampDisplay}"/></Grid></Border>
+        <DataTemplate DataType="{x:Type models:ActivityLogEntry}">
+            <Border Style="{StaticResource Activity.Row}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Ellipse Width="8" Height="8" VerticalAlignment="Top" Margin="2,5,0,0" Fill="{DynamicResource Brush.Primary}">
+                        <Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.Primary}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Severity}" Value="Success"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger>
+                                <DataTrigger Binding="{Binding Severity}" Value="Warning"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger>
+                                <DataTrigger Binding="{Binding Severity}" Value="Error"><Setter Property="Fill" Value="{DynamicResource Brush.Danger}"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style></Ellipse.Style>
+                    </Ellipse>
+                    <StackPanel Grid.Column="1">
+                        <WrapPanel>
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Title}"/>
+                            <TextBlock Margin="9,1,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding Category}"/>
+                            <TextBlock Margin="8,1,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding Source}"/>
+                        </WrapPanel>
+                        <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Body}" Text="{Binding Description}" TextWrapping="Wrap"/>
+                        <StackPanel Margin="0,7,0,0" Orientation="Horizontal">
+                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Severity}"/>
+                            <TextBlock Margin="8,0" Style="{DynamicResource Text.Muted}" Text="·"/>
+                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding TimestampDisplay}"/>
+                            <TextBlock Margin="8,0" Style="{DynamicResource Text.Muted}" Text="·"/>
+                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding RouterContext, TargetNullValue=Context not recorded}"/>
+                        </StackPanel>
+                        <Border Margin="0,8,0,0" Padding="9" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8"
+                                Visibility="{Binding IsExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding DetailsText}" TextWrapping="Wrap"/>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Margin="12,0,0,0" HorizontalAlignment="Right">
+                        <Button Style="{DynamicResource Button.Secondary}" Padding="9,4" Content="Details"
+                                Command="{Binding DataContext.ToggleDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" ToolTip="Show or hide event details"/>
+                        <Button Margin="0,5,0,0" Style="{DynamicResource Button.Secondary}" Padding="9,4" Content="Mark read"
+                                Visibility="{Binding CanMarkNotificationRead, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Command="{Binding DataContext.MarkNotificationReadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" ToolTip="Acknowledge this notification"/>
+                        <TextBlock Margin="0,5,0,0" HorizontalAlignment="Right" Style="{DynamicResource Text.Muted}" Text="{Binding ResultDisplay, Mode=OneWay}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
         </DataTemplate>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Style="{StaticResource Page.Content}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="16"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="18"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Activity Log"/>
-                    <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" Text="Understand what RouterPilot observed, when it happened, and where to look next."/>
-                    <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding ContextMessage}" TextWrapping="Wrap"/>
-                </StackPanel>
-                <WrapPanel Grid.Column="1" HorizontalAlignment="Right">
-                    <Button Margin="0,0,8,8" Style="{DynamicResource Button.Secondary}" Command="{Binding CopySummaryCommand}" Content="Copy Event Summary"/>
-                    <Button Margin="0,0,8,8" Style="{DynamicResource Button.Secondary}" Command="{Binding ExportCommand}" Content="Export Activity Log"/>
-                    <Button Margin="0,0,0,8" Style="{DynamicResource Button.Secondary}" Command="{Binding ClearCommand}" Content="Clear Activity Log"/>
-                </WrapPanel>
-            </Grid>
-            <Border Grid.Row="2" Style="{StaticResource SectionContainerStyle}" Margin="0">
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel>
-                <WrapPanel Margin="0,0,-10,12">
-                    <Border Width="170" Margin="0,0,10,10" Padding="12" Style="{DynamicResource Card.Compact}">
-                        <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="RECENT ACTIVITY"/><TextBlock Margin="0,4,0,0" FontSize="22" FontWeight="SemiBold" Text="{Binding ActivityCountDisplay}"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="Events observed"/></StackPanel>
-                    </Border>
-                    <Border Width="210" Margin="0,0,10,10" Padding="12" Style="{DynamicResource Card.Compact}">
-                        <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ATTENTION"/><TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding AttentionSummary}"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="Existing warning/error state only" TextWrapping="Wrap"/></StackPanel>
-                    </Border>
-                    <Border Width="250" Margin="0,0,10,10" Padding="12" Style="{DynamicResource Card.Compact}">
-                        <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="LAST ACTIVITY"/><TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding LatestActivityDisplay}"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding LatestActivityDetail}" TextTrimming="CharacterEllipsis"/></StackPanel>
-                    </Border>
-                </WrapPanel>
-                <WrapPanel>
-                    <Grid Width="320" Height="36" Margin="0,0,8,8">
-                        <TextBox x:Name="TimelineSearchBox" Style="{StaticResource Timeline.FilterTextBox}" Padding="36,6,10,6" VerticalContentAlignment="Center" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search timeline"/>
-                        <TextBlock Style="{StaticResource Search.Icon}" />
-                        <TextBlock Margin="36,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" Text="Search">
-                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=TimelineSearchBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=TimelineSearchBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
-                        </TextBlock>
-                    </Grid>
-                    <ComboBox Style="{StaticResource RouterPilot.ComboBox}" Width="160" Height="36" Margin="0,0,8,8" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"/>
-                    <ComboBox Style="{StaticResource RouterPilot.ComboBox}" Width="120" Height="36" Margin="0,0,8,8" ItemsSource="{Binding Severities}" SelectedItem="{Binding SelectedSeverity}"/>
-                    <ComboBox Style="{StaticResource RouterPilot.ComboBox}" Width="128" Height="36" Margin="0,0,8,8" ItemsSource="{Binding DateRanges}" SelectedItem="{Binding SelectedDateRange}"/>
-                </WrapPanel>
+                <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Activity &amp; Logs"/>
+                <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" Text="Network events, maintenance, notifications and diagnostics."/>
             </StackPanel>
-            </Border>
-            <Border Grid.Row="4" Style="{StaticResource SectionContainerStyle}" Margin="0">
-            <StackPanel>
-                <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Event history"/>
-                <TextBlock Margin="0,4,0,4" Style="{DynamicResource Text.Muted}" Text="Human-readable session observations. Gaps may occur while Windows is asleep or RouterPilot is closed; this is not a complete router audit log." TextWrapping="Wrap"/>
-                <TextBlock Margin="0,0,0,12" Style="{DynamicResource Text.Muted}" Text="For bounded technical router messages, open Router &amp; System and select Router Logs. DNS queries remain in the dedicated DNS Activity view." TextWrapping="Wrap"/>
-                <ItemsControl ItemsSource="{Binding EventsView}">
-                    <!-- <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{StaticResource Timeline.Entry}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="5"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <Border CornerRadius="3">
-                                        <Border.Style>
-                                            <Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource Brush.Primary}"/><Style.Triggers>
-                                                <DataTrigger Binding="{Binding Severity}" Value="Success"><Setter Property="Background" Value="{DynamicResource Brush.Success}"/></DataTrigger>
-                                                <DataTrigger Binding="{Binding Severity}" Value="Warning"><Setter Property="Background" Value="{DynamicResource Brush.Warning}"/></DataTrigger>
-                                                <DataTrigger Binding="{Binding Severity}" Value="Error"><Setter Property="Background" Value="{DynamicResource Brush.Danger}"/></DataTrigger>
-                                            </Style.Triggers></Style>
-                                        </Border.Style>
-                                    </Border>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Title}"/>
-                                        <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Body}" TextWrapping="Wrap" Text="{Binding Message}"/>
-                                        <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
-                                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Category}"/>
-                                            <TextBlock Margin="8,0" Style="{DynamicResource Text.Muted}" Text="•"/>
-                                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding EventType}"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="3" Margin="16,0,0,0" VerticalAlignment="Top" Style="{DynamicResource Text.Muted}" Text="{Binding TimestampDisplay}"/>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate> -->
-                </ItemsControl>
-                <Border Padding="32" Style="{StaticResource Card}" Visibility="{Binding EmptyStateVisibility}">
-                    <StackPanel Style="{StaticResource EmptyState}">
-                        <TextBlock Style="{StaticResource Icon.EmptyState}" Text="&#xE81C;"/>
-                        <TextBlock Margin="0,14,0,0" Style="{StaticResource Text.EmptyStateTitle}" Text="{Binding EmptyStateText}"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-            </Border>
+            <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                <Button Margin="0,0,8,0" Style="{DynamicResource Button.Secondary}" Command="{Binding CopyFilteredEventsCommand}" Content="Copy filtered"/>
+                <Button Margin="0,0,8,0" Style="{DynamicResource Button.Secondary}" Command="{Binding ExportCommand}" Content="Export filtered"/>
+                <Button Margin="0,0,8,0" Style="{DynamicResource Button.Secondary}" Command="{Binding MarkAllNotificationsReadCommand}" Content="Mark all read" Visibility="{Binding NotificationActionsVisibility, Mode=OneWay}"/>
+                <Button Margin="0,0,8,0" Style="{DynamicResource Button.Secondary}" Command="{Binding ClearNotificationsCommand}" Content="Delete notification history" Visibility="{Binding NotificationActionsVisibility, Mode=OneWay}"/>
+                <Button Margin="0,0,8,0" Style="{DynamicResource Button.Secondary}" Command="{Binding ClearDeveloperHistoryCommand}" Content="Clear developer buffer" Visibility="{Binding DeveloperActionsVisibility, Mode=OneWay}"/>
+                <Button Style="{DynamicResource Button.Secondary}" Command="{Binding ClearSessionActivityCommand}" Content="Clear session activity"
+                        ToolTip="Clears only session activity observations; other histories remain."/>
+            </WrapPanel>
         </Grid>
-    </ScrollViewer>
+
+        <UniformGrid Grid.Row="2" Columns="3">
+            <Border Margin="0,0,8,0" Padding="13,10" Style="{DynamicResource Card.Compact}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="EVENTS TODAY"/><TextBlock Margin="0,4,0,0" FontSize="23" FontWeight="SemiBold" Text="{Binding EventsToday, Mode=OneWay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Available retained sources"/></StackPanel><TextBlock Grid.Column="1" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource Brush.Primary}" Text="&#xE823;"/></Grid>
+            </Border>
+            <Border Margin="4,0" Padding="13,10" Style="{DynamicResource Card.Compact}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="WARNINGS"/><TextBlock Margin="0,4,0,0" FontSize="23" FontWeight="SemiBold" Text="{Binding WarningCount, Mode=OneWay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Retained events"/></StackPanel><TextBlock Grid.Column="1" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource Brush.Warning}" Text="&#xE7BA;"/></Grid>
+            </Border>
+            <Border Margin="8,0,0,0" Padding="13,10" Style="{DynamicResource Card.Compact}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ERRORS"/><TextBlock Margin="0,4,0,0" FontSize="23" FontWeight="SemiBold" Text="{Binding ErrorCount, Mode=OneWay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Retained events"/></StackPanel><TextBlock Grid.Column="1" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource Brush.Danger}" Text="&#xE783;"/></Grid>
+            </Border>
+        </UniformGrid>
+
+        <Border Grid.Row="4" Style="{DynamicResource Card.Compact}" Padding="12,10">
+            <StackPanel>
+                <WrapPanel Margin="0,0,0,8">
+                    <Button Margin="0,0,6,0" Tag="All activity" Click="QuickFilter_Click" Content="All activity" Style="{DynamicResource Button.Secondary}"/>
+                    <Button Margin="0,0,6,0" Tag="Notifications" Click="QuickFilter_Click" Content="Notifications" Style="{DynamicResource Button.Secondary}"/>
+                    <Button Margin="0,0,6,0" Tag="Dev only" Click="QuickFilter_Click" Content="Dev only" Style="{DynamicResource Button.Secondary}"/>
+                    <Button Margin="0,0,10,0" Tag="Everything" Click="QuickFilter_Click" Content="Everything" Style="{DynamicResource Button.Secondary}"/>
+                    <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" Style="{DynamicResource Text.Muted}" Text="·"/>
+                    <Ellipse Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center">
+                        <Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/><Style.Triggers><DataTrigger Binding="{Binding IsLive}" Value="False"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}"/></DataTrigger></Style.Triggers></Style></Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding LiveStatus, Mode=OneWay}"/>
+                    <Button Margin="10,0,0,0" Padding="8,3" Style="{DynamicResource Button.Secondary}" Content="{Binding LiveActionText, Mode=OneWay}" Click="ToggleLive_Click"/>
+                    <Button Margin="6,0,0,0" Padding="8,3" Style="{DynamicResource Button.Secondary}" Content="Jump to latest" Command="{Binding JumpToLatestCommand}"/>
+                    <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding PendingEntriesText, Mode=OneWay}"/>
+                </WrapPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="130"/><ColumnDefinition Width="145"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="ActivitySearch" Height="36" Margin="0,0,8,0" Padding="10,6" VerticalContentAlignment="Center"
+                             Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.TextPrimary}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search event title, details, source, device or operation"/>
+                    <ComboBox Grid.Column="1" Style="{StaticResource Activity.FilterBox}" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"/>
+                    <ComboBox Grid.Column="2" Style="{StaticResource Activity.FilterBox}" ItemsSource="{Binding Severities}" SelectedItem="{Binding SelectedSeverity, Mode=TwoWay}"/>
+                    <ComboBox Grid.Column="3" Style="{StaticResource Activity.FilterBox}" ItemsSource="{Binding DateRanges}" SelectedItem="{Binding SelectedDateRange, Mode=TwoWay}"/>
+                    <Button Grid.Column="4" Style="{DynamicResource Button.Secondary}" Content="Reset filters" Command="{Binding ResetFiltersCommand}"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="6" Style="{DynamicResource Card.Compact}" Padding="10" ClipToBounds="True">
+            <Grid>
+                <ListBox ItemsSource="{Binding EventsView}" BorderThickness="0" Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style></ListBox.ItemContainerStyle>
+                </ListBox>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding EmptyStateVisibility, Mode=OneWay}">
+                    <TextBlock HorizontalAlignment="Center" Style="{DynamicResource Text.EmptyStateTitle}" Text="{Binding EmptyStateText, Mode=OneWay}"/>
+                    <TextBlock Margin="0,5,0,0" HorizontalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="History is shown from sources currently available to RouterPilot."/>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <TextBlock Grid.Row="7" Margin="2,6,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding ResultCountText, Mode=OneWay}"/>
+    </Grid>
 </UserControl>

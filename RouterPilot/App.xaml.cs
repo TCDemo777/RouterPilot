@@ -110,6 +110,13 @@ namespace RouterPilot
             serviceCollection.AddSingleton<INetworkHealthService, NetworkHealthService>();
             serviceCollection.AddSingleton<FavouriteDeviceMonitoringService>();
             serviceCollection.AddSingleton(sp => new DiagnosticsHistoryService(Dispatcher));
+            serviceCollection.AddSingleton(sp => new ActivityLogService(
+                Dispatcher,
+                sp.GetRequiredService<TimelineService>(),
+                sp.GetRequiredService<NotificationService>(),
+                sp.GetRequiredService<MaintenanceHistoryService>(),
+                sp.GetRequiredService<DiagnosticsHistoryService>(),
+                sp.GetRequiredService<IRouterPilotDevLog>()));
             serviceCollection.AddSingleton<DiagnosticsExecutionService>();
             serviceCollection.AddSingleton<RouterDiagnosticsToolService>();
             serviceCollection.AddSingleton<IBackupRestoreService, BackupRestoreService>();
@@ -161,14 +168,12 @@ namespace RouterPilot
             serviceCollection.AddSingleton<AdGuardAvailabilityService>();
             serviceCollection.AddSingleton<AdGuardMaintenanceStateService>();
             serviceCollection.AddSingleton<NewDeviceNotificationTracker>();
-            serviceCollection.AddSingleton<NotificationCentreViewModel>();
             serviceCollection.AddSingleton<TimelineViewModel>();
             // The dashboard window and read-only projections share this single
             // application state instance.
             serviceCollection.AddSingleton<DashboardViewModel>();
             serviceCollection.AddSingleton<ClientsViewModel>();
             serviceCollection.AddTransient<KnownDevicesViewModel>();
-            serviceCollection.AddTransient<LogsViewModel>();
             serviceCollection.AddSingleton<RouterLogsViewModel>();
             serviceCollection.AddSingleton<ISqmManagementService, SqmManagementService>();
             serviceCollection.AddSingleton<SqmManagementViewModel>();
@@ -183,6 +188,7 @@ namespace RouterPilot
             serviceCollection.AddTransient<GlobalSearchViewModel>();
             serviceCollection.AddTransient<SettingsViewModel>();
             _services = serviceCollection.BuildServiceProvider();
+            _ = Services.GetRequiredService<ActivityLogService>();
             Services.GetRequiredService<IRouterPilotDevLog>().Write(RouterPilotDevLogCategory.App, "RouterPilot started");
 
             await Services.GetRequiredService<NotificationService>()
@@ -190,6 +196,7 @@ namespace RouterPilot
             await Services.GetRequiredService<MaintenanceHistoryService>()
                 .InitializeAsync();
             _ = Services.GetRequiredService<TimelineService>().InitializeAsync();
+            Services.GetRequiredService<ActivityLogService>().Refresh();
             await Services.GetRequiredService<IMetricHistoryService>().InitializeAsync();
             _ = Services.GetRequiredService<IClientPresenceHistoryService>();
             _ = Services.GetRequiredService<IInternetSpeedTestService>().InitializeAsync();

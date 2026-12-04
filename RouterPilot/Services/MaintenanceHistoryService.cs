@@ -19,10 +19,10 @@ public sealed class MaintenanceHistoryService
     private readonly ObservableCollection<MaintenanceHistoryEntry> _entries = new();
     private readonly SemaphoreSlim _saveGate = new(1, 1);
 
-    public MaintenanceHistoryService(Dispatcher dispatcher, ApplicationDataPathProvider paths)
+    public MaintenanceHistoryService(Dispatcher dispatcher, ApplicationDataPathProvider paths, string? storePath = null)
     {
         _dispatcher = dispatcher;
-        _path = Path.Combine(paths.CurrentPath, "maintenance-history.json");
+        _path = storePath ?? Path.Combine(paths.CurrentPath, "maintenance-history.json");
         Entries = new ReadOnlyObservableCollection<MaintenanceHistoryEntry>(_entries);
     }
 

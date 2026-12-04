@@ -6,7 +6,6 @@ public enum MaintenanceTab
     Health,
     Snapshots,
     Firmware,
-    LogsEvents,
     Reports,
     Support,
     AdGuardHome,

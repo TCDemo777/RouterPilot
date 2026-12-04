@@ -29,12 +29,14 @@ public sealed class DiagnosticsHistoryService
         string message,
         DiagnosticExecutionSource source,
         string? outputPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? id = null)
     {
         return _dispatcher.InvokeAsync(() =>
         {
             _entries.Insert(0, new DiagnosticHistoryEntry
             {
+                Id = id ?? Guid.NewGuid(),
                 Outcome = outcome,
                 Message = message,
                 Source = source,

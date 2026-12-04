@@ -25,23 +25,31 @@ namespace RouterPilot.Views
         private readonly IDhcpReservationService _dhcpReservationService;
         private readonly DhcpReservationValidator _dhcpReservationValidator;
         private readonly IPortForwardService _portForwardService;
+        private readonly PortForwardDetailsExpansion _portForwardDetails = new();
         private readonly IPublicIpService _publicIpService;
         private DashboardViewModel? _portForwardRulesOwner;
         private DashboardViewModel? _wifiPresentationOwner;
         private bool _wifiInventorySubscribed;
         private bool _maintenanceInProgress;
-        private bool _showPortForwardAttentionOnly;
+        private string _portForwardStateFilter = "All rules";
+        private string _portForwardSourceFilter = "All sources";
         private bool _advancedRefreshing;
+        private bool _portForwardMutationInProgress;
         private bool _dedicatedWifiDestination;
         private bool _mapSelectionFromInput;
+        private string? _portForwardDetailsContextId;
 
         public NetworkView()
         {
             InitializeComponent();
-            WifiRadialMapControl.ViewDeviceDetailsRequested += point =>
+            WifiRadialMapControl.ViewDeviceDetailsRequested += async point =>
             {
-                if (Application.Current.MainWindow is DashboardWindow dashboard && ClientIdentity.IsMacKey(point.MacAddress))
-                    dashboard.OpenClientDetailsForDeviceIdentity(point.MacAddress);
+                if (Application.Current.MainWindow is not DashboardWindow dashboard) return;
+                bool opened = await dashboard.NavigateToClientAndOpenDetailsAsync(point.MacAddress);
+                if (!opened && dashboard.IsLoaded)
+                    MessageBox.Show(dashboard,
+                        "This device is no longer in the current router's live device list. Refresh the map and try again.",
+                        "Device no longer available", MessageBoxButton.OK, MessageBoxImage.Information);
             };
             _routerManagerProvider = ((App)Application.Current).Services
                 .GetRequiredService<IRouterManagerProvider>();
@@ -247,15 +255,23 @@ namespace RouterPilot.Views
 
         private void PortForwardFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            _showPortForwardAttentionOnly = PortForwardFilterComboBox.SelectedIndex == 1;
+            _portForwardStateFilter = (PortForwardFilterComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "All states";
             RefreshPortForwardRuleFilter();
         }
 
+        private void PortForwardSourceFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            _portForwardSourceFilter = (PortForwardSourceFilterComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "All sources";
+            RefreshPortForwardRuleFilter();
+        }
+
+        private void PortForwardSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshPortForwardRuleFilter();
+
         private void ShowAllPortForwardRules()
         {
-            if (!_showPortForwardAttentionOnly) return;
-
-            PortForwardFilterComboBox.SelectedIndex = 0;
+            if (_portForwardStateFilter is not ("All rules" or "All states")) PortForwardFilterComboBox.SelectedIndex = 0;
+            PortForwardSourceFilterComboBox.SelectedIndex = 0;
+            PortForwardSearchBox.Clear();
         }
 
         private void RefreshPortForwardRuleFilter()
@@ -263,15 +279,17 @@ namespace RouterPilot.Views
             if (PortForwardRulesList is null) return;
 
             object? selectedRule = PortForwardRulesList.SelectedItem;
+            string search = PortForwardSearchBox?.Text.Trim() ?? string.Empty;
             PortForwardRulesList.Items.Filter = item => item is PortForwardRuleInfo rule &&
-                (!_showPortForwardAttentionOnly || rule.TargetStatusSeverity is "Warning" or "Critical");
+                PortForwardRuleFilter.Matches(rule, _portForwardStateFilter, _portForwardSourceFilter, search);
             PortForwardRulesList.Items.Refresh();
 
             if (selectedRule is not null && !PortForwardRulesList.Items.Contains(selectedRule))
                 PortForwardRulesList.SelectedItem = null;
+            RefreshPortForwardRuleDetailsVisibility();
 
             bool hasRules = DataContext is DashboardViewModel { PortForwardRules.Count: > 0 };
-            NoPortForwardAttentionRulesState.Visibility = _showPortForwardAttentionOnly && hasRules && PortForwardRulesList.Items.Count == 0
+            NoPortForwardAttentionRulesState.Visibility = _portForwardStateFilter != "All states" && hasRules && PortForwardRulesList.Items.Count == 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
@@ -286,6 +304,17 @@ namespace RouterPilot.Views
                 list.SelectedItem = target;
                 if (list.ItemContainerGenerator.ContainerFromItem(target) is FrameworkElement container)
                     container.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        }
+
+        private void SelectAndBringIntoView(DataGrid grid, Func<object?> resolveTarget)
+        {
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                object? target = resolveTarget();
+                if (target is null) return;
+                grid.SelectedItem = target;
+                grid.ScrollIntoView(target);
             }, DispatcherPriority.Loaded);
         }
 
@@ -496,11 +525,17 @@ namespace RouterPilot.Views
             catch { MapStatusText.Text = "Network map summary could not be copied."; }
         }
 
-        private void OpenMapClientDetails_Click(object sender, RoutedEventArgs e)
+        private async void OpenMapClientDetails_Click(object sender, RoutedEventArgs e)
         {
             if ((DataContext as DashboardViewModel)?.SelectedMapClient is not LanClientInfo client) return;
-            if (Application.Current.MainWindow is DashboardWindow dashboard)
-                dashboard.OpenClientDetailsForDeviceIdentity(client.MacAddress);
+            if (Application.Current.MainWindow is not DashboardWindow dashboard) return;
+            string macAddress = client.MacAddress;
+            if (DataContext is DashboardViewModel vm) vm.SelectedMapClient = null;
+            bool opened = await dashboard.NavigateToClientAndOpenDetailsAsync(macAddress);
+            if (!opened && dashboard.IsLoaded)
+                MessageBox.Show(dashboard,
+                    "This device is no longer in the current router's live device list. Refresh the map and try again.",
+                    "Device no longer available", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private void OpenMapRouterDetails_Click(object sender, RoutedEventArgs e)
@@ -530,15 +565,104 @@ namespace RouterPilot.Views
             if ((DataContext as DashboardViewModel)?.SelectedMapClient is null) return;
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => MapDetailsCard?.BringIntoView()));
         }
-        private async Task RefreshPortForwardAsync()
+        private async Task<PortForwardDiscoveryResult?> RefreshPortForwardAsync(string? preserveRuleId = null)
         {
-            if (DataContext is not DashboardViewModel viewModel || viewModel.PortForwardIsLoading) return;
+            if (DataContext is not DashboardViewModel viewModel || viewModel.PortForwardIsLoading) return null;
+            string? selectedRuleId = preserveRuleId ?? (PortForwardRulesList?.SelectedItem as PortForwardRuleInfo)?.Id;
+            string contextId = _activeRouterContext.CurrentProfileId;
+            long contextVersion = _activeRouterContext.Version;
+            if (_portForwardDetailsContextId is not null && _portForwardDetailsContextId != contextId)
+                _portForwardDetails.Close();
+            _portForwardDetailsContextId = contextId;
             viewModel.PortForwardIsLoading = true;
-            try { var rules = await _portForwardService.GetRulesAsync(CancellationToken.None); viewModel.PortForwardRules.Clear(); foreach (var rule in rules) viewModel.PortForwardRules.Add(rule); viewModel.ReevaluatePortForwardIntelligence(); viewModel.SetPortForwardingCapabilities(true, true); viewModel.PortForwardStatus = string.Empty; }
-            catch { viewModel.SetPortForwardingCapabilities(false, false); viewModel.PortForwardStatus = "Port forwarding is unavailable for this router session."; }
+            try
+            {
+                PortForwardDiscoveryResult discovery = await _portForwardService.GetDiscoveryAsync(CancellationToken.None);
+                if (contextId != _activeRouterContext.CurrentProfileId || contextVersion != _activeRouterContext.Version)
+                    return null;
+                PortForwardRuleCollectionReconciler.Reconcile(viewModel.PortForwardRules, discovery.Rules);
+                _portForwardDetails.Reconcile(discovery.Rules.Select(rule => rule.Id));
+                RefreshPortForwardRuleDetailsVisibility();
+                viewModel.ReevaluatePortForwardIntelligence();
+                viewModel.SetPortForwardingDiscovery(discovery);
+                viewModel.PortForwardStatus = discovery.CoverageMessage;
+                RefreshPortForwardRuleFilter();
+                PortForwardRuleInfo? selected = selectedRuleId is null ? null : viewModel.PortForwardRules.FirstOrDefault(rule => rule.Id == selectedRuleId);
+                if (selected is not null && PortForwardRulesList is { } ruleGrid && ruleGrid.Items.Contains(selected))
+                {
+                    ruleGrid.SelectedItem = selected;
+                    ruleGrid.ScrollIntoView(selected);
+                }
+                return discovery;
+            }
+            catch
+            {
+                if (contextId != _activeRouterContext.CurrentProfileId || contextVersion != _activeRouterContext.Version)
+                    return null;
+                viewModel.PortForwardRules.Clear();
+                _portForwardDetails.Close();
+                RefreshPortForwardRuleDetailsVisibility();
+                viewModel.ReevaluatePortForwardIntelligence();
+                viewModel.SetPortForwardingDiscoveryUnavailable();
+                viewModel.PortForwardStatus = "Neither GL.iNet nor OpenWrt firewall configuration could be read.";
+                RefreshPortForwardRuleFilter();
+                return null;
+            }
             finally { viewModel.PortForwardIsLoading = false; }
         }
+
         private async void RefreshPortForward_Click(object sender, RoutedEventArgs e) => await RefreshPortForwardAsync();
+        private void PortForwardActionMenu_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button { Tag: PortForwardRuleInfo rule, ContextMenu: { } menu } button)
+            {
+                _portForwardDetails.ToggleFromAction(rule.Id);
+                RefreshPortForwardRuleDetailsVisibility();
+                menu.PlacementTarget = button;
+                menu.IsOpen = true;
+            }
+        }
+
+        private void PortForwardRulesList_LoadingRow(object? sender, DataGridRowEventArgs e)
+        {
+            if (e.Row.Item is PortForwardRuleInfo rule)
+                e.Row.DetailsVisibility = _portForwardDetails.IsExpanded(rule.Id) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void PortForwardRulesList_UnloadingRow(object? sender, DataGridRowEventArgs e) =>
+            e.Row.DetailsVisibility = Visibility.Collapsed;
+
+        private void PortForwardRulesList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+            RefreshPortForwardRuleDetailsVisibility();
+
+        private void RefreshPortForwardRuleDetailsVisibility()
+        {
+            if (PortForwardRulesList is null) return;
+            foreach (object item in PortForwardRulesList.Items)
+            {
+                if (item is not PortForwardRuleInfo rule ||
+                    PortForwardRulesList.ItemContainerGenerator.ContainerFromItem(item) is not DataGridRow row) continue;
+                row.DetailsVisibility = _portForwardDetails.IsExpanded(rule.Id) ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void PortForwardContent_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (_portForwardDetails.ExpandedRuleId is null) return;
+            DependencyObject? current = e.OriginalSource as DependencyObject;
+            while (current is not null && current is not DataGridRow)
+                current = VisualTreeHelper.GetParent(current);
+            if (current is not null) return;
+            _portForwardDetails.Close();
+            RefreshPortForwardRuleDetailsVisibility();
+        }
+
+        private void PortForwardContent_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || _portForwardDetails.ExpandedRuleId is null) return;
+            _portForwardDetails.Close();
+            RefreshPortForwardRuleDetailsVisibility();
+        }
         private void AddPortForward_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true }) return;
@@ -546,12 +670,12 @@ namespace RouterPilot.Views
         }
         private void EditPortForward_Click(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } || sender is not FrameworkElement { Tag: PortForwardRuleInfo rule }) return;
+            if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } || sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true } rule }) return;
             ShowPortForwardDialog(rule);
         }
         private async void DeletePortForward_Click(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } || sender is not FrameworkElement { Tag: PortForwardRuleInfo rule }) return;
+            if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } || sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true } rule }) return;
             if (MessageBox.Show($"Delete port forward '{rule.Name}'?\n\nThis removes the configured inbound mapping. It does not change the destination device or its service.", "Port Forwarding", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             PortForwardOperationResult result = await _portForwardService.DeleteAsync(rule.Id, CancellationToken.None);
             if (!result.Success) { MessageBox.Show(PortForwardFailureMessage(result.FailureCategory), "Port Forwarding", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
@@ -657,7 +781,7 @@ namespace RouterPilot.Views
             {
                 PortForwardOperationResult result = existing is null
                     ? await _portForwardService.AddAsync(request, CancellationToken.None)
-                    : await _portForwardService.UpdateAsync(existing.Id, request, CancellationToken.None);
+                : await _portForwardService.UpdateAsync(existing.Id, request, CancellationToken.None, existing);
                 if (!result.Success) return PortForwardFailureMessage(result.FailureCategory);
                 viewModel.PortForwardIsLoading = false;
                 await RefreshPortForwardAsync();
@@ -667,19 +791,60 @@ namespace RouterPilot.Views
             finally { viewModel.PortForwardIsLoading = false; }
         }
 
-        private async void TogglePortForward_Click(object sender, RoutedEventArgs e)
+        private async void PortForwardSwitch_Click(object sender, RoutedEventArgs e)
         {
-            if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } viewModel || sender is not FrameworkElement { Tag: PortForwardRuleInfo rule }) return;
-            viewModel.PortForwardIsLoading = true;
+            if (sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true } rule }) return;
+            await SetPortForwardEnabledAsync(rule, !rule.Enabled);
+        }
+
+        private async Task SetPortForwardEnabledAsync(PortForwardRuleInfo rule, bool enabled)
+        {
+            if (_portForwardMutationInProgress ||
+                DataContext is not DashboardViewModel { PortForwardingMutationAvailable: true, PortForwardIsLoading: false } viewModel ||
+                !rule.CanManage)
+                return;
+
+            string contextId = _activeRouterContext.CurrentProfileId;
+            long contextVersion = _activeRouterContext.Version;
+            _portForwardMutationInProgress = true;
+            rule.IsMutationPending = true;
             try
             {
-                PortForwardRuleRequest request = new() { Name = rule.Name, Protocol = rule.Protocol, SourceZone = rule.SourceZone, ExternalPort = rule.ExternalPort, DestinationZone = rule.DestinationZone, DestinationIp = rule.DestinationIp, InternalPort = rule.InternalPort, Enabled = !rule.Enabled };
-                PortForwardOperationResult result = await _portForwardService.UpdateAsync(rule.Id, request, CancellationToken.None);
-                if (!result.Success) { MessageBox.Show(PortForwardFailureMessage(result.FailureCategory), "Port Forwarding", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-                viewModel.PortForwardIsLoading = false;
-                await RefreshPortForwardAsync();
+                PortForwardRuleRequest request = new()
+                {
+                    Name = rule.Name, Protocol = rule.Protocol, SourceZone = rule.SourceZone,
+                    ExternalPort = rule.ExternalPort, DestinationZone = rule.DestinationZone,
+                    DestinationIp = rule.DestinationIp, InternalPort = rule.InternalPort, Enabled = enabled
+                };
+                PortForwardOperationResult result = await _portForwardService.UpdateAsync(rule.Id, request, CancellationToken.None, rule);
+                if (contextId != _activeRouterContext.CurrentProfileId || contextVersion != _activeRouterContext.Version)
+                {
+                    MessageBox.Show(result.Success
+                        ? "The rule change was verified for the previously active router. The selected router has since changed; its rules were not refreshed from the old context."
+                        : PortForwardFailureMessage(result.FailureCategory), "Port Forwarding", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (!result.Success)
+                {
+                    await RefreshPortForwardAsync(rule.Id);
+                    MessageBox.Show(PortForwardFailureMessage(result.FailureCategory), "Port Forwarding", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                PortForwardDiscoveryResult? discovery = await RefreshPortForwardAsync(rule.Id);
+                if (discovery is null)
+                {
+                    MessageBox.Show("The router verified the rule change, but the refreshed discovery could not be published. Refresh the current forwarding list to confirm its latest state.", "Port Forwarding", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                PortForwardRuleInfo? verified = discovery.Rules.FirstOrDefault(item => item.Id == rule.Id);
+                if (verified is null || verified.Enabled != enabled)
+                    MessageBox.Show("The refreshed discovery did not confirm the requested state. The list now shows the router's latest observed configuration.", "Port Forwarding", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
-            finally { viewModel.PortForwardIsLoading = false; }
+            finally
+            {
+                _portForwardMutationInProgress = false;
+                rule.IsMutationPending = false;
+            }
         }
 
         private static string PortForwardFailureMessage(string category) => category switch
@@ -691,6 +856,9 @@ namespace RouterPilot.Views
             "OutsideKnownLanScope" => "The internal IP address is outside a known LAN scope.",
             "PortConflict" => "A port forward with an overlapping protocol already uses that external port.",
             "RuleNotFound" => "This port forward no longer exists. Refresh the list and try again.",
+            "ConfigurationConflict" => "This forwarding rule changed on the router. Refresh the list and review the new configuration before changing it.",
+            "ContextChanged" => "The active router changed before the update was sent. No change was sent to the newly selected router.",
+            "UnknownOutcome" => "The active router changed during verification. Reconnect to the original router and inspect its current rule state before retrying.",
             "VerificationFailed" => "RouterPilot could not verify the router state after this change. Refresh the list before trying again.",
             _ => "RouterPilot could not apply the port forward."
         };

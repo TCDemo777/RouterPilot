@@ -473,8 +473,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}"
-                                   Text="Port forwards"/>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Port forwards"/>
                         <TextBlock Grid.Column="1" Margin="16,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
                                    Text="{Binding RelatedPortForwardSummary}"/>
                     </Grid>
@@ -534,8 +533,7 @@
                                Visibility="{Binding HasAdditionalRelatedPortForwards, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     <Border Height="1" Margin="0,0,0,14" Background="{DynamicResource Brush.Border}"/>
                 </StackPanel>
-                <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}"
-                           Text="Personalise this client"/>
+                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Personalise this client"/>
                 <TextBlock Margin="0,4,0,14" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextSecondary}"
                            Text="Set a friendly display name, category and private notes. These details are stored on this PC and matched by MAC address."/>
@@ -627,8 +625,7 @@
                             <Border DockPanel.Dock="Right" Padding="8,3" Background="{DynamicResource Brush.PrimarySubtle}" CornerRadius="9">
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Primary}" Text="TOP 5"/>
                             </Border>
-                            <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}"
-                                       Text="Top requested domains"/>
+                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top requested domains"/>
                         </DockPanel>
                         <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
                                    Text="Most frequently requested destinations for this client"/>
@@ -702,8 +699,7 @@
                             <Border DockPanel.Dock="Right" Padding="8,3" Background="{DynamicResource Brush.DangerSubtle}" CornerRadius="9">
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Danger}" Text="TOP 5"/>
                             </Border>
-                            <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}"
-                                       Text="Top blocked domains"/>
+                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top blocked domains"/>
                         </DockPanel>
                         <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
                                    Text="Domains stopped most often for this client"/>
@@ -773,8 +769,7 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <DockPanel>
-                        <TextBlock FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}"
-                                   Text="Recent DNS Requests"/>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Recent DNS Requests"/>
                         <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Brush.TextMuted}"
                                    Text="Latest 10 requests"/>
                     </DockPanel>

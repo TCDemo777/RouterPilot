@@ -19,6 +19,7 @@ namespace RouterPilot.Services
         private static string _selectedTheme = SystemTheme;
 
         public static string SelectedTheme => _selectedTheme;
+        public static event EventHandler? ThemeChanged;
 
         public static bool IsDarkActive =>
             _selectedTheme == DarkTheme ||
@@ -61,6 +62,7 @@ namespace RouterPilot.Services
         private static void ApplySelectedTheme()
         {
             ApplyPalette(IsDarkActive ? DarkThemePath : LightThemePath);
+            ThemeChanged?.Invoke(null, EventArgs.Empty);
         }
 
         private static void ApplyPalette(string palettePath)

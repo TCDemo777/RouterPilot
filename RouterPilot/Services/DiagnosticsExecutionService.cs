@@ -364,9 +364,11 @@ public sealed class DiagnosticsExecutionService
         string? report = null,
         bool notify = false)
     {
-        await _historyService.AddAsync(outcome, $"{message}{(outputPath is null ? string.Empty : " " + outputPath)}", source, outputPath);
+        Guid operationId = Guid.NewGuid();
+        await _historyService.AddAsync(outcome, message, source, outputPath, id: operationId);
         await _maintenanceHistoryService.AddAsync(new MaintenanceHistoryEntry
         {
+            Id = operationId,
             Action = notify ? MaintenanceAction.BackupDiagnostics : MaintenanceAction.RunDiagnostics,
             Source = source.ToString(),
             Outcome = outcome switch
@@ -391,7 +393,7 @@ public sealed class DiagnosticsExecutionService
                     : NotificationSeverity.Error,
                 Category = NotificationCategory.System,
                 EventType = NotificationEventType.DiagnosticsCompleted,
-                DeduplicationKey = "Diagnostics-" + source + "-" + Guid.NewGuid()
+                DeduplicationKey = "Diagnostics-" + source + "-" + operationId.ToString("N")
             });
         }
 
@@ -410,8 +412,8 @@ public sealed class DiagnosticsExecutionService
                 Message = message,
                 Severity = outcome == DiagnosticExecutionOutcome.Success ? TimelineSeverity.Success : TimelineSeverity.Error,
                 Source = source.ToString(),
-                CorrelationId = "diagnostics:" + source + ":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                DeduplicationKey = "diagnostics:" + Guid.NewGuid().ToString("N")
+                CorrelationId = operationId.ToString("N"),
+                DeduplicationKey = "diagnostics:" + operationId.ToString("N")
             });
         }
 

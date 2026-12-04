@@ -40,6 +40,7 @@ namespace RouterPilot.Models
     public sealed class BlockedServiceItem : ObservableObject
     {
         private bool _isBlocked;
+        private bool _savedIsBlocked;
         public string Id { get; init; } = "";
         public string Name { get; init; } = "";
         public string Category { get; init; } = "Other";
@@ -48,8 +49,27 @@ namespace RouterPilot.Models
         public bool IsBlocked
         {
             get => _isBlocked;
-            set => SetProperty(ref _isBlocked, value);
+            set
+            {
+                if (!SetProperty(ref _isBlocked, value)) return;
+                OnPropertyChanged(nameof(HasPendingChange));
+                OnPropertyChanged(nameof(PendingStateDisplay));
+            }
         }
+        public bool SavedIsBlocked
+        {
+            get => _savedIsBlocked;
+            set
+            {
+                if (!SetProperty(ref _savedIsBlocked, value)) return;
+                OnPropertyChanged(nameof(HasPendingChange));
+                OnPropertyChanged(nameof(SavedStateDisplay));
+                OnPropertyChanged(nameof(PendingStateDisplay));
+            }
+        }
+        public bool HasPendingChange => IsBlocked != SavedIsBlocked;
+        public string SavedStateDisplay => SavedIsBlocked ? "Blocked" : "Allowed";
+        public string PendingStateDisplay => !HasPendingChange ? string.Empty : IsBlocked ? "Pending block" : "Pending allow";
     }
 
     public sealed class DnsRewriteRule

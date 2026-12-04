@@ -1,5 +1,7 @@
 namespace RouterPilot.Models;
 
+using RouterPilot.Services;
+
 /// <summary>
 /// Presentation vocabulary for application-level connection and service state.
 /// Keep this separate from domain state such as AdGuard availability or a
@@ -35,13 +37,12 @@ public static class RouterPilotStatusPresentation
         _ => NotAvailable
     };
 
-    // These match the existing success, warning, neutral and error colours
-    // already used by status pills and summary cards.
+    // Semantic foreground colours must remain readable on both palette families.
     public static string Colour(RouterPilotStatus status) => status switch
     {
-        RouterPilotStatus.Connected or RouterPilotStatus.Active => "#16803C",
-        RouterPilotStatus.Disabled or RouterPilotStatus.Pending => "#B26A00",
-        RouterPilotStatus.Error => "#C62828",
-        _ => "#687386"
+        RouterPilotStatus.Connected or RouterPilotStatus.Active => ThemeService.IsDarkActive ? "#37C871" : "#15803D",
+        RouterPilotStatus.Disabled or RouterPilotStatus.Pending => ThemeService.IsDarkActive ? "#F2A93B" : "#9A5B00",
+        RouterPilotStatus.Error => ThemeService.IsDarkActive ? "#E76868" : "#B91C1C",
+        _ => ThemeService.IsDarkActive ? "#94A3B8" : "#5B6574"
     };
 }

@@ -136,6 +136,28 @@ The resolved dependency graph may include additional framework-support
 assemblies. Other than RouterPilot itself, no GPL, LGPL or AGPL runtime
 dependency is intentionally included.
 
+Brand artwork review
+--------------------
+RouterPilot does not bundle third-party service-logo files. Where the
+connected AdGuard Home instance returns an `icon_svg` field with its existing
+blocked-services catalogue response, RouterPilot renders that supplied SVG
+in memory. No image is downloaded separately or redistributed with the app.
+The catalogue field is documented by AdGuard Hostlists Registry; its presence
+does not grant RouterPilot permission to redistribute the underlying marks.
+Simple Icons' collection-level CC0 notice likewise does not grant rights to
+every individual icon. Review each asset's source licence and brand owner's
+usage terms before redistribution. References reviewed on 2026-12-03:
+https://github.com/AdguardTeam/HostlistsRegistry/blob/main/README.md
+https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md
+https://github.com/simple-icons/simple-icons/blob/develop/data/simple-icons.json
+Some official terms reviewed require prior approval for brand-asset use, for
+example Netflix and Discord:
+https://brand.netflix.com/en/terms/
+https://discord.com/branding
+Third-party service names and marks belong to their respective owners. Their
+appearance in the AdGuard service catalogue identifies supported services
+only and does not imply RouterPilot affiliation, endorsement or sponsorship.
+
 Licence texts
 -------------
 The MIT-licensed components listed above use their original MIT licence. The

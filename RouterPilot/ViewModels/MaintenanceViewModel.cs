@@ -55,6 +55,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         IActiveRouterContext activeRouter,
         IRouterSwitchCoordinator routerSwitch)
     {
+        ThemeService.ThemeChanged += ThemeChanged;
         _operations = operations;
         _backupRestoreService = backupRestoreService;
         _historyService = historyService;
@@ -87,6 +88,14 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         UpdateActionHistory();
     }
 
+    private void ThemeChanged(object? sender, EventArgs e)
+    {
+        OnPropertyChanged(nameof(FirmwareStatusColour));
+        OnPropertyChanged(nameof(HealthSummaryColour));
+        OnPropertyChanged(nameof(WifiStatusColour));
+        UpdateActionHistory();
+    }
+
     public DashboardViewModel Dashboard => _dashboard;
 
     public ReadOnlyObservableCollection<MaintenanceHistoryEntry> History { get; }
@@ -97,6 +106,11 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     // The underlying action collection and execution semantics remain unchanged.
     public IEnumerable<MaintenanceActionItem> RoutineActions => Actions.Where(action =>
         action.Action is MaintenanceAction.RefreshAll or MaintenanceAction.RunDiagnostics or MaintenanceAction.BackupDiagnostics);
+
+    public MaintenanceActionItem RouterRestartAction => Actions.First(action => action.Action == MaintenanceAction.RebootRouter);
+
+    public IEnumerable<MaintenanceActionItem> SecondaryRoutineActions => Actions.Where(action =>
+        action.Action is MaintenanceAction.RefreshAll or MaintenanceAction.BackupDiagnostics);
 
     public IEnumerable<MaintenanceActionItem> ServiceActions => Actions.Where(action =>
         action.Action is MaintenanceAction.RestartWifi or MaintenanceAction.RestartAdGuard or MaintenanceAction.ReconnectWan or MaintenanceAction.RebootRouter);

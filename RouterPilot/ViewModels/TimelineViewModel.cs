@@ -1,241 +1,262 @@
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Windows;
-using System.Windows.Data;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
-using Microsoft.Win32;
-using RouterPilot.Models;
-using RouterPilot.Services;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
+using Microsoft.Extensions.DependencyInjection;
+using RouterPilot.Models;
+using RouterPilot.Services;
 
 namespace RouterPilot.ViewModels;
 
 public partial class TimelineViewModel : ObservableObject
 {
-    private static readonly TimeSpan PostRestorationWindow = TimeSpan.FromSeconds(60);
-    // The normal dashboard cadence is 30 seconds. Five minutes gives several
-    // observed samples while declining to imply continuity across app closure.
-    private static readonly TimeSpan MaximumObservedInterruption = TimeSpan.FromMinutes(5);
-    private readonly TimelineService _timelineService;
-    private readonly IRouterProfileService _profiles;
-    private readonly CollectionViewSource _viewSource;
-    private readonly ObservableCollection<TimelinePresentationItem> _presentation = new();
-    private DateTimeOffset _contextStartedAt = DateTimeOffset.MinValue;
-    private bool _profileWasChanged;
+    private readonly ActivityLogService _activity;
+    private readonly TimelineService _timeline;
+    private readonly NotificationService _notifications;
+    private readonly ObservableCollection<ActivityLogEntry> _visible = new();
+    private readonly ICollectionView _view;
 
-    public TimelineViewModel(TimelineService timelineService, IRouterProfileService profiles)
+    public TimelineViewModel(ActivityLogService activity, TimelineService timeline, NotificationService notifications)
     {
-        _timelineService = timelineService;
-        _profiles = profiles;
-        Events = timelineService.Events;
-        _viewSource = new CollectionViewSource { Source = _presentation };
-        EventsView = _viewSource.View;
-        EventsView.Filter = Matches;
-        _timelineService.Changed += TimelineChanged;
-        _profiles.ActiveProfileChanged += Profiles_ActiveProfileChanged;
-        RebuildPresentation();
+        _activity = activity;
+        _timeline = timeline;
+        _notifications = notifications;
+        Entries = activity.Entries;
+        _view = CollectionViewSource.GetDefaultView(_visible);
+        _view.Filter = Matches;
+        _activity.Changed += Activity_Changed;
+        _notifications.PropertyChanged += Notifications_PropertyChanged;
+        RebuildVisible();
     }
 
-    public ReadOnlyObservableCollection<TimelineEvent> Events { get; }
-    public ICollectionView EventsView { get; }
-    public string[] Categories { get; } = ["All activity", "Needs attention", "Router & system", "Wi-Fi", "DNS & protection", "VPN", "Packages & maintenance", "Diagnostics", "Security", "Schedules", "Router", "Network", "Clients", "WiFi", "Wan", "AdGuard", "Protection", "Performance", "Lifecycle", "Firewall", "Maintenance", "Backup", "Firmware"];
-    public string[] Severities { get; } = ["All", "Information", "Success", "Warning", "Error"];
-    public string[] DateRanges { get; } = ["Today", "Last 24 Hours", "Last 7 Days", "All"];
+    public ObservableCollection<ActivityLogEntry> Entries { get; }
+    public ICollectionView EventsView => _view;
+    public string[] QuickFilters { get; } = ["All activity", "Notifications", "Dev only", "Everything"];
+    public string[] Categories { get; } = ["All categories", "Devices", "Wi-Fi", "Network", "Internet connectivity", "DNS & Protection", "VPN", "Configuration", "Schedules", "Maintenance", "Router & System", "Application", "Security"];
+    public string[] Severities { get; } = ["All levels", "Information", "Success", "Warning", "Error", "Debug", "Trace"];
+    public string[] DateRanges { get; } = ["All retained history", "Today", "Last 24 hours", "Last 7 days", "Last 30 days"];
 
-    [ObservableProperty] private string selectedCategory = "All activity";
-    [ObservableProperty] private string selectedSeverity = "All";
-    [ObservableProperty] private string selectedDateRange = "All";
+    [ObservableProperty] private string selectedQuickFilter = "All activity";
+    [ObservableProperty] private string selectedCategory = "All categories";
+    [ObservableProperty] private string selectedSeverity = "All levels";
+    [ObservableProperty] private string selectedDateRange = "All retained history";
     [ObservableProperty] private string searchText = string.Empty;
+    [ObservableProperty] private bool isLive = true;
+    [ObservableProperty] private int newEntryCount;
 
+    public string LiveStatus => IsLive ? "Live" : "Paused";
+    public string LiveActionText => IsLive ? "Pause feed" : "Resume feed";
+    public string PendingEntriesText => NewEntryCount == 1 ? "1 new event" : $"{NewEntryCount:N0} new events";
+    public int EventsToday => Entries.Count(item => item.Timestamp.ToLocalTime().Date == DateTime.Today && IsInSummaryScope(item));
+    public int WarningCount => Entries.Count(item => item.Severity == "Warning" && IsInSummaryScope(item));
+    public int ErrorCount => Entries.Count(item => item.Severity == "Error" && IsInSummaryScope(item));
+    public string ResultCountText => $"Showing {EventsView.Cast<ActivityLogEntry>().Count():N0} of {Entries.Count:N0} retained events across the available activity sources.";
     public Visibility EmptyStateVisibility => EventsView.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
-    public int ContextEventCount => Events.Count(item => item.Timestamp >= _contextStartedAt);
-    public int AttentionCount => Events.Count(item => item.Timestamp >= _contextStartedAt && item.Severity is TimelineSeverity.Warning or TimelineSeverity.Error);
-    public string ActivityCountDisplay => ContextEventCount.ToString("N0");
-    public string AttentionCountDisplay => AttentionCount.ToString("N0");
-    public string AttentionSummary => AttentionCount == 0
-        ? "No attention events recorded"
-        : AttentionCount == 1 ? "1 event needs attention" : $"{AttentionCount:N0} events need attention";
-    public string LatestActivityDisplay => Events.Where(item => item.Timestamp >= _contextStartedAt)
-        .OrderByDescending(item => item.Timestamp).FirstOrDefault()?.TimestampDisplay ?? "Not yet recorded";
-    public string LatestActivityDetail => Events.Where(item => item.Timestamp >= _contextStartedAt)
-        .OrderByDescending(item => item.Timestamp).FirstOrDefault()?.Title ?? "Activity appears as RouterPilot observes it.";
-    public string ContextMessage => _profileWasChanged
-        ? "Showing activity observed after the current router profile was selected."
-        : "Activity is session-only and records safe RouterPilot observations.";
-    public string EmptyStateText => ContextEventCount == 0
-        ? _profileWasChanged
-            ? "No activity has been observed for the current router profile yet."
-            : "No activity has been recorded in this RouterPilot session yet."
-        : "No events match the current filters.";
+    public Visibility NotificationActionsVisibility => SelectedQuickFilter == "Notifications" ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DeveloperActionsVisibility => SelectedQuickFilter == "Dev only" ? Visibility.Visible : Visibility.Collapsed;
+    public string EmptyStateText => Entries.Count == 0
+        ? "No events have been recorded in the available histories yet."
+        : "No events match these filters.";
 
-    partial void OnSelectedCategoryChanged(string value) => Refresh();
-    partial void OnSelectedSeverityChanged(string value) => Refresh();
-    partial void OnSelectedDateRangeChanged(string value) => Refresh();
-    partial void OnSearchTextChanged(string value) => Refresh();
-
-    [RelayCommand]
-    private async System.Threading.Tasks.Task ClearAsync()
+    public void SetNavigationFilters(string? quickFilter, string? category)
     {
-        if (MessageBox.Show("Clear only the Timeline history? Notifications, maintenance history and diagnostics will be preserved.",
-                "Clear Timeline", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-            await _timelineService.ClearAsync();
+        SelectedQuickFilter = string.IsNullOrWhiteSpace(quickFilter) ? "All activity" : quickFilter;
+        SelectedCategory = string.IsNullOrWhiteSpace(category) ? "All categories" : category;
+        SelectedSeverity = "All levels";
+        SelectedDateRange = "All retained history";
+        SearchText = string.Empty;
+    }
+
+    partial void OnSelectedQuickFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(NotificationActionsVisibility));
+        OnPropertyChanged(nameof(DeveloperActionsVisibility));
+        RefreshFilter();
+    }
+    partial void OnSelectedCategoryChanged(string value) => RefreshFilter();
+    partial void OnSelectedSeverityChanged(string value) => RefreshFilter();
+    partial void OnSelectedDateRangeChanged(string value) => RefreshFilter();
+    partial void OnSearchTextChanged(string value) => RefreshFilter();
+    partial void OnIsLiveChanged(bool value)
+    {
+        OnPropertyChanged(nameof(LiveStatus));
+        OnPropertyChanged(nameof(LiveActionText));
+        if (value) { NewEntryCount = 0; RebuildVisible(); _view.Refresh(); }
     }
 
     [RelayCommand]
-    private async System.Threading.Tasks.Task ExportAsync()
+    private void ToggleDetails(ActivityLogEntry? entry)
     {
-        var dialog = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv|JSON (*.json)|*.json|Text (*.txt)|*.txt", FileName = "RouterPilot_Timeline_" + DateTime.Now.ToString("yyyy-MM-dd_HHmm") };
+        if (entry is not null) entry.IsExpanded = !entry.IsExpanded;
+    }
+
+    [RelayCommand]
+    private Task MarkNotificationReadAsync(ActivityLogEntry? entry) => entry?.NotificationRecord is { } notification
+        ? _notifications.MarkReadAsync(notification)
+        : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task MarkAllNotificationsReadAsync() => _notifications.MarkAllReadAsync();
+
+    [RelayCommand]
+    private async Task ClearNotificationsAsync()
+    {
+        if (MessageBox.Show("Permanently delete retained notification history? This does not clear activity, maintenance history or developer diagnostics.",
+                "Delete notification history", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+            await _notifications.ClearAllAsync();
+    }
+
+    [RelayCommand]
+    private void ClearDeveloperHistory()
+    {
+        if (MessageBox.Show("Clear the bounded in-memory developer diagnostic entries? Notification, maintenance and activity records will remain.",
+                "Clear developer diagnostics", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+        {
+            ((App)Application.Current).Services.GetRequiredService<IRouterPilotDevLog>().Clear();
+            _activity.Refresh();
+        }
+    }
+
+    [RelayCommand]
+    private void ResetFilters()
+    {
+        SelectedQuickFilter = "All activity";
+        SelectedCategory = "All categories";
+        SelectedSeverity = "All levels";
+        SelectedDateRange = "All retained history";
+        SearchText = string.Empty;
+    }
+
+    [RelayCommand]
+    private void JumpToLatest()
+    {
+        if (!IsLive) IsLive = true;
+        NewEntryCount = 0;
+    }
+
+    [RelayCommand]
+    private async Task ClearSessionActivityAsync()
+    {
+        if (MessageBox.Show("This removes only session activity observations. Notification, maintenance and developer history will remain unchanged. Continue?",
+                "Clear session activity", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+            await _timeline.ClearAsync();
+    }
+
+    [RelayCommand]
+    private async Task ExportAsync()
+    {
+        var dialog = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv|Text (*.txt)|*.txt", FileName = "RouterPilot_Activity_" + DateTime.Now.ToString("yyyy-MM-dd_HHmm") };
         if (dialog.ShowDialog() != true) return;
-        var items = EventsView.Cast<TimelinePresentationItem>().SelectMany(item => item.SourceEvents).DistinctBy(item => item.Id).Select(ToSafeExport).ToList();
-        if (items.Count == 0) { MessageBox.Show("There are no currently filtered events to export.", "Export Timeline", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        string extension = Path.GetExtension(dialog.FileName).ToLowerInvariant();
-        string output = extension == ".json" ? JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }) : extension == ".txt" ? string.Join(Environment.NewLine + Environment.NewLine, items.Select(x => $"{x.Timestamp.LocalDateTime:yyyy-MM-dd HH:mm}\n[{x.Category}] {x.Title}\n{x.Severity} — {x.Message}")) : BuildCsv(items);
+        ActivityLogEntry[] rows = EventsView.Cast<ActivityLogEntry>().ToArray();
+        if (rows.Length == 0) return;
+        static string Safe(string? value) => RouterPilotDevLog.Sanitize(value);
+        string output;
+        if (Path.GetExtension(dialog.FileName).Equals(".txt", StringComparison.OrdinalIgnoreCase))
+            output = string.Join(Environment.NewLine + Environment.NewLine, rows.Select(item => $"{item.TimestampDisplay} · {item.Category} · {item.Severity}\n{Safe(item.Title)}\n{Safe(item.Description)}"));
+        else
+        {
+            static string Esc(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+            output = string.Join(Environment.NewLine, new[] { "Timestamp,Category,Severity,Title,Description,Source" }.Concat(rows.Select(item => string.Join(',',
+                Esc(item.Timestamp.ToString("O")), Esc(item.Category), Esc(item.Severity), Esc(Safe(item.Title)), Esc(Safe(item.Description)), Esc(Safe(item.Source))))));
+        }
         await File.WriteAllTextAsync(dialog.FileName, output, new UTF8Encoding(false));
     }
 
     [RelayCommand]
-    private void CopySummary()
+    private void CopyFilteredEvents()
     {
-        var items = EventsView.Cast<TimelinePresentationItem>().SelectMany(item => item.SourceEvents).DistinctBy(item => item.Id).OrderBy(item => item.Timestamp).ToList();
-        if (items.Count == 0) return;
-        string output = "RouterPilot Session Event Summary\n" +
-            $"Generated: {DateTime.Now:g}\nEvents included: {items.Count}\n\n" +
-            string.Join(Environment.NewLine + Environment.NewLine, items.Select(item => $"{item.Timestamp.ToLocalTime():dd MMM yyyy HH:mm}  {item.Category}\n{SafeTitle(item)}\n{SafeMessage(item)}")) +
-            "\n\nEvents reflect observations made while RouterPilot was running. Related activity is temporal correlation only; causation is not inferred.";
-        try { Clipboard.SetText(output); } catch { }
+        string value = string.Join(Environment.NewLine + Environment.NewLine, EventsView.Cast<ActivityLogEntry>()
+            .Select(item => $"{item.TimestampDisplay} · {item.Category} · {item.Severity}\n{RouterPilotDevLog.Sanitize(item.Title)}\n{RouterPilotDevLog.Sanitize(item.Description)}"));
+        if (value.Length > 0) try { Clipboard.SetText(value); } catch { }
     }
 
-    private static string BuildCsv(IEnumerable<SafeTimelineExport> items)
+    private void Activity_Changed(object? sender, EventArgs e)
     {
-        static string Escape(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-        var rows = new List<string> { "Timestamp,Category,EventType,Severity,Title,Message,Source" };
-        rows.AddRange(items.Select(x => string.Join(',', Escape(x.Timestamp.ToString("O")), Escape(x.Category), Escape(x.EventType), Escape(x.Severity), Escape(x.Title), Escape(x.Message), Escape(x.Source))));
-        return string.Join(Environment.NewLine, rows);
+        if (IsLive) { RebuildVisible(); _view.Refresh(); }
+        else
+        {
+            var visibleIds = _visible.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            NewEntryCount = Entries.Count(item => !visibleIds.Contains(item.Id));
+            OnPropertyChanged(nameof(ResultCountText));
+        }
+        NotifySummary();
     }
 
-    private static SafeTimelineExport ToSafeExport(TimelineEvent item) =>
-        new(item.Timestamp, item.Category.ToString(), item.EventType.ToString(), item.Severity.ToString(), SafeTitle(item), SafeMessage(item), item.Source ?? string.Empty);
-
-    private static string SafeTitle(TimelineEvent item) => item.Category == TimelineCategory.Clients || item.EventType == TimelineEventType.PublicIpChanged
-        ? "RouterPilot observed a network or client state change"
-        : item.Title;
-
-    private static string SafeMessage(TimelineEvent item) => item.Category == TimelineCategory.Clients || item.EventType == TimelineEventType.PublicIpChanged
-        ? "Specific client identities and network addresses are omitted from this support summary."
-        : item.Message;
-
-    public System.Threading.Tasks.Task MarkReadAsync() => _timelineService.MarkAllReadAsync();
-
-    private void Refresh()
+    private void Notifications_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        EventsView.Refresh();
+        if (e.PropertyName == nameof(NotificationService.UnreadCount)) NotifySummary();
+    }
+
+    private void RebuildVisible()
+    {
+        var desiredIds = Entries.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        for (int index = _visible.Count - 1; index >= 0; index--)
+            if (!desiredIds.Contains(_visible[index].Id)) _visible.RemoveAt(index);
+
+        for (int index = 0; index < Entries.Count; index++)
+        {
+            ActivityLogEntry entry = Entries[index];
+            int existingIndex = _visible.IndexOf(entry);
+            if (existingIndex < 0) _visible.Insert(Math.Min(index, _visible.Count), entry);
+            else if (existingIndex != index) _visible.Move(existingIndex, index);
+        }
+        NewEntryCount = 0;
         OnPropertyChanged(nameof(EmptyStateVisibility));
         OnPropertyChanged(nameof(EmptyStateText));
-        OnPropertyChanged(nameof(ContextEventCount));
-        OnPropertyChanged(nameof(AttentionCount));
-        OnPropertyChanged(nameof(ActivityCountDisplay));
-        OnPropertyChanged(nameof(AttentionCountDisplay));
-        OnPropertyChanged(nameof(AttentionSummary));
-        OnPropertyChanged(nameof(LatestActivityDisplay));
-        OnPropertyChanged(nameof(LatestActivityDetail));
-        OnPropertyChanged(nameof(ContextMessage));
+        OnPropertyChanged(nameof(ResultCountText));
     }
 
-    private void Profiles_ActiveProfileChanged(object? sender, EventArgs e)
+    private void RefreshFilter()
     {
-        // Timeline entries are intentionally session-local and older producers
-        // are not profile-stamped. Do not present Router A observations as the
-        // accepted current activity for Router B.
-        _contextStartedAt = DateTimeOffset.UtcNow;
-        _profileWasChanged = true;
-        RebuildPresentation();
-        Refresh();
-    }
-
-    private void TimelineChanged(object? sender, EventArgs e)
-    {
-        RebuildPresentation();
-        Refresh();
+        _view.Refresh();
+        OnPropertyChanged(nameof(EmptyStateVisibility));
+        OnPropertyChanged(nameof(EmptyStateText));
+        OnPropertyChanged(nameof(ResultCountText));
     }
 
     private bool Matches(object item)
     {
-        if (item is not TimelinePresentationItem entry)
-            return false;
-        if (entry.Timestamp < _contextStartedAt)
-            return false;
-        if (!MatchesCategory(entry))
-            return false;
-        if (SelectedSeverity != "All" && !string.Equals(entry.Severity.ToString(), SelectedSeverity, StringComparison.OrdinalIgnoreCase))
-            return false;
-        DateTimeOffset now = DateTimeOffset.Now;
-        if (SelectedDateRange == "Today" && entry.Timestamp.LocalDateTime.Date != now.Date) return false;
-        if (SelectedDateRange == "Last 24 Hours" && entry.Timestamp < now.AddHours(-24)) return false;
-        if (SelectedDateRange == "Last 7 Days" && entry.Timestamp < now.AddDays(-7)) return false;
+        if (item is not ActivityLogEntry entry) return false;
+        bool quick = SelectedQuickFilter switch
+        {
+            "Notifications" => entry.HasNotification,
+            "Dev only" => entry.IsDeveloperEntry,
+            "Everything" => true,
+            _ => !entry.IsDeveloperEntry
+        };
+        if (!quick) return false;
+        if (SelectedCategory != "All categories" && !string.Equals(SelectedCategory, entry.Category, StringComparison.OrdinalIgnoreCase)) return false;
+        if (SelectedSeverity != "All levels" && !string.Equals(SelectedSeverity, entry.Severity, StringComparison.OrdinalIgnoreCase)) return false;
+        DateTime local = entry.Timestamp.ToLocalTime().DateTime;
+        DateTime now = DateTime.Now;
+        if (SelectedDateRange == "Today" && local.Date != now.Date) return false;
+        if (SelectedDateRange == "Last 24 hours" && entry.Timestamp < DateTimeOffset.Now.AddHours(-24)) return false;
+        if (SelectedDateRange == "Last 7 days" && entry.Timestamp < DateTimeOffset.Now.AddDays(-7)) return false;
+        if (SelectedDateRange == "Last 30 days" && entry.Timestamp < DateTimeOffset.Now.AddDays(-30)) return false;
         string query = SearchText.Trim();
-        return query.Length == 0 || entry.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase);
+        return query.Length == 0 || string.Join(" ", entry.Title, entry.Description, entry.Category, entry.Source, entry.RelatedIdentity, entry.OperationId, entry.TechnicalDetails)
+            .Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool MatchesCategory(TimelinePresentationItem entry) => SelectedCategory switch
+    private bool IsInSummaryScope(ActivityLogEntry item) => SelectedQuickFilter switch
     {
-        "All activity" => true,
-        "Needs attention" => entry.Severity is TimelineSeverity.Warning or TimelineSeverity.Error,
-        "Router & system" => entry.SourceEvents.Any(source => source.Category is TimelineCategory.Router or TimelineCategory.Network or TimelineCategory.Wan or TimelineCategory.Performance or TimelineCategory.Lifecycle or TimelineCategory.Firmware or TimelineCategory.Firewall),
-        "Wi-Fi" => entry.SourceEvents.Any(source => source.Category == TimelineCategory.WiFi),
-        "DNS & protection" => entry.SourceEvents.Any(source => source.Category is TimelineCategory.AdGuard or TimelineCategory.Protection),
-        "Packages & maintenance" => entry.SourceEvents.Any(source => source.Category is TimelineCategory.Maintenance or TimelineCategory.Backup),
-        _ => entry.SourceEvents.Any(source => string.Equals(source.Category.ToString(), SelectedCategory, StringComparison.OrdinalIgnoreCase))
+        "Notifications" => item.HasNotification,
+        "Dev only" => item.IsDeveloperEntry,
+        "Everything" => true,
+        _ => !item.IsDeveloperEntry
     };
 
-    private void RebuildPresentation()
+    private void NotifySummary()
     {
-        Dictionary<string, bool> expansion = _presentation.OfType<NetworkIncident>()
-            .ToDictionary(item => item.Id, item => item.IsExpanded, StringComparer.Ordinal);
-        List<TimelineEvent> source = Events.OrderBy(item => item.Timestamp).ToList();
-        HashSet<Guid> grouped = [];
-        List<TimelinePresentationItem> next = [];
-
-        for (int index = 0; index < source.Count; index++)
-        {
-            TimelineEvent loss = source[index];
-            if (loss.EventType != TimelineEventType.InternetConnectionLost || grouped.Contains(loss.Id)) continue;
-            TimelineEvent? nextLoss = source.Skip(index + 1).FirstOrDefault(item => item.EventType == TimelineEventType.InternetConnectionLost);
-            TimelineEvent? restored = source.Skip(index + 1).FirstOrDefault(item =>
-                item.EventType == TimelineEventType.InternetConnectionRestored &&
-                (nextLoss is null || item.Timestamp < nextLoss.Timestamp));
-
-            if (restored is not null && restored.Timestamp - loss.Timestamp <= MaximumObservedInterruption)
-            {
-                List<TimelineEvent> related = source.Where(item =>
-                    item.Id == loss.Id || item.Id == restored.Id ||
-                    (item.EventType == TimelineEventType.VpnDisconnected && item.Timestamp >= loss.Timestamp && item.Timestamp <= restored.Timestamp) ||
-                    ((item.EventType is TimelineEventType.VpnConnected or TimelineEventType.PublicIpChanged) && item.Timestamp >= restored.Timestamp && item.Timestamp <= restored.Timestamp + PostRestorationWindow))
-                    .OrderBy(item => item.Timestamp).ToList();
-                grouped.UnionWith(related.Select(item => item.Id));
-                string id = "network-interruption:" + loss.Id;
-                next.Add(new NetworkIncident { Id = id, StartedUtc = loss.Timestamp, EndedUtc = restored.Timestamp, Events = related, IsExpanded = expansion.GetValueOrDefault(id) });
-            }
-            else if (restored is null)
-            {
-                List<TimelineEvent> related = source.Where(item =>
-                    item.Id == loss.Id ||
-                    (item.EventType == TimelineEventType.VpnDisconnected && item.Timestamp >= loss.Timestamp && (nextLoss is null || item.Timestamp < nextLoss.Timestamp)))
-                    .OrderBy(item => item.Timestamp).ToList();
-                grouped.UnionWith(related.Select(item => item.Id));
-                string id = "network-interruption:" + loss.Id;
-                next.Add(new NetworkIncident { Id = id, StartedUtc = loss.Timestamp, Events = related, IsExpanded = expansion.GetValueOrDefault(id) });
-            }
-        }
-
-        next.AddRange(source.Where(item => !grouped.Contains(item.Id)).Select(item => new TimelineEventItem(item)));
-        _presentation.Clear();
-        foreach (TimelinePresentationItem item in next.OrderByDescending(item => item.Timestamp)) _presentation.Add(item);
+        OnPropertyChanged(nameof(EventsToday)); OnPropertyChanged(nameof(WarningCount));
+        OnPropertyChanged(nameof(ErrorCount)); OnPropertyChanged(nameof(ResultCountText));
     }
-
-    private sealed record SafeTimelineExport(DateTimeOffset Timestamp, string Category, string EventType, string Severity, string Title, string Message, string Source);
 }

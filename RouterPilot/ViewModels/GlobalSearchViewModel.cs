@@ -181,10 +181,13 @@ namespace RouterPilot.ViewModels
             ("Maintenance Services", "Maintenance · Health", "maintenance services service state running processes", "maintenance-health"),
             ("Configuration Snapshot", "Maintenance · Snapshots", "configuration snapshot router snapshot configuration changes router changes change detection compare router before update after update change journal observable changes known good", "maintenance-snapshots"),
             ("Router Firmware", "Router · Firmware", "firmware upgrade pre upgrade post upgrade upgrade check lifecycle OpenWrt system version", "router-firmware"),
-            ("Maintenance Events", "Maintenance · Events", "router logs logs system log syslog logread events event timeline maintenance history maintenance log", "maintenance-logs"),
+            ("Maintenance History", "Activity & Logs · Maintenance", "router logs logs system log syslog logread events event timeline maintenance history maintenance log", "maintenance-logs"),
             ("Support Toolkit", "Maintenance · Support", "support support toolkit privacy-safe support diagnostics", "maintenance-support"),
             ("About", "Page", "about version information", "about"),
-            ("Activity Log", "Page", "timeline recent activity router events session history activity log", "timeline")
+            ("Activity & Logs", "Page", "timeline recent activity router events session history activity log notifications diagnostics developer maintenance history", "timeline"),
+            ("Notification History", "Activity & Logs · Notifications", "notification notifications alerts issued history", "activity-notifications"),
+            ("Developer Diagnostics", "Activity & Logs · Dev only", "developer log devlog diagnostics trace debug errors", "activity-dev"),
+            ("System Event History", "Activity & Logs · Router & System", "system event history router system", "activity-system")
         ];
 
         // Commands map only to established navigation targets; they do not

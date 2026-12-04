@@ -1,12 +1,15 @@
 using System.Windows;
-using System.Collections.Generic;
-using System.Threading;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using System.Threading.Tasks;
-using RouterPilot.ViewModels;
+using System.Diagnostics;
+using System.Linq;
+using RouterPilot.Configuration;
 using RouterPilot.Services;
+using RouterPilot.ViewModels;
 using RouterPilot.Models;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,20 +18,19 @@ namespace RouterPilot.Views
     public partial class ProtectionView : UserControl
     {
         private readonly ProtectionViewModel _viewModel;
-        private readonly IPortForwardService _portForwardService;
-        private bool _exposureRefreshStarted;
         private bool _isActive;
+        private bool _liveQueryFeedEnabled = true;
+        private readonly DispatcherTimer _queryFeedTimer;
         public ProtectionView()
         {
             InitializeComponent();
             _viewModel = ((App)Application.Current).Services
                 .GetRequiredService<ProtectionViewModel>();
-            _portForwardService = ((App)Application.Current).Services
-                .GetRequiredService<IPortForwardService>();
             DataContext = _viewModel;
+            _queryFeedTimer = new DispatcherTimer { Interval = System.TimeSpan.FromSeconds(3) };
+            _queryFeedTimer.Tick += QueryFeedTimer_Tick;
             DashboardViewModel? dashboard = Application.Current.MainWindow?.DataContext as DashboardViewModel;
             InsightsTab.DataContext = dashboard;
-            ExposureTab.DataContext = dashboard;
             Loaded += ProtectionView_Loaded;
             Unloaded += ProtectionView_Unloaded;
             IsVisibleChanged += ProtectionView_IsVisibleChanged;
@@ -39,34 +41,8 @@ namespace RouterPilot.Views
             // resolve the shared dashboard context again at load time.
             DashboardViewModel? dashboard = Window.GetWindow(this)?.DataContext as DashboardViewModel;
             if (dashboard is not null)
-            {
                 InsightsTab.DataContext = dashboard;
-                ExposureTab.DataContext = dashboard;
-                if (!_exposureRefreshStarted)
-                {
-                    _exposureRefreshStarted = true;
-                    _ = RefreshExposureAsync(dashboard);
-                }
-            }
             await ActivateAsync();
-        }
-
-        private async Task RefreshExposureAsync(DashboardViewModel dashboard)
-        {
-            try
-            {
-                IReadOnlyList<PortForwardRuleInfo> rules = await _portForwardService.GetRulesAsync(CancellationToken.None);
-                dashboard.PortForwardRules.Clear();
-                foreach (PortForwardRuleInfo rule in rules) dashboard.PortForwardRules.Add(rule);
-                dashboard.ReevaluatePortForwardIntelligence();
-                dashboard.SetPortForwardingCapabilities(true, dashboard.PortForwardingWriteSupported);
-                dashboard.PortForwardStatus = string.Empty;
-            }
-            catch
-            {
-                dashboard.SetPortForwardingCapabilities(false, false);
-                dashboard.PortForwardStatus = "Firewall/port-forward telemetry could not be read.";
-            }
         }
         private void ProtectionView_Unloaded(object sender, RoutedEventArgs e) => Deactivate();
 
@@ -89,12 +65,40 @@ namespace RouterPilot.Views
 
             if (!_isActive)
                 _viewModel.Stop();
+            else
+                UpdateQueryFeedTimer();
         }
 
         private void Deactivate()
         {
             _isActive = false;
+            _queryFeedTimer.Stop();
             _viewModel.Stop();
+        }
+
+        private void UpdateQueryFeedTimer()
+        {
+            if (_isActive && IsVisible && ProtectionTabs.SelectedIndex == 1 &&
+                _liveQueryFeedEnabled && _viewModel.QueryLogEnabled)
+                _queryFeedTimer.Start();
+            else
+                _queryFeedTimer.Stop();
+        }
+
+        private void QueryFeedTimer_Tick(object? sender, EventArgs e)
+        {
+            if (_viewModel.IsBusy || !_viewModel.QueryLogEnabled) return;
+            _viewModel.RefreshQueryLogCommand.Execute(null);
+        }
+
+        private void ToggleQueryFeed_Click(object sender, RoutedEventArgs e)
+        {
+            _liveQueryFeedEnabled = !_liveQueryFeedEnabled;
+            QueryFeedToggleButton.Content = _liveQueryFeedEnabled ? "Pause live" : "Resume live";
+            QueryFeedIndicator.Text = _liveQueryFeedEnabled ? "Live" : "Paused";
+            QueryFeedIndicator.Foreground = (Brush)FindResource(_liveQueryFeedEnabled ? "Brush.Success" : "Brush.TextMuted");
+            QueryFeedStatus.Text = _liveQueryFeedEnabled ? "Live feed · refreshes every 3 seconds" : "Live feed paused · protection is unchanged";
+            UpdateQueryFeedTimer();
         }
 
         private void ProtectionTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -103,22 +107,18 @@ namespace RouterPilot.Views
 
             ScrollViewer? selected = ProtectionTabs.SelectedIndex switch
             {
-                0 => ProtectionScrollViewer,
+                0 => InsightsScrollViewer,
                 1 => null,
-                2 => InsightsScrollViewer,
-                3 => FiltersScrollViewer,
-                4 => BlocklistsScrollViewer,
-                5 => BlockedServicesScrollViewer,
-                6 => SchedulesScrollViewer,
-                7 => ExposureScrollViewer,
+                2 => null,
+                3 => BlockedServicesScrollViewer,
+                4 => SchedulesScrollViewer,
+                5 => SettingsScrollViewer,
                 _ => null
             };
 
             if (ProtectionTabs.SelectedIndex == 1 && _viewModel.QueryLogEnabled)
                 _viewModel.RefreshQueryLogCommand.Execute(null);
-
-            if (ProtectionTabs.SelectedIndex == 4)
-                _ = _viewModel.LoadBlocklistsAsync();
+            UpdateQueryFeedTimer();
 
             // Let the TabControl activate and lay out its new content first;
             // this runs only for a direct tab selection, never for data updates.
@@ -126,52 +126,200 @@ namespace RouterPilot.Views
                 _ = Dispatcher.BeginInvoke(selected.ScrollToTop, DispatcherPriority.Loaded);
         }
 
-        private void ViewTopBlockedDomainActivity_Click(object sender, RoutedEventArgs e)
+        private void FilteringTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!_viewModel.HasTopBlockedDomain) return;
-            _viewModel.QueryLogSearch = _viewModel.TopBlockedDomain;
+            if (!ReferenceEquals(e.Source, FilteringTabs)) return;
+            if (FilteringTabs.SelectedIndex == 1)
+                _ = _viewModel.LoadBlocklistsAsync();
+
+            ScrollViewer? selected = FilteringTabs.SelectedIndex switch
+            {
+                0 => FiltersScrollViewer,
+                1 => BlocklistsScrollViewer,
+                _ => null
+            };
+            if (selected is not null)
+                _ = Dispatcher.BeginInvoke(selected.ScrollToTop, DispatcherPriority.Loaded);
+        }
+
+        private void ViewTopBlockedQueryLog_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: string domain }) return;
+            _viewModel.QueryLogDomainFilter = domain;
             _viewModel.QueryLogResultFilter = "Blocked";
             ProtectionTabs.SelectedIndex = 1;
+        }
+
+        private void ClearQueryLogFilters_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.ApplyQueryLogNavigation();
+        }
+
+        public void NavigateToQueryLog(string? domain = null, string? clientAddress = null)
+        {
+            _viewModel.ApplyQueryLogNavigation(domain, clientAddress);
+            ProtectionTabs.SelectedIndex = 1;
+        }
+
+        private async void QueryLogGrid_LoadingRow(object sender, DataGridRowEventArgs e)
+        {
+            if (e.Row.Item is QueryLogEntry entry)
+                await _viewModel.EnsureCurrentDomainPolicyAsync(entry);
+        }
+
+        private void QueryDetails_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: QueryLogEntry entry })
+                _viewModel.ShowQueryDetails(entry);
+        }
+
+        private void QueryLogGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is not DataGrid { SelectedItem: QueryLogEntry entry } grid ||
+                e.OriginalSource is not DependencyObject source || IsInsideButton(source, grid))
+                return;
+
+            string address = ClientIdentity.NormalizeEndpoint(entry.ClientAddress);
+            if (string.IsNullOrWhiteSpace(address)) return;
+
+            ClientInventoryState inventory = ((App)Application.Current).Services
+                .GetRequiredService<ClientInventoryState>();
+            ClientInfo[] matches = inventory.Snapshot.Values
+                .Where(client => string.Equals(ClientIdentity.NormalizeEndpoint(client.IpAddress), address,
+                    StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (matches.Length == 1 && Window.GetWindow(this) is DashboardWindow dashboard)
+                dashboard.OpenClientDetailsForDeviceIdentity(matches[0].MacAddress);
+        }
+
+        private static bool IsInsideButton(DependencyObject source, DataGrid grid)
+        {
+            for (DependencyObject? current = source; current is not null && !ReferenceEquals(current, grid);)
+            {
+                if (current is ButtonBase) return true;
+                current = current is Visual or Visual3D
+                    ? VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+
+            return false;
+        }
+
+        private void CloseQueryDetails_Click(object sender, RoutedEventArgs e) => _viewModel.CloseQueryDetails();
+
+        private async void QueryPolicyToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: QueryLogEntry entry } ||
+                !entry.CanChangeCurrentDomainPolicy || _viewModel.IsBusy || string.IsNullOrWhiteSpace(entry.Domain))
+                return;
+            _viewModel.IsDomainPolicyMutationPending = true;
+            try
+            {
+                DomainPolicyState displayedState = entry.CurrentDomainPolicy;
+                if (!await _viewModel.RefreshCurrentDomainPolicyAsync(entry))
+                {
+                    MessageBox.Show(Window.GetWindow(this), "AdGuard could not establish a safely actionable current policy for this domain. The switch remains unavailable.", "Current policy unavailable", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                if (entry.CurrentDomainPolicy != displayedState)
+                {
+                    MessageBox.Show(Window.GetWindow(this), "The domain policy changed since this row was displayed. The current state has been refreshed; review it before trying again.", "Policy changed", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
+                bool allow = entry.CurrentDomainPolicy == DomainPolicyState.Blocked;
+                _viewModel.NewRuleDomain = entry.Domain;
+                if (!_viewModel.TryGetCustomRuleProposal(allow, out string domain, out string rule))
+                {
+                    MessageBox.Show(Window.GetWindow(this), _viewModel.Message, "DNS domain policy", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
+                string action = allow ? "allow" : "block";
+                string scope = allow
+                    ? "This network-wide exception applies to this domain and its subdomains. It does not change historical query results."
+                    : "This network-wide rule blocks this domain and its subdomains for DNS requests handled by this AdGuard instance. It may affect every client.";
+                if (MessageBox.Show(Window.GetWindow(this), $"Apply this domain policy change to AdGuard Home?\n\nDomain: {domain}\nRule: {rule}\n\n{scope}\nCurrent rules will be checked and the saved configuration will be read back.", $"Confirm {action} domain", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    return;
+
+                await (allow ? _viewModel.AddAllowRuleCommand : _viewModel.AddDenyRuleCommand).ExecuteAsync(null);
+                bool verified = _viewModel.FilteringRules.Any(item => string.Equals(item.Rule, rule, StringComparison.Ordinal));
+                if (!verified)
+                {
+                    MessageBox.Show(Window.GetWindow(this), _viewModel.Message, "Domain policy not verified", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                _viewModel.InvalidateCurrentDomainPolicy(domain);
+            }
+            finally { _viewModel.IsDomainPolicyMutationPending = false; }
+        }
+
+        private void DiscardBlockedServiceChanges_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (BlockedServiceItem service in _viewModel.BlockedServices)
+                service.IsBlocked = service.SavedIsBlocked;
         }
 
         private void ViewInsightsDomainActivity_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not FrameworkElement { Tag: string domain }) return;
-            _viewModel.QueryLogSearch = domain;
+            _viewModel.QueryLogDomainFilter = domain;
             _viewModel.QueryLogResultFilter = "All results";
             ProtectionTabs.SelectedIndex = 1;
         }
 
-        private void CopyProtectionSummary_Click(object sender, RoutedEventArgs e)
+        private void AddBlockRule_Click(object sender, RoutedEventArgs e) => ConfirmAndAddRule(allow: false);
+
+        private void AddAllowRule_Click(object sender, RoutedEventArgs e) => ConfirmAndAddRule(allow: true);
+
+        private void ConfirmAndAddRule(bool allow)
         {
-            if (InsightsTab.DataContext is not DashboardViewModel dashboard) return;
-            try
+            if (!_viewModel.TryGetCustomRuleProposal(allow, out string domain, out string rule))
             {
-                Clipboard.SetText(dashboard.BuildProtectionSummary());
-                _viewModel.SetMessage("Protection summary copied.");
+                MessageBox.Show(Window.GetWindow(this), _viewModel.Message, "DNS filtering rule", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
             }
-            catch
-            {
-                _viewModel.SetMessage("Protection summary could not be copied.");
-            }
+
+            string action = allow ? "allow" : "block";
+            string scope = allow
+                ? "This adds a domain exception for this domain and its subdomains. It can override matching list rules; it does not change the historical request."
+                : "This blocks this domain and its subdomains for DNS requests handled by this AdGuard instance.";
+            string message = $"Add this {action} rule to AdGuard Home?\n\nDomain: {domain}\nRule: {rule}\n\n{scope}\nExisting rules will be checked before saving, and the resulting configuration will be read back for verification.";
+            if (MessageBox.Show(Window.GetWindow(this), message, $"Confirm {action} domain", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            (allow ? _viewModel.AddAllowRuleCommand : _viewModel.AddDenyRuleCommand).Execute(null);
         }
 
-        private void CopyFirewallExposureSummary_Click(object sender, RoutedEventArgs e)
+        private void DeleteCustomRule_Click(object sender, RoutedEventArgs e)
         {
-            if (ExposureTab.DataContext is not DashboardViewModel dashboard) return;
-            try
-            {
-                Clipboard.SetText(dashboard.BuildFirewallExposureSummary());
-                _viewModel.SetMessage("Firewall & Exposure summary copied.");
-            }
-            catch
-            {
-                _viewModel.SetMessage("Firewall & Exposure summary could not be copied.");
-            }
+            if (_viewModel.SelectedRule is not { } rule) return;
+            string message = $"Remove this custom rule from AdGuard Home?\n\n{rule.Rule}\n\nThe current rule set will be checked before saving, and the result will be read back for verification.";
+            if (MessageBox.Show(Window.GetWindow(this), message, "Confirm rule removal", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _viewModel.DeleteRuleCommand.Execute(null);
         }
 
         private void AddBlocklist_Click(object sender, RoutedEventArgs e) =>
             BlocklistEditorDialog.Show(Window.GetWindow(this), "Add blocklist", null, _viewModel.AddBlocklistAsync);
+
+        private void OpenAdGuard_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                SettingsService settingsService = ((App)Application.Current).Services
+                    .GetRequiredService<SettingsService>();
+                RouterConnectionOptions options = settingsService.CreateConnectionOptions(settingsService.Load());
+                Uri uri = options.AdGuardBaseUri;
+                if (uri.Scheme is "http" or "https")
+                    Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch
+            {
+                MessageBox.Show(Window.GetWindow(this), "The configured AdGuard Home address is not valid.",
+                    "Open AdGuard Home", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
 
         private void EditBlocklist_Click(object sender, RoutedEventArgs e)
         {
@@ -195,14 +343,23 @@ namespace RouterPilot.Views
         private Expander? ScheduleEditor => FindDescendant<Expander>(this, "ScheduleEditor");
         private Expander? AllowedWindowEditor => FindDescendant<Expander>(this, "AllowedWindowEditor");
 
-        private void AddSchedule_Click(object sender, RoutedEventArgs e)
+        private void OpenScheduleMenu_Click(object sender, RoutedEventArgs e)
         {
-            ShowEditor(showAllowedWindow: false);
+            if (sender is not Button button || button.ContextMenu is null) return;
+            button.ContextMenu.PlacementTarget = button;
+            button.ContextMenu.IsOpen = true;
         }
 
-        private void OpenAllowedWindow_Click(object sender, RoutedEventArgs e)
+        private void NewAllowedWindowMenu_Click(object sender, RoutedEventArgs e)
         {
+            _viewModel.Schedules.NewWindowCommand.Execute(null);
             ShowEditor(showAllowedWindow: true);
+        }
+
+        private void NewAdvancedScheduleMenu_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.Schedules.NewScheduleCommand.Execute(null);
+            ShowEditor(showAllowedWindow: false);
         }
 
         private void EditWindow_Click(object sender, RoutedEventArgs e)
@@ -260,6 +417,13 @@ namespace RouterPilot.Views
             button.ContextMenu.IsOpen = true;
         }
 
+        private void ScheduleMenu_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button button || button.ContextMenu is null) return;
+            button.ContextMenu.PlacementTarget = button;
+            button.ContextMenu.IsOpen = true;
+        }
+
         private void DuplicateWindow_Click(object sender, RoutedEventArgs e)
         {
             if ((sender as FrameworkElement)?.DataContext is Models.AdGuardServiceWindow window)
@@ -288,6 +452,12 @@ namespace RouterPilot.Views
             if ((sender as FrameworkElement)?.DataContext is not Models.AdGuardServiceSchedule schedule) return;
             if (MessageBox.Show($"Run '{schedule.Name}' now?", "RouterPilot", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 _viewModel.Schedules.RunNowCommand.Execute(schedule);
+        }
+
+        private void DuplicateSchedule_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is Models.AdGuardServiceSchedule schedule)
+                _viewModel.Schedules.DuplicateCommand.Execute(schedule);
         }
 
         private void DeleteSchedule_Click(object sender, RoutedEventArgs e)

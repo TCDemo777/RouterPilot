@@ -55,7 +55,12 @@ internal static class AdGuardStatisticsParser
         }
 
         stats.QueryHistoryTimeUnits = GetStringProperty(root, "time_units", "hours");
-        stats.QueryHistory = ParseQueryHistory(root, stats.QueryHistoryTimeUnits, now);
+        stats.QueryHistory = ParseQueryHistory(
+            root,
+            stats.QueryHistoryTimeUnits,
+            now,
+            out bool hasCompatibleBlockedHistory);
+        stats.HasCompatibleBlockedHistory = hasCompatibleBlockedHistory;
         stats.TopClients = ParseRankedItems(root, "top_clients");
         stats.TopQueriedDomains = ParseRankedItems(root, "top_queried_domains");
         stats.TopBlockedDomains = ParseRankedItems(root, "top_blocked_domains");
@@ -176,9 +181,14 @@ internal static class AdGuardStatisticsParser
         return false;
     }
 
-    private static List<AdGuardTimePoint> ParseQueryHistory(JsonElement root, string timeUnits, DateTime now)
+    private static List<AdGuardTimePoint> ParseQueryHistory(
+        JsonElement root,
+        string timeUnits,
+        DateTime now,
+        out bool hasCompatibleBlockedHistory)
     {
         var history = new List<AdGuardTimePoint>();
+        hasCompatibleBlockedHistory = false;
 
         if (!root.TryGetProperty("dns_queries", out JsonElement queryArray) ||
             queryArray.ValueKind != JsonValueKind.Array)
@@ -187,7 +197,17 @@ internal static class AdGuardStatisticsParser
             return history;
         }
 
-        root.TryGetProperty("blocked_filtering", out JsonElement blockedArray);
+        if (!HasValidCountValues(queryArray))
+        {
+            Debug.WriteLine("AdGuard statistics contained invalid DNS history counts.");
+            return history;
+        }
+
+        hasCompatibleBlockedHistory =
+            root.TryGetProperty("blocked_filtering", out JsonElement blockedArray) &&
+            blockedArray.ValueKind == JsonValueKind.Array &&
+            blockedArray.GetArrayLength() == queryArray.GetArrayLength() &&
+            HasCompatibleBlockedCounts(queryArray, blockedArray);
 
         int pointCount = queryArray.GetArrayLength();
         int startIndex = Math.Max(0, pointCount - 120);
@@ -197,7 +217,7 @@ internal static class AdGuardStatisticsParser
             int queryCount = GetArrayInteger(queryArray, index);
             int blockedCount = 0;
 
-            if (blockedArray.ValueKind == JsonValueKind.Array && index < blockedArray.GetArrayLength())
+            if (hasCompatibleBlockedHistory)
             {
                 blockedCount = GetArrayInteger(blockedArray, index);
             }
@@ -214,6 +234,38 @@ internal static class AdGuardStatisticsParser
         }
 
         return history;
+    }
+
+    private static bool HasValidCountValues(JsonElement array)
+    {
+        foreach (JsonElement value in array.EnumerateArray())
+        {
+            if (TryGetInteger(value, out int integerValue) && integerValue >= 0)
+                continue;
+
+            if (value.ValueKind == JsonValueKind.Number &&
+                value.TryGetInt64(out long longValue) &&
+                longValue >= 0 &&
+                longValue <= int.MaxValue)
+                continue;
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool HasCompatibleBlockedCounts(JsonElement queries, JsonElement blocked)
+    {
+        for (int index = 0; index < queries.GetArrayLength(); index++)
+        {
+            int queryCount = GetArrayInteger(queries, index);
+            int blockedCount = GetArrayInteger(blocked, index);
+            if (blockedCount < 0 || blockedCount > queryCount)
+                return false;
+        }
+
+        return true;
     }
 
     private static int GetArrayInteger(JsonElement array, int index)

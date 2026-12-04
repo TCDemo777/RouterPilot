@@ -159,6 +159,12 @@ public partial class StatisticCard : UserControl
     public StatisticCard()
     {
         InitializeComponent();
+        // Defaults follow the active palette; explicit bindings supplied by a
+        // page continue to take precedence over these resource references.
+        SetResourceReference(AccentBrushProperty, "Brush.Primary");
+        SetResourceReference(IconBackgroundProperty, "Brush.PrimarySubtle");
+        SetResourceReference(BadgeBackgroundProperty, "Brush.SuccessSubtle");
+        SetResourceReference(BadgeForegroundProperty, "Brush.Success");
         UpdateOptionalVisibilities();
     }
 

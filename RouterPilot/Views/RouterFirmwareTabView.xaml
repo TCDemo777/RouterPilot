@@ -16,24 +16,19 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,14,0">
                             <TextBlock Style="{DynamicResource Text.Muted}" Text="Current firmware" />
                             <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding FirmwareCurrentVersion}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Margin="0,0,14,0">
-                            <TextBlock Style="{DynamicResource Text.Muted}" Text="Router model" />
-                            <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding RouterIdentityText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RouterIdentityText}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
+                        <StackPanel Grid.Column="1">
                             <TextBlock Style="{DynamicResource Text.Muted}" Text="Update status" />
                             <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{Binding FirmwareStatusColour}" Text="{Binding FirmwareStatusText}" />
                             <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLatestVersion, StringFormat=Latest: {0}}" />
                             <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLastChecked, StringFormat=Last checked: {0}}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="3" Margin="20,0,0,0" VerticalAlignment="Top">
+                        <StackPanel Grid.Column="2" Margin="20,0,0,0" VerticalAlignment="Top">
                             <Button Width="144" Height="36" Style="{DynamicResource Button.Primary}" Content="Check for Updates"
                                     IsEnabled="{Binding CanCheckFirmware}" Click="CheckFirmware_Click" />
                             <Button Width="144" Height="36" Margin="0,8,0,0" Style="{DynamicResource Button.Secondary}" Content="Release Notes" Click="ReleaseNotes_Click" />

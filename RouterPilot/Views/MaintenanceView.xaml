@@ -8,24 +8,95 @@
                   HorizontalScrollBarVisibility="Disabled">
         <StackPanel x:Name="MaintenanceContent" Style="{StaticResource Page.Content}">
             <TextBlock Style="{StaticResource Text.PageTitle}" Text="Maintenance" />
-            <TextBlock Margin="0,8,0,24"
+            <TextBlock Margin="0,8,0,20"
                        Style="{StaticResource Text.Secondary}"
-                       Text="Safely manage supported router services and review recent maintenance activity." />
+                       Text="Manage, protect and troubleshoot your router." />
 
             <TabControl x:Name="MaintenanceTabs" Margin="0,0,0,16"
                         Style="{StaticResource RouterPilotTabControlStyle}"
                         ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}"
                         SelectionChanged="MaintenanceTabs_SelectionChanged"
                         AutomationProperties.Name="Maintenance sections">
-                <TabItem Header="Overview" Tag="Overview" />
+                <TabItem Header="Maintenance" Tag="Overview" />
                 <TabItem Header="Health" Tag="Health" />
                 <TabItem Header="Snapshots" Tag="Snapshots" />
-                <TabItem Header="Maintenance Events" Tag="LogsEvents" />
                 <TabItem Header="Reports" Tag="Reports" />
                 <TabItem Header="Support" Tag="Support" />
                 <TabItem Header="AdGuard Home" Tag="AdGuardHome" />
                 <TabItem Header="Tailscale" Tag="Tailscale" />
             </TabControl>
+
+            <StackPanel x:Name="MaintenanceDesignSection" Margin="0,0,0,16" Visibility="Collapsed">
+                <Border Margin="0,0,0,14" Padding="16" Style="{DynamicResource Card}" CornerRadius="10">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Margin="0,0,10,0" FontSize="18" Foreground="{DynamicResource Brush.Primary}" Text="▣" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Backup &amp; recovery"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="Protect your configuration and application settings."/></StackPanel>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                        <Grid MinHeight="58" Margin="0,5,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="Router configuration"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="Router configuration backup is not available in RouterPilot."/></StackPanel>
+                            <Button Grid.Column="1" Width="104" Height="34" IsEnabled="False" Style="{DynamicResource Button.Secondary}" Content="Unavailable" ToolTip="No supported router configuration backup action is available here."/>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                        <Grid MinHeight="58"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="RouterPilot configuration"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="Save local preferences, history, profiles and schedules. Backup files are not encrypted."/></StackPanel>
+                            <Button Grid.Column="1" Width="104" Height="34" Style="{DynamicResource Button.Primary}" Content="Backup" IsEnabled="{Binding CanManageBackups, Mode=OneWay}" Click="CreateBackup_Click"/>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                        <Grid MinHeight="58"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="Restore RouterPilot configuration"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="Choose a compatible .rpb backup. Contents are previewed and a safety backup is created first."/></StackPanel>
+                            <Button Grid.Column="1" Width="104" Height="34" Style="{DynamicResource Button.Secondary}" Content="Restore" IsEnabled="{Binding CanManageBackups, Mode=OneWay}" Click="RestoreBackup_Click"/>
+                        </Grid>
+                        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding LastBackupDate, Mode=OneWay, StringFormat=Last backup: {0}}"/>
+                            <Button Grid.Column="1" Height="30" Padding="10,0" Style="{DynamicResource Button.Secondary}" Content="Open backup folder" Click="OpenBackupFolder_Click"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,0,0,14" Padding="16" Style="{DynamicResource Card}" CornerRadius="10">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Margin="0,0,10,0" FontSize="18" Foreground="{DynamicResource Brush.Primary}" Text="⌕" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Diagnostics &amp; administration"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="Read-only troubleshooting and verified administration destinations."/></StackPanel>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                        <Grid MinHeight="58" Margin="0,5,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="Router diagnostics"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="Collect supported troubleshooting information without changing router settings."/></StackPanel>
+                            <Button Grid.Column="1" Width="104" Height="34" Style="{DynamicResource Button.Secondary}" Content="Run" Click="RunDiagnostics_Click"/>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                        <Grid MinHeight="58"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="GL.iNet administration"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="Open the configured router management interface."/></StackPanel>
+                            <Button Grid.Column="1" Width="104" Height="34" Style="{DynamicResource Button.Secondary}" Content="Open  ↗" Click="OpenRouterAdministration_Click"/>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                        <Grid MinHeight="58"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="OpenWrt / LuCI"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="No configured LuCI destination is available for this router profile."/></StackPanel>
+                            <Button Grid.Column="1" Width="104" Height="34" IsEnabled="False" Style="{DynamicResource Button.Secondary}" Content="Unavailable" ToolTip="RouterPilot has no verified LuCI destination for this profile."/>
+                        </Grid>
+                        <Expander Margin="0,6,0,0" Header="More diagnostic tools">
+                            <StackPanel Margin="0,8,0,0">
+                                <WrapPanel><Button x:Name="CollectCapabilityReportButton" Margin="0,0,8,8" Height="32" Content="Collect sanitized capability report" Click="CollectCapabilityReport_Click" AutomationProperties.Name="Collect sanitized router capability report"/><Button x:Name="CopyCapabilityReportButton" Margin="0,0,8,8" Height="32" Style="{DynamicResource Button.Secondary}" IsEnabled="False" Content="Copy report" Click="CopyCapabilityReport_Click" AutomationProperties.Name="Copy sanitized capability report"/><Button Margin="0,0,8,8" Height="32" Style="{DynamicResource Button.Secondary}" Content="Copy diagnostics" Click="CopyDiagnosticReport_Click"/></WrapPanel>
+                                <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding CapabilityReportStatus, Mode=OneWay}" TextWrapping="Wrap"/>
+                                <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding DiagnosticChecks}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}"/><TextBlock Grid.Column="1" Text="{Binding State, Mode=OneWay}"/><TextBlock Grid.Column="2" Style="{DynamicResource Text.Secondary}" Text="{Binding Summary, Mode=OneWay}" TextWrapping="Wrap"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding SecondaryRoutineActions}"><ItemsControl.ItemTemplate><DataTemplate><Grid MinHeight="40"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions><StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Description, Mode=OneWay}"/></StackPanel><Button Grid.Column="1" Height="30" Content="Run" Style="{DynamicResource Button.Secondary}" IsEnabled="{Binding IsAvailable, Mode=OneWay}" Click="RunAction_Click"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="14" Style="{DynamicResource Card}" CornerRadius="10">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                        <TextBlock Margin="0,0,12,0" FontSize="19" Foreground="{DynamicResource Brush.Warning}" Text="⏻" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Restart router"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="Temporarily disconnects devices from the network."/></StackPanel>
+                        <Button Grid.Column="2" Width="104" Height="34" Style="{DynamicResource Button.Danger}" Content="Restart"
+                                DataContext="{Binding RouterRestartAction}" IsEnabled="{Binding IsAvailable, Mode=OneWay}"
+                                ToolTip="{Binding AvailabilityReason, Mode=OneWay}" Click="RunAction_Click"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
 
             <Border x:Name="OverviewStatusSection" Style="{StaticResource SectionContainerStyle}" Padding="16">
                 <Grid>
@@ -55,8 +126,8 @@
                                         ValueForeground="{Binding WifiStatusColour}"
                                         Subtitle="Router wireless interfaces" />
                         <controls:StatisticCard Margin="0,0,12,12" Title="ADGUARD HOME"
-                                        Value="{Binding Dashboard.AdGuardStatusText}"
-                                        ValueForeground="{Binding Dashboard.AdGuardStatusColour}"
+                                        Value="{Binding Dashboard.AdGuardStatusText, Mode=OneWay}"
+                                        ValueForeground="{Binding Dashboard.AdGuardStatusColour, Mode=OneWay}"
                                         Subtitle="DNS filtering service" />
                     </UniformGrid>
                 </StackPanel>
@@ -70,7 +141,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Quick actions" />
+                    <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Diagnostics &amp; routine actions" />
                     <TextBlock Margin="0,5,0,0" Style="{StaticResource Text.Secondary}"
                                Text="Only one maintenance operation runs at a time." />
                 </StackPanel>
@@ -89,7 +160,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border MinHeight="184" Height="184" Margin="0,0,12,12" Padding="16"
+                        <Border MinHeight="112" Margin="0,0,8,8" Padding="11"
                                 Background="{DynamicResource Brush.Surface}"
                                 BorderBrush="{DynamicResource Brush.Border}"
                                 BorderThickness="1" CornerRadius="12">
@@ -127,7 +198,7 @@
                                     <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="{Binding LastResultColour}"
                                                Text="{Binding LastResult, StringFormat=Last result: {0}}" />
                                 </StackPanel>
-                                <Button Grid.Row="2" MinWidth="116" Height="36" HorizontalAlignment="Left"
+                                <Button Grid.Row="2" MinWidth="96" Height="30" HorizontalAlignment="Left"
                                         Style="{DynamicResource Button.Secondary}" Content="Run action"
                                         IsEnabled="{Binding IsAvailable}" ToolTip="{Binding AvailabilityReason}"
                                         Click="RunAction_Click" />
@@ -136,18 +207,6 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <Border x:Name="RouterLifecycleSummarySection" Style="{StaticResource SectionContainerStyle}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="System Information" />
-                    <UniformGrid Columns="3">
-                        <StackPanel Margin="0,0,14,0"><TextBlock Style="{StaticResource Text.CardCaption}" Text="MODEL"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding RouterIdentityText}"/></StackPanel>
-                        <StackPanel Margin="0,0,14,0"><TextBlock Style="{StaticResource Text.CardCaption}" Text="OPENWRT RELEASE"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding Dashboard.FirmwareVersion}"/></StackPanel>
-                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="KERNEL"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding Dashboard.RouterKernelVersion}"/></StackPanel>
-                    </UniformGrid>
-                    <TextBlock Margin="0,14,0,0" Style="{StaticResource Text.Muted}" Text="GL.iNet firmware is the router firmware updated through the GL.iNet interface. OpenWrt and kernel values describe the underlying system layer." TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
 
@@ -209,7 +268,7 @@
                         <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Text.CardCaption}" Text="DHCP"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding DhcpServiceText}"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="Service state"/></StackPanel>
                         <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Text.CardCaption}" Text="ACTIVE LEASES"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding DhcpLeaseCountText}"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="Authoritative inventory"/></StackPanel>
                         <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Text.CardCaption}" Text="RESERVATIONS"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding DhcpReservationCountText}"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="Configured entries"/></StackPanel>
-                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="ADGUARD"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding Dashboard.AdGuardStatusText}"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="Protection page is canonical"/></StackPanel>
+                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="ADGUARD"/><TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding Dashboard.AdGuardStatusText, Mode=OneWay}"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="Protection page is canonical"/></StackPanel>
                     </UniformGrid>
                     <TextBlock Margin="0,14,0,0" Style="{StaticResource Text.Muted}" Text="Running describes observed service state; it is not a guarantee of service health. RouterPilot does not probe each process separately." TextWrapping="Wrap"/>
                 </StackPanel>
@@ -301,7 +360,7 @@
             -->
             <Border x:Name="ServiceActionsSection" Style="{StaticResource SectionContainerStyle}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Service actions" />
+                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Services &amp; router restart" />
                     <TextBlock Margin="0,5,0,12" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap"
                                Text="These controls can interrupt a router service or the network. Use them only when you intend that interruption." />
                     <ItemsControl ItemsSource="{Binding ServiceActions}">
@@ -310,7 +369,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border MinHeight="184" Height="184" Margin="0,0,12,12" Padding="16"
+                                <Border MinHeight="112" Margin="0,0,8,8" Padding="11"
                                         Background="{DynamicResource Brush.Surface}"
                                         BorderBrush="{DynamicResource Brush.Border}"
                                         BorderThickness="1" CornerRadius="12">
@@ -335,7 +394,7 @@
                                             <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="{Binding LastResultColour}"
                                                        Text="{Binding LastResult, StringFormat=Last result: {0}}" />
                                         </StackPanel>
-                                        <Button Grid.Row="2" MinWidth="116" Height="36" HorizontalAlignment="Left"
+                                <Button Grid.Row="2" MinWidth="96" Height="30" HorizontalAlignment="Left"
                                                 Style="{DynamicResource Button.Secondary}" Content="Run action"
                                                 IsEnabled="{Binding IsAvailable}" ToolTip="{Binding AvailabilityReason}"
                                                 Click="RunAction_Click" />
@@ -415,8 +474,8 @@
                             <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Developer capability discovery"/>
                             <TextBlock Margin="0,4,0,8" Style="{StaticResource Text.Secondary}" Text="Read-only discovery of available GL.iNet/OpenWrt sources. The generated report is automatically sanitized." TextWrapping="Wrap"/>
                             <WrapPanel Orientation="Horizontal">
-                                <Button x:Name="CollectCapabilityReportButton" Margin="0,0,10,8" Content="Collect Sanitized Capability Report" Click="CollectCapabilityReport_Click" AutomationProperties.Name="Collect sanitized router capability report"/>
-                                <Button x:Name="CopyCapabilityReportButton" Margin="0,0,10,8" Style="{DynamicResource Button.Secondary}" IsEnabled="False" Content="Copy Capability Report" Click="CopyCapabilityReport_Click" AutomationProperties.Name="Copy sanitized capability report"/>
+                                <Button x:Name="LegacyCollectCapabilityReportButton" Margin="0,0,10,8" Content="Collect Sanitized Capability Report" Click="CollectCapabilityReport_Click" AutomationProperties.Name="Collect sanitized router capability report"/>
+                                <Button x:Name="LegacyCopyCapabilityReportButton" Margin="0,0,10,8" Style="{DynamicResource Button.Secondary}" IsEnabled="False" Content="Copy Capability Report" Click="CopyCapabilityReport_Click" AutomationProperties.Name="Copy sanitized capability report"/>
                             </WrapPanel>
                             <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Muted}" Text="{Binding CapabilityReportStatus}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -426,7 +485,7 @@
 
             <Border x:Name="BackupSection" Style="{StaticResource SectionContainerStyle}">
                 <StackPanel>
-            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Backup &amp; Restore" />
+            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Backup &amp; recovery" />
             <TextBlock Margin="0,5,0,14" Style="{StaticResource Text.Secondary}" Text="Protect RouterPilot's local configuration and history. Router configuration backup is not available from this screen." TextWrapping="Wrap" />
             <Border Padding="0" BorderThickness="0">
                 <Grid>
@@ -468,51 +527,6 @@
                 </StackPanel>
             </Border>
 
-            <Border x:Name="HistorySection" Style="{StaticResource SectionContainerStyle}">
-                <StackPanel>
-            <TextBlock x:Name="MaintenanceHistoryHeading" Style="{StaticResource SectionHeaderStyle}" Text="Maintenance events" />
-            <TextBlock Margin="0,5,0,12" Style="{StaticResource Text.Secondary}" Text="Completed, failed, and cancelled maintenance operations. This history is observational; it does not run actions." TextWrapping="Wrap" />
-            <Border Padding="0" BorderBrush="{DynamicResource Brush.Border}"
-                    BorderThickness="1" CornerRadius="12" ClipToBounds="True">
-                <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <Grid Margin="18,14,18,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="170"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Text.CardCaption}" Text="TIMESTAMP" />
-                        <TextBlock Grid.Column="1" Style="{StaticResource Text.CardCaption}" Text="ACTION" />
-                        <TextBlock Grid.Column="2" Style="{StaticResource Text.CardCaption}" Text="OUTCOME" />
-                        <TextBlock Grid.Column="3" Style="{StaticResource Text.CardCaption}" Text="MESSAGE" />
-                    </Grid>
-                    <ItemsControl Grid.Row="1" ItemsSource="{Binding History}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Padding="18,10" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="170"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <TextBlock Style="{StaticResource Text.Secondary}" Text="{Binding TimestampDisplay}" />
-                                        <TextBlock Grid.Column="1" Style="{StaticResource Text.Secondary}" Text="{Binding ActionDisplay}" />
-                                        <TextBlock Grid.Column="2" Style="{StaticResource Text.Secondary}" Foreground="{Binding OutcomeColour}" Text="{Binding OutcomeDisplay}" />
-                                        <TextBlock Grid.Column="3" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding Message}" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Margin="18" HorizontalAlignment="Center" VerticalAlignment="Center"
-                               Text="No maintenance actions have been recorded yet.">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding History.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Grid>
-            </Border>
-                </StackPanel>
-            </Border>
-        </StackPanel>
+                    </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -317,21 +317,15 @@ static async Task RunReadSeamFixturesAsync()
 
     string analyticsView = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AnalyticsView.xaml"));
     string analyticsCodeBehind = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AnalyticsView.xaml.cs"));
-    Require(analyticsView.Contains("DataContext.StatusTitle, ElementName=DataStatisticsContent", StringComparison.Ordinal) &&
-        analyticsView.Contains("DataContext.StatusDetail, ElementName=DataStatisticsContent", StringComparison.Ordinal) &&
-        analyticsView.Contains("Content=\"View applications\"", StringComparison.Ordinal) &&
-        analyticsView.Contains("Click=\"OpenDataStatistics_Click\"", StringComparison.Ordinal) &&
-        analyticsCodeBehind.Contains("AnalyticsTabs.SelectedIndex = 1", StringComparison.Ordinal) &&
+    Require(analyticsView.Contains("<TabItem Header=\"Data Statistics\" />", StringComparison.Ordinal) &&
+        analyticsView.Contains("Text=\"{Binding StatusTitle}\"", StringComparison.Ordinal) &&
+        analyticsView.Contains("Text=\"{Binding StatusDetail}\"", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("AnalyticsTabs.SelectedIndex == 1", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("await _dataStatistics.EnsureLoadedAsync()", StringComparison.Ordinal),
-        "Analytics hero presents the existing typed Data Statistics state and routes into its existing lazy-load tab");
-    Require(analyticsView.Contains("Text=\"DNS activity\"", StringComparison.Ordinal) &&
-        analyticsView.Contains("AdGuardProtectionStatusText", StringComparison.Ordinal) &&
-        analyticsView.Contains("AdGuardQueriesDisplay", StringComparison.Ordinal) &&
-        analyticsView.Contains("AdGuardBlockedDisplay", StringComparison.Ordinal) &&
-        analyticsView.Contains("AdGuardBlockRateDisplay", StringComparison.Ordinal) &&
-        analyticsView.Contains("Click=\"OpenDnsActivity_Click\"", StringComparison.Ordinal) &&
-        analyticsCodeBehind.Contains("AnalyticsTabs.SelectedIndex = 2", StringComparison.Ordinal),
-        "Analytics overview summarizes existing DNS protection facts and reuses the existing DNS details tab");
+        "Analytics presents Data Statistics in its dedicated tab and activates its idempotent lazy load");
+    Require(!analyticsView.Contains("OpenDnsActivity_Click", StringComparison.Ordinal) &&
+        !analyticsView.Contains("OpenDataStatistics_Click", StringComparison.Ordinal),
+        "Analytics does not retain obsolete duplicate activity or statistics shortcut handlers");
 
     Console.WriteLine("Data Statistics read seam fixtures passed.");
 }

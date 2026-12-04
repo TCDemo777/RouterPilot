@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -717,6 +718,41 @@ namespace RouterPilot.Services
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Reads AdGuard's current effective filtering decision for a host/client pair.
+        /// This is deliberately separate from historical query-log results.
+        /// A null result means the installed API did not provide a decision we can safely act on.
+        /// </summary>
+        public async Task<(bool? IsBlocked, string Reason)> CheckHostFilteringAsync(
+            string domain,
+            string? clientAddress = null,
+            CancellationToken cancellationToken = default)
+        {
+            string query = "filtering/check_host?name=" + Uri.EscapeDataString(domain);
+            if (!string.IsNullOrWhiteSpace(clientAddress))
+                query += "&client=" + Uri.EscapeDataString(clientAddress);
+
+            JsonElement result = await GetControlJsonAsync(query);
+            cancellationToken.ThrowIfCancellationRequested();
+            string reason = GetString(result, "reason");
+            if (reason.StartsWith("NotFiltered", StringComparison.OrdinalIgnoreCase))
+                return (false, reason);
+
+            if (reason.Equals("FilteredBlackList", StringComparison.OrdinalIgnoreCase) ||
+                reason.Equals("FilteredRule", StringComparison.OrdinalIgnoreCase))
+                return (true, reason);
+
+            if (reason.Equals("FilteredSafeBrowsing", StringComparison.OrdinalIgnoreCase) ||
+                reason.Equals("FilteredParental", StringComparison.OrdinalIgnoreCase) ||
+                reason.Equals("FilteredSafeSearch", StringComparison.OrdinalIgnoreCase) ||
+                reason.Equals("FilteredBlockedService", StringComparison.OrdinalIgnoreCase))
+                return (true, reason);
+
+            // Safe Browsing, parental controls, blocked services and unknown reasons
+            // are not represented as an actionable custom-rule toggle.
+            return (null, reason.Length == 0 ? "AdGuard did not report a policy reason." : reason);
         }
 
         public Task SetCustomFilteringRulesAsync(IEnumerable<string> rules) => SendControlJsonAsync(HttpMethod.Post, "filtering/set_rules", JsonSerializer.Serialize(new { rules = rules.ToArray() }));
@@ -1757,6 +1793,36 @@ namespace RouterPilot.Services
                     GetClientStringProperty(
                         item,
                         "reason");
+                string queryType = GetNestedStringProperty(item, "question", "type");
+                if (string.IsNullOrWhiteSpace(queryType) &&
+                    item.TryGetProperty("question", out JsonElement queryQuestion) &&
+                    queryQuestion.ValueKind == JsonValueKind.Object &&
+                    queryQuestion.TryGetProperty("type", out JsonElement queryTypeValue) &&
+                    queryTypeValue.ValueKind == JsonValueKind.Number)
+                {
+                    queryType = queryTypeValue.GetRawText();
+                }
+
+                string matchingRule = string.Empty;
+                if (item.TryGetProperty("rules", out JsonElement rules) &&
+                    rules.ValueKind == JsonValueKind.Array && rules.GetArrayLength() > 0 &&
+                    rules[0].ValueKind == JsonValueKind.Object)
+                {
+                    matchingRule = GetClientStringProperty(rules[0], "text");
+                }
+
+                string filterId = string.Empty;
+                if (item.TryGetProperty("filter_id", out JsonElement filterIdValue))
+                {
+                    filterId = filterIdValue.ValueKind == JsonValueKind.String
+                        ? filterIdValue.GetString()?.Trim() ?? string.Empty
+                        : filterIdValue.ValueKind == JsonValueKind.Number
+                            ? filterIdValue.GetRawText()
+                            : string.Empty;
+                }
+
+                double? processingMilliseconds = ParseQueryProcessingMilliseconds(
+                    GetClientStringProperty(item, "elapsed"));
 
                 entries.Add(
                     new QueryLogEntry
@@ -1784,6 +1850,13 @@ namespace RouterPilot.Services
                                 ? "-"
                                 : domain,
 
+                        Reason = reason,
+                        MatchingRule = matchingRule,
+                        FilterId = filterId,
+                        QueryType = queryType,
+                        Upstream = GetClientStringProperty(item, "upstream"),
+                        ProcessingMilliseconds = processingMilliseconds,
+
                         IsBlocked =
                             IsBlockedQueryReason(
                                 reason)
@@ -1795,6 +1868,20 @@ namespace RouterPilot.Services
                 entries.Count);
 
             return entries;
+        }
+
+        private static double? ParseQueryProcessingMilliseconds(string elapsed)
+        {
+            if (string.IsNullOrWhiteSpace(elapsed)) return null;
+
+            string value = elapsed.Trim();
+            if (value.EndsWith("s", StringComparison.OrdinalIgnoreCase))
+                value = value[..^1];
+
+            return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) &&
+                   double.IsFinite(seconds) && seconds >= 0
+                ? seconds * 1000d
+                : null;
         }
 
         private static string GetQueryDomain(

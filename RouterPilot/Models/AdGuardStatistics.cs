@@ -20,6 +20,9 @@ namespace RouterPilot.Models
         public List<AdGuardTimePoint> QueryHistory { get; set; } =
             new();
 
+        /// <summary>True only when AdGuard returned a blocked-history value for every query-history bucket.</summary>
+        public bool HasCompatibleBlockedHistory { get; set; }
+
         public string QueryHistoryTimeUnits { get; set; } = "hours";
 
         public List<AdGuardRankedItem> TopClients { get; set; } =
