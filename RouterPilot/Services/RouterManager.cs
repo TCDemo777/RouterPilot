@@ -44,7 +44,7 @@ namespace RouterPilot.Services
         private readonly SemaphoreSlim _tokenLock =
             new SemaphoreSlim(1, 1);
 
-        private string? _adminToken;
+        private readonly AdGuardTokenState _adminToken = new();
 
         public RouterManager(
             string routerIp,

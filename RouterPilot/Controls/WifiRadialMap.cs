@@ -35,6 +35,7 @@ public sealed class WifiRadialMap : FrameworkElement
     private readonly ProgressBar _signalBar;
     private readonly TextBlock _recommendation;
     private readonly TextBlock _rateNote;
+    private Button? _viewDetailsButton;
     private readonly Dictionary<string, (TextBlock Value, FrameworkElement Row)> _detailRows = new();
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _dismissTimer;
@@ -339,6 +340,7 @@ public sealed class WifiRadialMap : FrameworkElement
 
     private void UpdateCard(WifiSignalMapPoint point)
     {
+        if (_viewDetailsButton is not null) _viewDetailsButton.Tag = point;
         _name.Text = string.IsNullOrWhiteSpace(point.Name) ? "Wireless device" : point.Name;
         _rssi.Text = $"{point.SignalDbm:0} dBm";
         _quality.Text = point.SignalQuality;
@@ -444,10 +446,14 @@ public sealed class WifiRadialMap : FrameworkElement
         var view = new Button { Content = "View device details", Margin = new Thickness(0, 9, 0, 0), Padding = new Thickness(10, 6, 10, 6), Style = (Style?)TryFindResource("Button.Primary"), HorizontalAlignment = HorizontalAlignment.Stretch };
         view.Click += (_, _) =>
         {
-            if (_selected is not WifiSignalMapPoint selected) return;
-            CloseCard(clearSelection: true);
+            // Keep the clicked device independent from selection state. Popup.Closed can
+            // clear _selected and background reconciliation can replace the point object.
+            WifiSignalMapPoint? selected = view.Tag as WifiSignalMapPoint;
+            if (selected is null || !ClientIdentity.IsMacKey(ClientIdentity.NormalizeMac(selected.MacAddress))) return;
             ViewDeviceDetailsRequested?.Invoke(selected);
+            CloseCard(clearSelection: true);
         };
+        _viewDetailsButton = view;
         content.Children.Add(view);
         card.Child = content;
         return (card, name, rssi, quality, bar, recommendation, rateNote);

@@ -1307,7 +1307,6 @@ namespace RouterPilot.Views
         private void UpdateReleaseDisplay()
         {
             AppSettings settings = _settingsService.Load();
-            CurrentUpdateVersionTextBlock.Text = "Current version: " + GetApplicationVersion();
             LatestVersionTextBlock.Text = string.IsNullOrWhiteSpace(settings.LatestVersionSeen)
                 ? "Latest available version: " + RouterPilotStatusPresentation.NotAvailable
                 : "Latest available version: " + settings.LatestVersionSeen;

@@ -34,27 +34,44 @@ public partial class TimelineViewModel : ObservableObject
         _view.Filter = Matches;
         _activity.Changed += Activity_Changed;
         _notifications.PropertyChanged += Notifications_PropertyChanged;
+        foreach (string name in new[] { "All activity", "Notifications", "Dev only" })
+            QuickFilterOptions.Add(new TimelineChoiceOption(name, name == "All activity"));
+        foreach (string name in new[] { "Devices", "Wi-Fi", "Network", "Internet connectivity", "DNS & Protection", "VPN", "Router & System", "Maintenance", "Schedules", "Application", "Security" })
+            CategoryOptions.Add(new TimelineFilterOption(name, true));
+        foreach (string name in new[] { "Information", "Success", "Warning", "Error", "Debug", "Trace" })
+            SeverityOptions.Add(new TimelineFilterOption(name, true, name is not ("Debug" or "Trace")));
+        foreach (string name in new[] { "Today", "Last 24 hours", "Last 7 days", "Last 30 days", "All retained history" })
+            DateRangeOptions.Add(new TimelineChoiceOption(name, name == "All retained history"));
         RebuildVisible();
     }
 
     public ObservableCollection<ActivityLogEntry> Entries { get; }
     public ICollectionView EventsView => _view;
-    public string[] QuickFilters { get; } = ["All activity", "Notifications", "Dev only", "Everything"];
-    public string[] Categories { get; } = ["All categories", "Devices", "Wi-Fi", "Network", "Internet connectivity", "DNS & Protection", "VPN", "Configuration", "Schedules", "Maintenance", "Router & System", "Application", "Security"];
-    public string[] Severities { get; } = ["All levels", "Information", "Success", "Warning", "Error", "Debug", "Trace"];
-    public string[] DateRanges { get; } = ["All retained history", "Today", "Last 24 hours", "Last 7 days", "Last 30 days"];
+    public ObservableCollection<TimelineChoiceOption> QuickFilterOptions { get; } = new();
+    public ObservableCollection<TimelineFilterOption> CategoryOptions { get; } = new();
+    public ObservableCollection<TimelineFilterOption> SeverityOptions { get; } = new();
+    public ObservableCollection<TimelineChoiceOption> DateRangeOptions { get; } = new();
 
     [ObservableProperty] private string selectedQuickFilter = "All activity";
-    [ObservableProperty] private string selectedCategory = "All categories";
-    [ObservableProperty] private string selectedSeverity = "All levels";
     [ObservableProperty] private string selectedDateRange = "All retained history";
     [ObservableProperty] private string searchText = string.Empty;
     [ObservableProperty] private bool isLive = true;
     [ObservableProperty] private int newEntryCount;
+    [ObservableProperty] private bool includeDeveloperMessages;
+    [ObservableProperty] private bool isFilterPanelExpanded;
+    [ObservableProperty] private bool isAtLatest = true;
 
     public string LiveStatus => IsLive ? "Live" : "Paused";
-    public string LiveActionText => IsLive ? "Pause feed" : "Resume feed";
     public string PendingEntriesText => NewEntryCount == 1 ? "1 new event" : $"{NewEntryCount:N0} new events";
+    public Visibility JumpToLatestVisibility => !IsAtLatest || !IsLive || NewEntryCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility PendingEntriesVisibility => NewEntryCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DeveloperSeverityVisibility => SelectedQuickFilter == "Dev only" || IncludeDeveloperMessages ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility IncludeDeveloperFilterVisibility => SelectedQuickFilter == "All activity" ? Visibility.Visible : Visibility.Collapsed;
+    public bool IsSearchEmpty => string.IsNullOrEmpty(SearchText);
+    public bool AreAllCategoriesSelected => CategoryOptions.All(option => option.IsOn);
+    public bool AreAllSeveritiesSelected => SeverityOptions.All(option => option.IsOn);
+    public bool HasActiveFilters => SelectedQuickFilter != "All activity" || IncludeDeveloperMessages || CategoryOptions.Any(option => !option.IsOn) || !AreAllSeveritiesSelected || SelectedDateRange != "All retained history" || !string.IsNullOrWhiteSpace(SearchText);
+    public string FilterButtonText => HasActiveFilters ? "Filters • Active" : "Filters";
     public int EventsToday => Entries.Count(item => item.Timestamp.ToLocalTime().Date == DateTime.Today && IsInSummaryScope(item));
     public int WarningCount => Entries.Count(item => item.Severity == "Warning" && IsInSummaryScope(item));
     public int ErrorCount => Entries.Count(item => item.Severity == "Error" && IsInSummaryScope(item));
@@ -69,27 +86,59 @@ public partial class TimelineViewModel : ObservableObject
     public void SetNavigationFilters(string? quickFilter, string? category)
     {
         SelectedQuickFilter = string.IsNullOrWhiteSpace(quickFilter) ? "All activity" : quickFilter;
-        SelectedCategory = string.IsNullOrWhiteSpace(category) ? "All categories" : category;
-        SelectedSeverity = "All levels";
+        foreach (var option in CategoryOptions) option.IsOn = string.IsNullOrWhiteSpace(category) || option.Name.Equals(category, StringComparison.OrdinalIgnoreCase);
+        foreach (var option in SeverityOptions) option.IsOn = true;
+        IncludeDeveloperMessages = false;
         SelectedDateRange = "All retained history";
         SearchText = string.Empty;
+        SyncQuickChoice(); SyncDateChoice(); NotifyFilterOptions(); RefreshFilter();
     }
 
     partial void OnSelectedQuickFilterChanged(string value)
     {
         OnPropertyChanged(nameof(NotificationActionsVisibility));
         OnPropertyChanged(nameof(DeveloperActionsVisibility));
+        OnPropertyChanged(nameof(DeveloperSeverityVisibility));
+        OnPropertyChanged(nameof(IncludeDeveloperFilterVisibility));
+        UpdateSeverityAvailability();
+        SyncQuickChoice();
+        NotifyActiveFilters();
         RefreshFilter();
     }
-    partial void OnSelectedCategoryChanged(string value) => RefreshFilter();
-    partial void OnSelectedSeverityChanged(string value) => RefreshFilter();
-    partial void OnSelectedDateRangeChanged(string value) => RefreshFilter();
-    partial void OnSearchTextChanged(string value) => RefreshFilter();
+    partial void OnSelectedDateRangeChanged(string value) { SyncDateChoice(); NotifyActiveFilters(); RefreshFilter(); }
+    partial void OnSearchTextChanged(string value) { OnPropertyChanged(nameof(IsSearchEmpty)); NotifyActiveFilters(); RefreshFilter(); }
+    partial void OnIncludeDeveloperMessagesChanged(bool value) { OnPropertyChanged(nameof(DeveloperSeverityVisibility)); UpdateSeverityAvailability(); NotifyActiveFilters(); RefreshFilter(); }
+    partial void OnIsAtLatestChanged(bool value) => OnPropertyChanged(nameof(JumpToLatestVisibility));
+    partial void OnNewEntryCountChanged(int value) { OnPropertyChanged(nameof(PendingEntriesText)); OnPropertyChanged(nameof(JumpToLatestVisibility)); OnPropertyChanged(nameof(PendingEntriesVisibility)); }
     partial void OnIsLiveChanged(bool value)
     {
         OnPropertyChanged(nameof(LiveStatus));
-        OnPropertyChanged(nameof(LiveActionText));
+        OnPropertyChanged(nameof(JumpToLatestVisibility));
         if (value) { NewEntryCount = 0; RebuildVisible(); _view.Refresh(); }
+    }
+
+    public void ToggleCategory(TimelineFilterOption? option) { if (option is null) return; option.IsOn = !option.IsOn; NotifyFilterOptions(); RefreshFilter(); }
+    public void ToggleSeverity(TimelineFilterOption? option) { if (option is null) return; option.IsOn = !option.IsOn; NotifyFilterOptions(); RefreshFilter(); }
+    public void SelectAllCategories(bool selected) { foreach (var option in CategoryOptions) option.IsOn = selected; NotifyFilterOptions(); RefreshFilter(); }
+    public void SelectAllSeverities(bool selected) { foreach (var option in SeverityOptions) option.IsOn = selected; NotifyFilterOptions(); RefreshFilter(); }
+    public void SelectQuickFilter(TimelineChoiceOption? option) { if (option is not null) SelectedQuickFilter = option.Name; }
+    public void SelectDateRange(TimelineChoiceOption? option) { if (option is not null) SelectedDateRange = option.Name; }
+    public void ToggleFilterPanel() => IsFilterPanelExpanded = !IsFilterPanelExpanded;
+    public void SetAtLatest(bool value) => IsAtLatest = value;
+
+    private void SyncQuickChoice() { foreach (var option in QuickFilterOptions) option.IsSelected = option.Name == SelectedQuickFilter; }
+    private void SyncDateChoice() { foreach (var option in DateRangeOptions) option.IsSelected = option.Name == SelectedDateRange; }
+    private void NotifyActiveFilters() { OnPropertyChanged(nameof(HasActiveFilters)); OnPropertyChanged(nameof(FilterButtonText)); }
+    private void NotifyFilterOptions()
+    {
+        OnPropertyChanged(nameof(AreAllCategoriesSelected)); OnPropertyChanged(nameof(AreAllSeveritiesSelected));
+        NotifyActiveFilters();
+    }
+    private void UpdateSeverityAvailability()
+    {
+        bool showDeveloperLevels = SelectedQuickFilter == "Dev only" || IncludeDeveloperMessages;
+        foreach (var option in SeverityOptions)
+            option.IsAvailable = option.Name is not ("Debug" or "Trace") || showDeveloperLevels;
     }
 
     [RelayCommand]
@@ -129,17 +178,22 @@ public partial class TimelineViewModel : ObservableObject
     private void ResetFilters()
     {
         SelectedQuickFilter = "All activity";
-        SelectedCategory = "All categories";
-        SelectedSeverity = "All levels";
+        foreach (var option in CategoryOptions) option.IsOn = true;
+        foreach (var option in SeverityOptions) option.IsOn = true;
+        IncludeDeveloperMessages = false;
         SelectedDateRange = "All retained history";
         SearchText = string.Empty;
+        NotifyFilterOptions();
+        RefreshFilter();
     }
 
     [RelayCommand]
-    private void JumpToLatest()
+    public void JumpToLatest()
     {
-        if (!IsLive) IsLive = true;
+        RebuildVisible();
+        _view.Refresh();
         NewEntryCount = 0;
+        IsAtLatest = true;
     }
 
     [RelayCommand]
@@ -184,7 +238,8 @@ public partial class TimelineViewModel : ObservableObject
         else
         {
             var visibleIds = _visible.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-            NewEntryCount = Entries.Count(item => !visibleIds.Contains(item.Id));
+            NewEntryCount = Entries.Count(item => !visibleIds.Contains(item.Id) && Matches(item));
+            OnPropertyChanged(nameof(JumpToLatestVisibility));
             OnPropertyChanged(nameof(ResultCountText));
         }
         NotifySummary();
@@ -217,6 +272,11 @@ public partial class TimelineViewModel : ObservableObject
     private void RefreshFilter()
     {
         _view.Refresh();
+        if (!IsLive)
+        {
+            var visibleIds = _visible.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+            NewEntryCount = Entries.Count(entry => !visibleIds.Contains(entry.Id) && Matches(entry));
+        }
         OnPropertyChanged(nameof(EmptyStateVisibility));
         OnPropertyChanged(nameof(EmptyStateText));
         OnPropertyChanged(nameof(ResultCountText));
@@ -225,34 +285,22 @@ public partial class TimelineViewModel : ObservableObject
     private bool Matches(object item)
     {
         if (item is not ActivityLogEntry entry) return false;
-        bool quick = SelectedQuickFilter switch
-        {
-            "Notifications" => entry.HasNotification,
-            "Dev only" => entry.IsDeveloperEntry,
-            "Everything" => true,
-            _ => !entry.IsDeveloperEntry
-        };
-        if (!quick) return false;
-        if (SelectedCategory != "All categories" && !string.Equals(SelectedCategory, entry.Category, StringComparison.OrdinalIgnoreCase)) return false;
-        if (SelectedSeverity != "All levels" && !string.Equals(SelectedSeverity, entry.Severity, StringComparison.OrdinalIgnoreCase)) return false;
-        DateTime local = entry.Timestamp.ToLocalTime().DateTime;
-        DateTime now = DateTime.Now;
-        if (SelectedDateRange == "Today" && local.Date != now.Date) return false;
-        if (SelectedDateRange == "Last 24 hours" && entry.Timestamp < DateTimeOffset.Now.AddHours(-24)) return false;
-        if (SelectedDateRange == "Last 7 days" && entry.Timestamp < DateTimeOffset.Now.AddDays(-7)) return false;
-        if (SelectedDateRange == "Last 30 days" && entry.Timestamp < DateTimeOffset.Now.AddDays(-30)) return false;
-        string query = SearchText.Trim();
-        return query.Length == 0 || string.Join(" ", entry.Title, entry.Description, entry.Category, entry.Source, entry.RelatedIdentity, entry.OperationId, entry.TechnicalDetails)
-            .Contains(query, StringComparison.OrdinalIgnoreCase);
+        return ActivityLogFilter.Matches(entry, SelectedQuickFilter, IncludeDeveloperMessages,
+            CategoryOptions.Where(option => option.IsOn).Select(option => option.Name).ToArray(),
+            SeverityOptions.Where(option => option.IsAvailable && option.IsOn).Select(option => option.Name).ToArray(),
+            SelectedDateRange, SearchText, DateTimeOffset.Now);
     }
 
-    private bool IsInSummaryScope(ActivityLogEntry item) => SelectedQuickFilter switch
+    private bool IsInSummaryScope(ActivityLogEntry item)
     {
-        "Notifications" => item.HasNotification,
-        "Dev only" => item.IsDeveloperEntry,
-        "Everything" => true,
-        _ => !item.IsDeveloperEntry
-    };
+        bool developerOnly = item.IsDeveloperEntry && (item.Kind & (ActivityLogKind.Activity | ActivityLogKind.Notification | ActivityLogKind.Maintenance)) == 0;
+        return SelectedQuickFilter switch
+        {
+            "Notifications" => item.HasNotification,
+            "Dev only" => item.IsDeveloperEntry,
+            _ => !developerOnly || IncludeDeveloperMessages
+        };
+    }
 
     private void NotifySummary()
     {

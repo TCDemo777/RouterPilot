@@ -21,6 +21,7 @@ namespace RouterPilot.ViewModels
         private readonly IClientPresenceHistoryService _presenceHistory;
         private readonly KnownDeviceForgetService _knownDeviceForgetService;
         private readonly ClientInventoryState _clientInventory;
+        private readonly ClientInventoryCoordinator _clientInventoryCoordinator;
         private readonly IClientDisplayNameService _displayNames;
         private readonly IVpnSummaryService _vpnSummary;
         private readonly Dictionary<string, ClientProfile> _clientProfiles;
@@ -229,10 +230,10 @@ namespace RouterPilot.ViewModels
         public bool HasTopDomains => TopDomains.Count > 0;
         public bool HasTopBlockedDomains => TopBlockedDomains.Count > 0;
         private DnsActivityPresentationState DnsActivityState =>
-            IsLoading ? DnsActivityPresentationState.LoadingOrUnknown :
+            IsLoading || IsClientInventoryLoading ? DnsActivityPresentationState.LoadingOrUnknown :
             IsPaused ? DnsActivityPresentationState.Paused :
             _adGuardAvailabilityService.State != AdGuardAvailabilityState.Available ? DnsActivityPresentationState.AdGuardUnavailable :
-            !_client.QueryLogAvailable ? DnsActivityPresentationState.QueryLogDisabled :
+            !CurrentClientOrSnapshot.QueryLogAvailable ? DnsActivityPresentationState.QueryLogDisabled :
             _queryLogReadState == DnsQueryLogReadState.Available ?
                 HasRecentQueries ? DnsActivityPresentationState.AvailableWithData : DnsActivityPresentationState.AvailableNoMatchingActivity :
             _queryLogReadState == DnsQueryLogReadState.Unavailable ? DnsActivityPresentationState.QueryLogUnavailable :
@@ -245,7 +246,7 @@ namespace RouterPilot.ViewModels
             DnsActivityState != DnsActivityPresentationState.AvailableWithData;
         public bool IsDnsSummaryAvailable =>
             _adGuardAvailabilityService.State == AdGuardAvailabilityState.Available &&
-            _client.AdGuardDataAvailability == AdGuardAvailabilityState.Available;
+            CurrentClientOrSnapshot.AdGuardDataAvailability == AdGuardAvailabilityState.Available;
         public string DnsActivityContextHeading => DnsActivityState switch
         {
             DnsActivityPresentationState.Paused => "DNS refresh paused",
@@ -269,17 +270,17 @@ namespace RouterPilot.ViewModels
                 ? "Live DNS activity and client statistics"
                 : DnsActivityContextHeading;
         public string DnsTotalQueriesDisplay =>
-            IsDnsSummaryAvailable ? TotalQueriesDisplay : RouterPilotStatusPresentation.NotAvailable;
+            IsClientInventoryLoading ? "Loading…" : IsDnsSummaryAvailable ? TotalQueriesDisplay : RouterPilotStatusPresentation.NotAvailable;
         public string DnsBlockedQueriesDisplay =>
-            IsDnsSummaryAvailable ? BlockedQueriesDisplay : RouterPilotStatusPresentation.NotAvailable;
+            IsClientInventoryLoading ? "Loading…" : IsDnsSummaryAvailable ? BlockedQueriesDisplay : RouterPilotStatusPresentation.NotAvailable;
         public string DnsBlockRateDisplay =>
-            IsDnsSummaryAvailable ? BlockRateDisplay : RouterPilotStatusPresentation.NotAvailable;
+            IsClientInventoryLoading ? "Loading…" : IsDnsSummaryAvailable ? BlockRateDisplay : RouterPilotStatusPresentation.NotAvailable;
         public string DnsSummaryCaption =>
-            IsDnsSummaryAvailable ? "Requests from this client" : "DNS data unavailable";
+            IsClientInventoryLoading ? "Loading shared client statistics" : IsDnsSummaryAvailable ? "Requests from this client" : "DNS data unavailable";
         public string DnsBlockSummaryCaption =>
-            IsDnsSummaryAvailable ? "Protection actions" : "DNS data unavailable";
+            IsClientInventoryLoading ? "Loading shared client statistics" : IsDnsSummaryAvailable ? "Protection actions" : "DNS data unavailable";
         public string DnsLastSeenDisplay =>
-            IsDnsSummaryAvailable ? $"Last seen: {LastSeen}" : DnsActivityContextHeading;
+            IsClientInventoryLoading ? "Loading shared client statistics" : IsDnsSummaryAvailable ? $"Last seen: {LastSeen}" : DnsActivityContextHeading;
         public string RequestedDomainsEmptyMessage =>
             DnsActivityContentAvailable ? "No requested domains recorded." : DnsActivityAvailabilityMessage;
         public string BlockedDomainsEmptyMessage =>
@@ -293,6 +294,9 @@ namespace RouterPilot.ViewModels
 
         [ObservableProperty]
         private bool isLoading;
+
+        [ObservableProperty]
+        private bool isClientInventoryLoading;
 
         [ObservableProperty]
         private bool isPaused;
@@ -352,6 +356,7 @@ namespace RouterPilot.ViewModels
             IsPaused ? "Resume" : "Pause";
 
         partial void OnIsLoadingChanged(bool value) => NotifyDnsActivityPresentation();
+        partial void OnIsClientInventoryLoadingChanged(bool value) => NotifyDnsActivityPresentation();
 
         partial void OnIsPausedChanged(bool value)
         {
@@ -366,6 +371,7 @@ namespace RouterPilot.ViewModels
             IClientPresenceHistoryService presenceHistory,
             KnownDeviceForgetService knownDeviceForgetService,
             ClientInventoryState clientInventory,
+            ClientInventoryCoordinator clientInventoryCoordinator,
             IClientDisplayNameService displayNames,
             IVpnSummaryService vpnSummary,
             IEnumerable<DhcpLeaseInfo>? dhcpLeases = null,
@@ -378,6 +384,7 @@ namespace RouterPilot.ViewModels
             _presenceHistory = presenceHistory;
             _knownDeviceForgetService = knownDeviceForgetService;
             _clientInventory = clientInventory;
+            _clientInventoryCoordinator = clientInventoryCoordinator;
             _displayNames = displayNames;
             _vpnSummary = vpnSummary;
             _clientProfileService = new ClientProfileService();
@@ -410,6 +417,24 @@ namespace RouterPilot.ViewModels
 
         public async Task StartAsync()
         {
+            if (_disposed) return;
+            if (!_clientInventoryCoordinator.IsAuthoritativelyLoaded)
+            {
+                IsClientInventoryLoading = true;
+                NotifyDnsActivityPresentation();
+                try
+                {
+                    await _clientInventoryCoordinator.EnsureAuthoritativeInventoryAsync();
+                }
+                finally
+                {
+                    if (!_disposed)
+                    {
+                        IsClientInventoryLoading = false;
+                        NotifyDnsActivityPresentation();
+                    }
+                }
+            }
             if (_disposed) return;
             await RefreshAsync();
 
@@ -507,6 +532,7 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(TotalQueriesDisplay));
             OnPropertyChanged(nameof(BlockedQueriesDisplay));
             OnPropertyChanged(nameof(BlockRateDisplay));
+            NotifyDnsActivityPresentation();
             OnPropertyChanged(nameof(HasDhcpLease));
             OnPropertyChanged(nameof(HasDhcpDetails));
             OnPropertyChanged(nameof(DhcpIpAddress));
@@ -551,7 +577,7 @@ namespace RouterPilot.ViewModels
                 }
 
                 ClientDetailsSnapshot activity =
-                    await _detailsLoader.LoadActivityAsync(_client);
+                    await _detailsLoader.LoadActivityAsync(CurrentClientOrSnapshot);
 
                 if (_disposed) return;
 

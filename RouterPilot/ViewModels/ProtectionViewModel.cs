@@ -237,10 +237,20 @@ namespace RouterPilot.ViewModels
                 NotifyCommands();
             }
         }
-        public string AdGuardAvailabilityMessage => IsAdGuardAvailable
-            ? string.Empty
-            : "AdGuard Home is unavailable. Router monitoring remains active.";
-        public string AdGuardConnectionDisplay => IsAdGuardAvailable ? "Connected" : "Unavailable";
+        public string AdGuardAvailabilityMessage => _adGuardAvailabilityService.State switch
+        {
+            AdGuardAvailabilityState.Available => string.Empty,
+            AdGuardAvailabilityState.Connecting => "Connecting to AdGuard Home using the active router profile.",
+            AdGuardAvailabilityState.AuthenticationFailed => "AdGuard Home authentication failed. Router monitoring remains active.",
+            _ => "AdGuard Home is unavailable. Router monitoring remains active."
+        };
+        public string AdGuardConnectionDisplay => _adGuardAvailabilityService.State switch
+        {
+            AdGuardAvailabilityState.Available => "Connected",
+            AdGuardAvailabilityState.Connecting => "Connecting",
+            AdGuardAvailabilityState.AuthenticationFailed => "Authentication failed",
+            _ => "Unavailable"
+        };
         public string DnsObservabilityText => !IsAdGuardAvailable
             ? "Unavailable — AdGuard Home telemetry is unavailable. Router DNS may still be operating normally."
             : QueryLogEnabled
@@ -259,6 +269,7 @@ namespace RouterPilot.ViewModels
         }
         public string ProtectionHeroStatus => _adGuardAvailabilityService.State switch
         {
+            AdGuardAvailabilityState.Connecting => "Connecting",
             AdGuardAvailabilityState.NotConfigured => "Not configured",
             AdGuardAvailabilityState.AuthenticationFailed => "Authentication failed",
             AdGuardAvailabilityState.Unavailable when _protectionStatus == RouterPilotStatus.Pending => "Checking",
@@ -267,6 +278,7 @@ namespace RouterPilot.ViewModels
         };
         public string ProtectionHeroDetail => _adGuardAvailabilityService.State switch
         {
+            AdGuardAvailabilityState.Connecting => "Connecting to AdGuard Home using the active router profile.",
             AdGuardAvailabilityState.NotConfigured => "RouterPilot does not have usable AdGuard Home configuration for this router.",
             AdGuardAvailabilityState.AuthenticationFailed => "RouterPilot reached AdGuard Home but could not authenticate.",
             AdGuardAvailabilityState.Unavailable when _protectionStatus == RouterPilotStatus.Pending => "Checking the current AdGuard Home protection state.",
@@ -695,6 +707,8 @@ namespace RouterPilot.ViewModels
         {
             if (e.PropertyName is nameof(AdGuardAvailabilityService.State) or null)
             {
+                OnPropertyChanged(nameof(AdGuardAvailabilityMessage));
+                OnPropertyChanged(nameof(AdGuardConnectionDisplay));
                 OnPropertyChanged(nameof(ProtectionHeroStatus));
                 OnPropertyChanged(nameof(ProtectionHeroDetail));
             }

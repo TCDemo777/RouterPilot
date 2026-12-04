@@ -18,6 +18,50 @@ static void Require(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+string installed591Fixture = string.Join("\n\n", Enumerable.Range(1, 591).Select(index => $"Package: fixture-{index:D3}\nVersion: 1.0\nStatus: install user installed"));
+PluginInventorySnapshot installedWithoutIndex = PluginPackageParser.Merge(
+    "__RP_MANAGER:opkg\n" + installed591Fixture + "\n__RP_EXIT:0",
+    "__RP_MANAGER:opkg\npermission denied\n__RP_EXIT:1",
+    string.Empty);
+Require(installedWithoutIndex.InstalledCount == 591 && installedWithoutIndex.InstalledStatus == PluginInventoryAvailability.Available &&
+        installedWithoutIndex.IndexStatus == PluginInventoryAvailability.PermissionDenied,
+    "591 installed packages remain available and independently report a permission-denied repository index");
+PluginInventorySnapshot apkPackages = PluginPackageParser.Merge(
+    "__RP_MANAGER:apk\nbase-files-1.0\nrouter-ui-2.0\n__RP_EXIT:0",
+    "__RP_MANAGER:unsupported",
+    string.Empty);
+Require(apkPackages.InstalledCount == 2 && apkPackages.InstalledStatus == PluginInventoryAvailability.Available &&
+        apkPackages.IndexStatus == PluginInventoryAvailability.Unsupported,
+    "apk installed inventory is read independently when repository-index discovery is unsupported");
+PluginInventorySnapshot unsupportedPackages = PluginPackageParser.Merge("__RP_MANAGER:unsupported", "__RP_MANAGER:unsupported", string.Empty);
+Require(unsupportedPackages.InstalledStatus == PluginInventoryAvailability.Unsupported && unsupportedPackages.IndexStatus == PluginInventoryAvailability.Unsupported,
+    "unsupported package manager is distinct from a failed or empty package inventory");
+PluginInventorySnapshot emptyPackages = PluginPackageParser.Merge("__RP_MANAGER:opkg\n__RP_EXIT:0", "__RP_MANAGER:opkg-call\n__RP_EXIT:0", string.Empty);
+Require(emptyPackages.InstalledStatus == PluginInventoryAvailability.Available && emptyPackages.IndexStatus == PluginInventoryAvailability.Available &&
+        emptyPackages.InstalledCount == 0 && emptyPackages.AvailableCount == 0,
+    "successful empty opkg inventory is distinguished from unavailable or not-yet-loaded data");
+PluginInventorySnapshot malformedPackages = PluginPackageParser.Merge("__RP_MANAGER:opkg\nnot a package record\n__RP_EXIT:0", "", "");
+Require(malformedPackages.InstalledStatus == PluginInventoryAvailability.Failed,
+    "malformed package output is not presented as a confirmed empty inventory");
+PluginInventorySnapshot failedPackageRead = PluginPackageParser.Merge("__RP_MANAGER:opkg\npermission denied\n__RP_EXIT:13", "", "");
+Require(failedPackageRead.InstalledStatus == PluginInventoryAvailability.PermissionDenied,
+    "package command permission failure is reported explicitly");
+Require(PluginPackageService.BuildProbeCommand("installed").Contains("apk info -v", StringComparison.Ordinal) &&
+        PluginPackageService.BuildProbeCommand("installed").Contains("opkg status", StringComparison.Ordinal) &&
+        !PluginPackageService.BuildProbeCommand("installed").Contains("install ", StringComparison.OrdinalIgnoreCase) &&
+        !PluginPackageService.BuildProbeCommand("available").Contains("update", StringComparison.OrdinalIgnoreCase),
+    "package capability probes include read-only opkg/apk detection and do not install or refresh indexes");
+string dashboardNavigationXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml"));
+string advancedRouterXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "RouterView.xaml"));
+string packagesPresentationXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "PluginPackagesView.xaml"));
+Require(!dashboardNavigationXaml.Contains("ApplicationsButton", StringComparison.Ordinal) &&
+        advancedRouterXaml.Contains("PackageInventoryExpander", StringComparison.Ordinal) &&
+        packagesPresentationXaml.Contains("router's GL.iNet or LuCI interface", StringComparison.Ordinal) &&
+        !packagesPresentationXaml.Contains("InstallCommand", StringComparison.Ordinal) &&
+        !packagesPresentationXaml.Contains("RemoveCommand", StringComparison.Ordinal) &&
+        !packagesPresentationXaml.Contains("ForceUpdateCommand", StringComparison.Ordinal),
+    "package inventory is secondary under Router & System Advanced and no longer duplicates install/update/removal UI");
+
 Require(!AdGuardCredentialTransportPolicy.RequiresHttpAcknowledgement(useRouterCredentials: true, useHttps: false),
     "router credential HTTP compatibility does not require the dedicated-credential acknowledgement");
 Require(!AdGuardCredentialTransportPolicy.RequiresHttpAcknowledgement(useRouterCredentials: false, useHttps: true),
@@ -53,6 +97,53 @@ Require(!UsableIp(null) && !UsableIp(string.Empty) && !UsableIp(" ") && !UsableI
 Require(!UsableIp("1921681103"), "IP filter rejects internal stripped-IP identity keys");
 Require(UsableIp("[2001:db8::103]:53"), "IP filter accepts bracketed IPv6 endpoints");
 
+var presenceFixture = Enumerable.Range(1, 7).Select(index => new ClientInfo
+{
+    MacAddress = $"02:00:00:00:00:{index:X2}", IpAddress = $"192.0.2.{index}",
+    ConnectionType = index <= 4 ? "Ethernet" : "5 GHz", WifiNetwork = index <= 4 ? "-" : "Home"
+}).Append(new ClientInfo
+{
+    MacAddress = "02:00:00:00:00:08", IpAddress = "192.0.2.8", ConnectionType = "5 GHz", WifiNetwork = "Home"
+}).ToList();
+HashSet<string> livePresenceKeys = ClientPresenceProjection.GetLiveIdentityKeys(presenceFixture.Take(7));
+List<ClientInfo> projectedOnline = ClientPresenceProjection.SelectOnline(presenceFixture, livePresenceKeys);
+Require(projectedOnline.Count == 7 && projectedOnline.Select(ClientPresenceProjection.GetIdentityKey).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 7,
+    "seven live devices count online while the offline remembered lease is excluded and duplicate identity projection is unique");
+Require(ClientPresenceProjection.SelectOnline(presenceFixture.Append(presenceFixture[0]), livePresenceKeys).Count == 7,
+    "repeated observations of one online device do not inflate the current-device count");
+HashSet<string> fixtureWifiMacs = projectedOnline.Skip(4).Select(client => LanClientClassifier.NormalizeMac(client.MacAddress)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+int fixtureWired = projectedOnline.Count(client => LanClientClassifier.Classify(client.MacAddress, fixtureWifiMacs, client.ConnectionType == "Ethernet" ? "cable" : "") == LanConnectionType.Wired);
+int fixtureWifi = projectedOnline.Count(client => LanClientClassifier.Classify(client.MacAddress, fixtureWifiMacs, client.ConnectionType == "Ethernet" ? "cable" : "") == LanConnectionType.WiFi);
+Require(fixtureWired == 4 && fixtureWifi == 3, "authoritative attachment evidence yields four wired and three wireless live devices");
+Require(LanClientClassifier.Classify("02:00:00:00:00:08", fixtureWifiMacs, "") == LanConnectionType.Unknown,
+    "offline status or absent wireless data alone does not infer Ethernet attachment");
+Require(LanClientClassifier.Classify("02:00:00:00:00:20", new HashSet<string>(), "") == LanConnectionType.Unknown &&
+        LanClientClassifier.Classify("02:00:00:00:00:21", new HashSet<string>(), "cable") == LanConnectionType.Wired,
+    "unknown interfaces remain unknown while explicit cable evidence is wired");
+MethodInfo? buildRouterClients = typeof(RouterPilot.ViewModels.ClientsViewModel).GetMethod("BuildRouterClients", BindingFlags.Static | BindingFlags.NonPublic);
+Require(buildRouterClients is not null, "production client attachment projection helper is available");
+List<WifiClientInfo> routerAttachmentFixture = Enumerable.Range(1, 7).Select(index => new WifiClientInfo
+{
+    Name = $"fixture-{index}", MacAddress = $"02:00:00:00:00:{index:X2}", IpAddress = $"192.0.2.{index}",
+    Interface = index <= 4 ? "cable" : "wlan0", Band = index <= 4 ? "-" : "5 GHz", Ssid = index <= 4 ? "-" : "Home"
+}).ToList();
+List<ClientInfo> productionAttachmentProjection = (List<ClientInfo>)buildRouterClients!.Invoke(null,
+    [routerAttachmentFixture, fixtureWifiMacs])!;
+Require(productionAttachmentProjection.Count == 7 && productionAttachmentProjection.Count(client => client.IsEthernetConnection) == 4 &&
+        productionAttachmentProjection.Count(client => client.IsWifiConnection) == 3,
+    "production Clients projection displays four cable-backed Ethernet records and three Wi-Fi station records");
+ClientInfo lastKnownWifi = new() { ConnectionType = "Unknown", ConnectionSummaryOverride = "Last known: Wi-Fi • 5 GHz • Home" };
+Require(!lastKnownWifi.IsWifiConnection && lastKnownWifi.ConnectionSummary.StartsWith("Last known: Wi-Fi", StringComparison.Ordinal),
+    "remembered wireless attachment remains explicitly last known and does not claim current Wi-Fi association");
+ClientInfo rememberedWifi = new() { MacAddress = "02:00:00:00:00:08", ConnectionType = "Unknown" };
+ClientProfile rememberedWifiProfile = new() { Key = "020000000008", LastKnownConnectionSummary = "Wi-Fi • 5 GHz • Home" };
+ClientAttachmentPresentation.ApplyLastKnown(rememberedWifi, rememberedWifiProfile, currentlyOnline: false);
+Require(rememberedWifi.ConnectionSummary == "Last known: Wi-Fi • 5 GHz • Home" && !rememberedWifi.IsWifiConnection,
+    "production last-known attachment presentation preserves offline Wi-Fi history without claiming a live association");
+ClientInfo onlineWifi = new() { MacAddress = "02:00:00:00:00:08", ConnectionType = "5 GHz" };
+ClientAttachmentPresentation.ApplyLastKnown(onlineWifi, rememberedWifiProfile, currentlyOnline: true);
+Require(string.IsNullOrEmpty(onlineWifi.ConnectionSummaryOverride), "current attachment is not overwritten by last-known presentation");
+
 var parsedDhcpLeases = DhcpLeaseParser.Parse("0 aa:bb:cc:dd:ee:ff 192.168.1.42 *\n");
 Require(parsedDhcpLeases.Count == 1 && parsedDhcpLeases[0].IsStatic &&
     parsedDhcpLeases[0].Hostname == "—" && parsedDhcpLeases[0].IpAddress == "192.168.1.42",
@@ -77,6 +168,28 @@ Require(unavailableNameLease.ClientName == "—", "missing configured and observ
 var duplicateLease = new DhcpLeaseInfo { MacAddress = "AA:BB:CC:DD:EE:04", IpAddress = "192.168.1.23", Hostname = "Observed", ClientName = "Observed", IsStatic = true };
 DhcpConfiguredNameResolver.Apply([duplicateLease], [new DhcpReservationInfo { MacAddress = "AA:BB:CC:DD:EE:04", IpAddress = "192.168.1.23", ConfiguredName = "First" }, new DhcpReservationInfo { MacAddress = "aa-bb-cc-dd-ee-04", IpAddress = "192.168.1.23", ConfiguredName = "Second" }]);
 Require(duplicateLease.ConfiguredName is null && duplicateLease.ClientName == "Observed", "duplicate reservation identities are not guessed");
+
+var reservationFixture = new List<DhcpReservationInfo>
+{
+    new() { MacAddress = "AA:BB:CC:DD:EE:11", IpAddress = "192.168.1.31", ConfiguredName = "GL Printer", Hostname = "GL Printer" },
+    new() { MacAddress = "AA:BB:CC:DD:EE:12", IpAddress = "192.168.1.32", Hostname = "—" },
+    new() { MacAddress = "AA:BB:CC:DD:EE:13", IpAddress = "192.168.1.33", Hostname = "—" },
+    new() { MacAddress = "AA:BB:CC:DD:EE:14", IpAddress = "192.168.1.34", Hostname = "—" }
+};
+var reservationLeaseFixture = new[]
+{
+    new DhcpLeaseInfo { MacAddress = "AA:BB:CC:DD:EE:11", Hostname = "old-printer", ClientName = "old-printer" },
+    new DhcpLeaseInfo { MacAddress = "AA:BB:CC:DD:EE:12", Hostname = "luci-nas", ClientName = "luci-nas" },
+    new DhcpLeaseInfo { MacAddress = "AA:BB:CC:DD:EE:13", Hostname = "luci-tv", ClientName = "luci-tv" },
+    new DhcpLeaseInfo { MacAddress = "AA:BB:CC:DD:EE:14", Hostname = "luci-laptop", ClientName = "luci-laptop" }
+};
+MethodInfo? applyObservedReservationNames = typeof(DashboardViewModel).GetMethod("ApplyObservedLeaseNames", BindingFlags.Static | BindingFlags.NonPublic);
+Require(applyObservedReservationNames is not null, "reservation hostname association helper is available");
+applyObservedReservationNames!.Invoke(null, [reservationFixture, reservationLeaseFixture]);
+Require(reservationFixture.Select(reservation => reservation.Hostname).SequenceEqual(new[] { "GL Printer", "luci-nas", "luci-tv", "luci-laptop" }),
+    "configured GL hostname and exact-MAC LuCI observed hostnames display on all four reservations");
+Require(reservationFixture.Skip(1).Zip(reservationLeaseFixture.Skip(1)).All(pair => ClientIdentity.MacEquals(pair.First.MacAddress, pair.Second.MacAddress)),
+    "View client identity and DHCP reservation hostname association use the same exact MAC identities");
 
 var routerNames = ClientConfiguredNameResolver.RouterByMac([
     new DhcpReservationInfo { MacAddress = "aa:bb:cc:dd:ee:ff", IpAddress = "192.168.1.20", ConfiguredName = "Office Printer" }]);
@@ -307,6 +420,24 @@ Require(networkViewCodeBehind.Contains("if (networkTab.HasValue) NetworkTabs.Sel
     "Network and Wi-Fi preserve independent selected tabs when switching between their destinations");
 Require(networkViewCodeBehind.Contains("dashboard.ShowClients()", StringComparison.Ordinal),
     "View all devices reuses the existing Clients destination");
+string detailsPanelXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ClientDetailsPanel.xaml"));
+string detailsPanelCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ClientDetailsPanel.xaml.cs"));
+string detailsWindowXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ClientDetailsWindow.xaml"));
+string wifiMapCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Controls", "WifiRadialMap.cs"));
+Require(networkViewXaml.Contains("x:Name=\"MapDetailsOverlay\"", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("<views:ClientDetailsPanel x:Name=\"MapClientDetailsPanel\"", StringComparison.Ordinal) &&
+    networkViewCodeBehind.Contains("MapClientDetailsPanel.InitializeClient(client", StringComparison.Ordinal) &&
+    networkViewCodeBehind.Contains("DeviceIdentity.TryCreate(macKey", StringComparison.Ordinal) &&
+    !networkViewCodeBehind.Contains("NavigateToClientAndOpenDetailsAsync(macAddress)", StringComparison.Ordinal),
+    "Network Map opens the identity-validated reusable client details panel in place without navigating to Clients");
+Require(detailsPanelXaml.Contains("x:Class=\"RouterPilot.Views.ClientDetailsPanel\"", StringComparison.Ordinal) &&
+    detailsPanelCode.Contains("ActivatorUtilities.CreateInstance<ClientDetailsViewModel>", StringComparison.Ordinal) &&
+    detailsWindowXaml.Contains("<views:ClientDetailsPanel x:Name=\"DetailsPanel\"", StringComparison.Ordinal),
+    "Clients and map overlays host the same existing client details presentation and ViewModel");
+Require(wifiMapCode.Contains("CloseCard(clearSelection: false);", StringComparison.Ordinal) &&
+    wifiMapCode.Contains("ViewDeviceDetailsRequested?.Invoke(selected)", StringComparison.Ordinal) &&
+    networkViewCodeBehind.Contains("WifiRadialMapControl.ViewDeviceDetailsRequested += point =>", StringComparison.Ordinal),
+    "Wi-Fi radial map dismisses its compact popup while retaining marker selection and opens the shared in-place details panel");
 string dashboardWindowSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
 Require(dashboardWindowSource.Contains("_networkView ??= new NetworkView()", StringComparison.Ordinal) &&
     dashboardWindowSource.Contains("SelectNavigationButton(wifiDestination ? WifiButton : NetworkButton)", StringComparison.Ordinal),
@@ -1176,6 +1307,11 @@ sealed class HarnessActiveRouterContext : IActiveRouterContext
 
     public RouterProfile CurrentProfile => _profile;
     public string CurrentProfileId => _profile.Id;
+    public bool TryGetCurrentProfileId(out string profileId)
+    {
+        profileId = _profile.Id;
+        return !string.IsNullOrWhiteSpace(profileId);
+    }
     public long Version { get; private set; }
     public void InvalidateSession() => Version++;
 

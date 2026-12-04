@@ -94,11 +94,21 @@ Check(parsed.Single(rule => rule.Id == "openwrt:both").ExternalPort == "1000-101
 Check(parsed.Single(rule => rule.Id == "openwrt:source_restricted").SourceAddress == "198.51.100.10", "Source restriction was not preserved.");
 Check(parsed.Single(rule => rule.Id == "openwrt:ipv6").AddressFamily == "ipv6", "Address family was not preserved.");
 Check(parsed.All(rule => !rule.CanManage), "OpenWrt-only records must remain read-only.");
+Check(PortForwardRuleReconciler.Merge([], parsed).Count == 7, "Seven OpenWrt-only fixture rules remain visible in an All Rules presentation.");
 
 PortForwardRuleInfo glInet = new() { Id = "api-1", Name = "web", Protocol = "tcp", SourceZone = "wan", DestinationZone = "lan", ExternalPort = "80", DestinationIp = "192.0.2.10", InternalPort = "8080", Enabled = true };
 List<PortForwardRuleInfo> reconciled = PortForwardRuleReconciler.Merge([glInet], [parsed.Single(rule => rule.Id == "openwrt:web_tcp")]);
 Check(reconciled.Count == 1 && reconciled[0].DiscoverySource == "Both" && reconciled[0].CanManage, "Matching API and UCI records were not safely reconciled.");
 Check(reconciled[0].OpenWrtSectionId == "web_tcp", "Reconciliation discarded the authoritative OpenWrt section identity.");
+Check(PortForwardRuleReconciler.Merge([new PortForwardRuleInfo { Id = "gl-only", Name = "router-only" }], []).Single().DiscoverySource == "GL.iNet", "GL.iNet-only discovery retains its source provenance.");
+Check(PortForwardRuleReconciler.Merge([], [parsed.Single(rule => rule.Id == "openwrt:web_tcp")]).Single().DiscoverySource == "OpenWrt", "LuCI/OpenWrt-only discovery retains its source provenance.");
+PortForwardDiscoveryResult partialCoverage = new(PortForwardRuleReconciler.Merge([], parsed), false, true,
+    "OpenWrt rules shown; GL.iNet interface could not be inspected.");
+Check(partialCoverage.AnySourceAvailable && !partialCoverage.IsComplete && partialCoverage.Rules.Count == 7 &&
+      partialCoverage.CoverageMessage.Contains("could not be inspected", StringComparison.Ordinal),
+    "partial source failure keeps seven supported rules and is not represented as complete coverage or an empty configuration.");
+PortForwardDiscoveryResult confirmedEmpty = new([], true, true, "GL.iNet and OpenWrt configuration inspected.");
+Check(confirmedEmpty.IsComplete && confirmedEmpty.Rules.Count == 0, "only successful empty reads from both sources represent confirmed empty configuration.");
 
 PortForwardRuleInfo glInetDisabled = new() { Id = "api-1", Name = "web", Protocol = "tcp", SourceZone = "wan", DestinationZone = "lan", ExternalPort = "80", DestinationIp = "192.0.2.10", InternalPort = "8080", Enabled = false };
 PortForwardRuleInfo staleOpenWrtEnabled = parsed.Single(rule => rule.Id == "openwrt:web_tcp");

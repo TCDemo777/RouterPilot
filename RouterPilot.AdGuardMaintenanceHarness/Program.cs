@@ -15,6 +15,7 @@ static class Program
 {
     static async Task<int> Main(string[] args)
     {
+        await VerifyAdGuardAuthenticationRecoveryStateAsync();
         if (args.Contains("--live-pty-input", StringComparer.Ordinal))
             return await RunLivePtyInputAsync();
         if (args.Contains("--live-tailscale-version", StringComparer.Ordinal))
@@ -155,6 +156,28 @@ static class Program
         string aboutXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AboutView.xaml"));
         string readme = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "README.md"));
         Assert(aboutXaml.Contains("https://admon.me", StringComparison.Ordinal) && aboutXaml.Contains(">Admon<", StringComparison.Ordinal) && aboutXaml.Contains("AdGuard Home updater and Tailscale updater are MIT licensed", StringComparison.Ordinal), "About displays Admon credit and both updater licences");
+        string aboutCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AboutView.xaml.cs"));
+        Assert(aboutXaml.Contains("Make home-network management understandable.", StringComparison.Ordinal) &&
+               aboutXaml.Contains("Text=\"About\"", StringComparison.Ordinal) &&
+               aboutXaml.Contains("Text=\"GNU GPL-3.0-only\"", StringComparison.Ordinal) &&
+               aboutCode.Contains("AssemblyInformationalVersionAttribute", StringComparison.Ordinal),
+            "About uses the mission, repository licence and authoritative application version");
+        Assert(aboutXaml.Contains("Support RouterPilot", StringComparison.Ordinal) &&
+               aboutXaml.Contains("Entirely optional. Always appreciated.", StringComparison.Ordinal) &&
+               aboutXaml.Contains("About.CoffeeButton", StringComparison.Ordinal) &&
+               aboutCode.Contains("https://buymeacoffee.com/tcdemo777", StringComparison.Ordinal),
+            "About offers the verified optional Buy Me a Coffee support link");
+        Assert(aboutXaml.Contains("@pokeefe0001", StringComparison.Ordinal) &&
+               aboutXaml.Contains("@gfondeur", StringComparison.Ordinal) &&
+               aboutXaml.Contains("https://forum.gl-inet.com/t/routerpilot-2-0-windows-desktop-companion-for-gl-inet-flint-2-gl-mt6000/70869", StringComparison.Ordinal) &&
+               !aboutXaml.Contains("<TabItem Header=\"Supporters\">", StringComparison.Ordinal),
+            "About consolidates community acknowledgements without removing supporter credit");
+        Assert(aboutXaml.Contains("https://github.com/TCDemo777/RouterPilot\"", StringComparison.Ordinal) &&
+               aboutXaml.Contains("https://github.com/TCDemo777/RouterPilot/issues/new", StringComparison.Ordinal) &&
+               aboutXaml.Contains("https://github.com/TCDemo777/RouterPilot/releases", StringComparison.Ordinal) &&
+               aboutXaml.Contains("BuildDateTextBlock", StringComparison.Ordinal) &&
+               aboutXaml.Contains("OpenThirdPartyNotices_Click", StringComparison.Ordinal),
+            "About retains verified project resources, build information and third-party notices");
         Assert(readme.Contains("[Admon](https://admon.me)", StringComparison.Ordinal) && readme.Contains("Both updater projects are MIT licensed", StringComparison.Ordinal), "README displays Admon credit and both updater licences");
         string tailscaleUpdateDialogXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "TailscaleUpdateDialog.xaml"));
         string adGuardUpdateDialogXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AdGuardHomeUpdateDialog.xaml"));
@@ -171,10 +194,77 @@ static class Program
         Console.WriteLine("AdGuard Home maintenance harness: PASS");
         return 0;
     }
+
+    static async Task VerifyAdGuardAuthenticationRecoveryStateAsync()
+    {
+        var token = new AdGuardTokenState();
+        token.Set("session-a");
+        Assert(token.TryInvalidate("session-a"), "rejected cached token invalidated");
+        Assert(token.Current is null, "invalidated token cleared");
+        token.Set("session-b");
+        Assert(!token.TryInvalidate("session-a"), "late rejection cannot invalidate newer token");
+        Assert(token.Current == "session-b", "new token survives a late rejection");
+        Assert(AdGuardConnectionRecoveryPolicy.ShouldRetry(AdGuardAvailabilityState.Unavailable), "temporary unavailability is retried");
+        Assert(!AdGuardConnectionRecoveryPolicy.ShouldRetry(AdGuardAvailabilityState.AuthenticationFailed), "authentication failure is not automatically retried");
+        Assert(AdGuardConnectionRecoveryPolicy.Delays.Count is >= 5 and <= 8, "recovery retry count is bounded");
+        int attempts = 0;
+        int waits = 0;
+        bool recovered = await AdGuardConnectionRecoveryPolicy.RunAsync((attempt, _) =>
+        {
+            attempts++;
+            return Task.FromResult(attempt == 3
+                ? AdGuardConnectionRecoveryPolicy.AttemptResult.Recovered
+                : AdGuardConnectionRecoveryPolicy.AttemptResult.Retry);
+        }, CancellationToken.None, (_, _) =>
+        {
+            waits++;
+            return Task.CompletedTask;
+        });
+        Assert(recovered && attempts == 3 && waits == 3, "late dependency or temporary outage recovers without Settings");
+
+        for (int startup = 0; startup < 10; startup++)
+        {
+            int unavailableAttempts = startup % 4;
+            int startupAttempts = 0;
+            bool startupRecovered = await AdGuardConnectionRecoveryPolicy.RunAsync((_, _) =>
+            {
+                int current = startupAttempts++;
+                return Task.FromResult(current < unavailableAttempts
+                    ? AdGuardConnectionRecoveryPolicy.AttemptResult.Retry
+                    : AdGuardConnectionRecoveryPolicy.AttemptResult.Recovered);
+            }, CancellationToken.None, (_, _) => Task.CompletedTask);
+            Assert(startupRecovered && startupAttempts == unavailableAttempts + 1,
+                $"deterministic cold-start recovery scenario {startup + 1}");
+        }
+
+        attempts = 0;
+        recovered = await AdGuardConnectionRecoveryPolicy.RunAsync((_, _) =>
+        {
+            attempts++;
+            return Task.FromResult(AdGuardConnectionRecoveryPolicy.AttemptResult.Stop);
+        }, CancellationToken.None, (_, _) => Task.CompletedTask);
+        Assert(!recovered && attempts == 1, "persistent authentication failure stops without credential storm");
+
+        using CancellationTokenSource shutdown = new();
+        shutdown.Cancel();
+        await AssertThrowsAsync<OperationCanceledException>(async () =>
+            await AdGuardConnectionRecoveryPolicy.RunAsync((_, _) =>
+                    Task.FromResult(AdGuardConnectionRecoveryPolicy.AttemptResult.Retry),
+                shutdown.Token,
+                (_, _) => Task.CompletedTask), "shutdown cancels recovery before another attempt");
+        Console.WriteLine("AdGuard startup authentication recovery fixtures: PASS");
+    }
     static void Assert(bool condition, string name) { if (!condition) throw new InvalidOperationException($"Failed: {name}"); }
     static void AssertThrows<TException>(Action action, string name) where TException : Exception
     {
         try { action(); }
+        catch (TException) { return; }
+        throw new InvalidOperationException($"Failed: {name}");
+    }
+
+    static async Task AssertThrowsAsync<TException>(Func<Task> action, string name) where TException : Exception
+    {
+        try { await action(); }
         catch (TException) { return; }
         throw new InvalidOperationException($"Failed: {name}");
     }

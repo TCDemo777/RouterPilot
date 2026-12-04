@@ -53,6 +53,9 @@ public partial class PluginPackagesViewModel : ObservableObject
     private string indexStatus = "Unknown";
 
     [ObservableProperty]
+    private string installedStatus = "Unknown";
+
+    [ObservableProperty]
     private string indexFreshness = "Freshness unknown";
 
     [ObservableProperty]
@@ -79,18 +82,22 @@ public partial class PluginPackagesViewModel : ObservableObject
                 "Available" when Packages.Count == 0 => "The router did not report any packages.",
                 "Stale" when Packages.Count == 0 => "Package information is stale and no package list is available.",
                 "Unavailable" => "Package information is unavailable. Use Refresh to try again.",
+                "Unsupported" => "Package inventory is not supported by this router.",
+                "Permission denied" => "RouterPilot could not read package inventory because permission was denied.",
+                "Discovery failed" => "The package manager returned incomplete information.",
                 "Unknown" => "Package information has not loaded yet.",
                 _ when PackagesView.IsEmpty => "No packages match the current filter or search.",
                 _ => string.Empty
             };
 
     public bool ShowEmptyMessage => !IsLoading && PackagesView.IsEmpty;
-    public string InstalledCountDisplay => HasPackageCounts ? InstalledCount.ToString("N0") : "—";
-    public string AvailableCountDisplay => HasPackageCounts ? AvailableCount.ToString("N0") : "—";
+    public string InstalledCountDisplay => HasInstalledCount ? InstalledCount.ToString("N0") : "—";
+    public string AvailableCountDisplay => HasIndexCount ? AvailableCount.ToString("N0") : "—";
     // Installed packages can be read even when the remote repository index is
     // unavailable, so counts are governed by the returned snapshot, not index
     // availability alone.
-    private bool HasPackageCounts => IndexStatus is "Available" or "Stale";
+    private bool HasInstalledCount => InstalledStatus is "Available" or "Stale";
+    private bool HasIndexCount => IndexStatus is "Available" or "Stale";
 
     public bool CanInstall =>
         !IsOperating &&
@@ -178,6 +185,8 @@ public partial class PluginPackagesViewModel : ObservableObject
         NotifyEmptyState();
     }
 
+    partial void OnInstalledStatusChanged(string value) => OnPropertyChanged(nameof(InstalledCountDisplay));
+
     partial void OnHasOperationFailureChanged(bool value) =>
         OnPropertyChanged(nameof(OperationAttention));
 
@@ -233,13 +242,8 @@ public partial class PluginPackagesViewModel : ObservableObject
             UpdatesCount =
                 snapshot.UpgradableCount?.ToString("N0") ?? "—";
 
-            IndexStatus = snapshot.InventoryStatus switch
-            {
-                PluginInventoryAvailability.Available => "Available",
-                PluginInventoryAvailability.Stale => "Stale",
-                PluginInventoryAvailability.Unavailable => "Unavailable",
-                _ => "Unknown"
-            };
+            InstalledStatus = StatusText(snapshot.InstalledStatus);
+            IndexStatus = StatusText(snapshot.IndexStatus);
 
             IndexFreshness =
                 snapshot.IndexFreshness == PluginInventoryFreshness.Known
@@ -248,7 +252,7 @@ public partial class PluginPackagesViewModel : ObservableObject
 
             StatusMessage = snapshot.InstalledError ??
                 (snapshot.AvailableError is not null && snapshot.InstalledCount > 0
-                    ? $"Read {snapshot.InstalledCount:N0} installed packages. Package repository index is unavailable."
+                    ? $"Read {snapshot.InstalledCount:N0} installed packages. {snapshot.AvailableError}"
                     : snapshot.AvailableError ?? snapshot.UpgradableError ?? $"Read {Packages.Count:N0} packages from the router.");
 
             PackagesView.Refresh();
@@ -268,6 +272,7 @@ public partial class PluginPackagesViewModel : ObservableObject
                     "Plug-in information is currently unavailable.");
 
             IndexStatus = "Unavailable";
+            InstalledStatus = "Unavailable";
         }
         finally
         {
@@ -276,6 +281,17 @@ public partial class PluginPackagesViewModel : ObservableObject
             NotifyActionState();
         }
     }
+
+    private static string StatusText(PluginInventoryAvailability status) => status switch
+    {
+        PluginInventoryAvailability.Available => "Available",
+        PluginInventoryAvailability.Stale => "Stale",
+        PluginInventoryAvailability.Unavailable => "Unavailable",
+        PluginInventoryAvailability.Unsupported => "Unsupported",
+        PluginInventoryAvailability.PermissionDenied => "Permission denied",
+        PluginInventoryAvailability.Failed => "Discovery failed",
+        _ => "Not loaded"
+    };
 
     [RelayCommand(CanExecute = nameof(CanInstall))]
     private Task InstallAsync() =>

@@ -34,6 +34,7 @@ namespace RouterPilot.ViewModels
         private readonly bool _clientProfileStoreReliable;
         private DateTime _lastProfileSaveUtc = DateTime.MinValue;
         private readonly List<ClientInfo> _allClients = new();
+        private HashSet<string> _currentOnlineIdentityKeys = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, WifiClientInfo> _liveClientLookup =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<ClientActivityItem>> _clientActivityHistory =
@@ -133,13 +134,14 @@ namespace RouterPilot.ViewModels
         public int TotalClientCount => totalClientCount;
         public int VisibleClientCount => visibleClientCount;
         public string ClientCountText => $"Showing {VisibleClientCount:N0} of {TotalClientCount:N0} {(TotalClientCount == 1 ? "client" : "clients")}";
-        public int CurrentDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count : 0;
-        public int WifiDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.IsWifiConnection) : 0;
-        public int EthernetDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.IsEthernetConnection) : 0;
-        public int UnknownConnectionDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => !client.IsWifiConnection && !client.IsEthernetConnection) : 0;
-        public int FavouriteDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.IsFavorite) : 0;
-        public int MonitoredDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.MonitorAvailability) : 0;
-        public int ReviewDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? _allClients.Count(client => client.NeedsReview) : 0;
+        private IReadOnlyList<ClientInfo> CurrentOnlineClients => ClientPresenceProjection.SelectOnline(_allClients, _currentOnlineIdentityKeys);
+        public int CurrentDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count : 0;
+        public int WifiDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count(client => client.IsWifiConnection) : 0;
+        public int EthernetDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count(client => client.IsEthernetConnection) : 0;
+        public int UnknownConnectionDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count(client => !client.IsWifiConnection && !client.IsEthernetConnection) : 0;
+        public int FavouriteDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count(client => client.IsFavorite) : 0;
+        public int MonitoredDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count(client => client.MonitorAvailability) : 0;
+        public int ReviewDeviceCount => _hasCurrentAuthoritativeClientSnapshot ? CurrentOnlineClients.Count(client => client.NeedsReview) : 0;
         public string OnlineDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? CurrentDeviceCount.ToString("N0") : "—";
         public string WifiDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? WifiDeviceCount.ToString("N0") : "—";
         public string EthernetDeviceCountDisplay => _hasCurrentAuthoritativeClientSnapshot ? EthernetDeviceCount.ToString("N0") : "—";
@@ -231,7 +233,7 @@ namespace RouterPilot.ViewModels
             _displayNames.Changed += (_, _) =>
             {
                 ApplyConfiguredNames();
-                if (_allClients.Count > 0) _clientInventoryState.Update(_allClients);
+                if (_hasCurrentAuthoritativeClientSnapshot) _clientInventoryState.Update(ClientPresenceProjection.SelectOnline(_allClients, _currentOnlineIdentityKeys));
                 OnPropertyChanged(nameof(ClientNameSourceAvailabilityHint));
             };
 
@@ -335,7 +337,13 @@ namespace RouterPilot.ViewModels
                 // only means no matching client data was returned.
                 AdGuardDataAvailability = _adGuardAvailabilityService.State;
 
-                List<ClientInfo> clients = BuildRouterClients(liveClients);
+                HashSet<string> currentWifiMacs = wifiNetworks
+                    .SelectMany(network => network.Clients)
+                    .Select(client => LanClientClassifier.NormalizeMac(client.MacAddress))
+                    .Where(mac => mac.Length == 12)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> liveIdentityKeys = ClientPresenceProjection.GetLiveIdentityKeys(liveClients.Select(item => new ClientInfo { MacAddress = item.MacAddress, IpAddress = item.IpAddress }));
+                List<ClientInfo> clients = BuildRouterClients(liveClients, currentWifiMacs);
                 // The Network Map also uses current DHCP leases as device
                 // observations. Keep that authoritative source in the Clients
                 // inventory so a map identity can always resolve to the same
@@ -365,6 +373,7 @@ namespace RouterPilot.ViewModels
                 foreach (ClientInfo client in clients)
                 {
                     ApplyLiveConnectionDetails(client, liveClients);
+                    ApplyLastKnownAttachment(client, liveIdentityKeys);
                     EnrichClient(client);
                     client.AutomaticName = client.Name;
                     if (client.AdGuardDataAvailability == AdGuardAvailabilityState.Available)
@@ -379,8 +388,9 @@ namespace RouterPilot.ViewModels
 
                 _allClients.Clear();
                 _allClients.AddRange(clients);
+                _currentOnlineIdentityKeys = liveIdentityKeys;
                 _hasCurrentAuthoritativeClientSnapshot = true;
-                _clientInventoryState.Update(_allClients);
+                _clientInventoryState.Update(ClientPresenceProjection.SelectOnline(_allClients, _currentOnlineIdentityKeys));
                 _clientInventoryCoordinator.MarkAuthoritativelyLoaded();
 
                 ApplyConfiguredNames();
@@ -463,7 +473,7 @@ namespace RouterPilot.ViewModels
             _ => "DNS activity is unavailable because AdGuard Home is not running or cannot be reached. Router client information remains available."
         };
 
-        private static List<ClientInfo> BuildRouterClients(IEnumerable<WifiClientInfo> liveClients)
+        private static List<ClientInfo> BuildRouterClients(IEnumerable<WifiClientInfo> liveClients, ISet<string> currentWifiMacs)
         {
             return liveClients
                 .Where(client => ClientIdentity.NormalizeMac(client.MacAddress).Length == 12 || HasUsefulValue(client.IpAddress))
@@ -480,7 +490,12 @@ namespace RouterPilot.ViewModels
                     MacAddress = client.MacAddress,
                     IpAddress = client.IpAddress,
                     WifiNetwork = client.Ssid,
-                    ConnectionType = client.Band,
+                    ConnectionType = LanClientClassifier.Classify(client.MacAddress, currentWifiMacs, client.Interface) switch
+                    {
+                        LanConnectionType.Wired => "Ethernet",
+                        LanConnectionType.WiFi => HasUsefulValue(client.Band) ? client.Band : "Wi-Fi",
+                        _ => "Unknown"
+                    },
                     SignalStrength = client.Signal,
                     LiveInterface = client.Interface,
                     WifiRadio = client.Radio,
@@ -523,6 +538,16 @@ namespace RouterPilot.ViewModels
                 });
                 knownMacs.Add(mac);
             }
+        }
+
+        private void ApplyLastKnownAttachment(ClientInfo client, IReadOnlySet<string> liveIdentityKeys)
+        {
+            string mac = ClientIdentity.NormalizeHexMac(client.MacAddress);
+            _clientProfiles.TryGetValue(mac, out ClientProfile? profile);
+            ClientAttachmentPresentation.ApplyLastKnown(
+                client,
+                profile,
+                liveIdentityKeys.Contains(ClientPresenceProjection.GetIdentityKey(client)));
         }
 
         private static void ApplyAdGuardEnrichment(
@@ -1858,7 +1883,7 @@ namespace RouterPilot.ViewModels
             // All Clients is built exclusively from the current live-router
             // snapshot. Known Clients use the same snapshot for correlation;
             // persisted known records absent from it are offline.
-            if (!IsKnownDevicesMode) return _allClients.Contains(client);
+            if (!IsKnownDevicesMode) return _currentOnlineIdentityKeys.Contains(ClientPresenceProjection.GetIdentityKey(client));
             string key = ClientIdentity.NormalizeHexMac(client.MacAddress);
             return key.Length == 12 && _clientInventoryState.Snapshot.ContainsKey(key);
         }

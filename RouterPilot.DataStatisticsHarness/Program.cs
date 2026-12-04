@@ -646,6 +646,11 @@ sealed class HarnessActiveRouterContext : IActiveRouterContext
 
     public RouterProfile CurrentProfile => _profile;
     public string CurrentProfileId => _profile.Id;
+    public bool TryGetCurrentProfileId(out string profileId)
+    {
+        profileId = _profile.Id;
+        return !string.IsNullOrWhiteSpace(profileId);
+    }
     public long Version { get; private set; }
     public void InvalidateSession() => Version++;
 

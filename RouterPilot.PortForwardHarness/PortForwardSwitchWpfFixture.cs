@@ -32,6 +32,9 @@ internal static class PortForwardSwitchWpfFixture
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(Load("Themes/DesignSystem.xaml"));
         app.Resources.MergedDictionaries.Add(Load("Themes/DarkTheme.xaml"));
+        VerifyTooltipTheme(app, "DarkTheme.xaml", "#FF22262F", "#FFF1F5F9", "#FF343A46");
+        VerifyTooltipTheme(app, "LightTheme.xaml", "#FFFFFFFF", "#FF0F172A", "#FFE2E8F0");
+        VerifyTooltipTheme(app, "DarkTheme.xaml", "#FF22262F", "#FFF1F5F9", "#FF343A46");
 
         var rule = Rule(false);
         var rules = new System.Collections.ObjectModel.ObservableCollection<PortForwardRuleInfo> { rule };
@@ -101,6 +104,30 @@ internal static class PortForwardSwitchWpfFixture
         PortForwardMultiRowWpfFixture.RunSta(app);
         app.Shutdown();
         Console.WriteLine("Rendered WPF switch fixture passed: false→true→refresh→false→refresh; track and thumb verified; no click command from programmatic publication.");
+    }
+
+    private static void VerifyTooltipTheme(Application app, string themeFile,
+        string expectedBackground, string expectedForeground, string expectedBorder)
+    {
+        app.Resources.MergedDictionaries.Clear();
+        app.Resources.MergedDictionaries.Add(Load("Themes/DesignSystem.xaml"));
+        app.Resources.MergedDictionaries.Add(Load($"Themes/{themeFile}"));
+
+        var tooltip = new ToolTip
+        {
+            Content = "Enable forwarding rule",
+            Style = (Style)app.FindResource(typeof(ToolTip))
+        };
+        tooltip.ApplyTemplate();
+        Check(tooltip.Background is SolidColorBrush background && background.Color == (Color)ColorConverter.ConvertFromString(expectedBackground),
+            $"{themeFile} tooltip background did not resolve to the theme surface.");
+        Check(tooltip.BorderBrush is SolidColorBrush borderBrush && borderBrush.Color == (Color)ColorConverter.ConvertFromString(expectedBorder),
+            $"{themeFile} tooltip border did not resolve to the theme border.");
+        Check(tooltip.Foreground is SolidColorBrush foreground && foreground.Color == (Color)ColorConverter.ConvertFromString(expectedForeground),
+            $"{themeFile} tooltip text did not resolve to the theme primary foreground.");
+        Check(tooltip.Template is not null, "The application tooltip template was not applied.");
+        Check(tooltip.MaxWidth == 340 && tooltip.Padding.Left <= 10 && tooltip.Padding.Top <= 7,
+            "Tooltip dimensions exceeded the compact application style.");
     }
 
     private static ResourceDictionary Load(string relativePath) => new()

@@ -24,6 +24,12 @@ var wifiDashboard = new DashboardViewModel();
 wifiDashboard.UpdateWifiRadios([activeWifi, inactiveWifi, unknownWifi]);
 Require(wifiDashboard.WifiNetworks.Count == 3 && wifiDashboard.ActiveWifiNetworkCount == 1,
     "disabled and configured networks remain manageable but do not count as active");
+var unconfiguredRouter = new UnconfiguredActiveRouterContext();
+var firstRunDashboard = new DashboardViewModel(
+    clientInventory: new ClientInventoryState(),
+    activeRouter: unconfiguredRouter);
+Require(firstRunDashboard.CurrentDeviceSnapshot.State == OverviewCurrentDeviceSnapshotState.Waiting,
+    "first-run dashboard construction tolerates the absence of an active router profile");
 Require(!inactiveWifi.IsOperational && !unknownWifi.IsOperational && unknownWifi.StatusDisplay == RouterPilotStatusPresentation.NotAvailable,
     "unknown configured state is distinct from operational state");
 WifiExperienceSnapshot wifiSummary = WifiExperienceProjection.Create(
@@ -1163,4 +1169,18 @@ sealed class FakeSqmManagementService : ISqmManagementService
         ApplyCount++;
         return Task.FromResult(_applyResult);
     }
+}
+
+
+sealed class UnconfiguredActiveRouterContext : IActiveRouterContext
+{
+    public RouterProfile CurrentProfile => throw new InvalidOperationException("No active router profile is configured.");
+    public string CurrentProfileId => throw new InvalidOperationException("No active router profile is configured.");
+    public bool TryGetCurrentProfileId(out string profileId)
+    {
+        profileId = string.Empty;
+        return false;
+    }
+    public long Version => 0;
+    public void InvalidateSession() { }
 }

@@ -74,16 +74,14 @@ internal static class Program
             Require(viewModel.EventsView.Cast<ActivityLogEntry>().Count() == 1, "All activity should exclude developer diagnostics and deduplicate operation history.");
             viewModel.SelectedQuickFilter = "Notifications";
             Require(viewModel.EventsView.Cast<ActivityLogEntry>().Single().HasNotification, "Notifications filter omitted the correlated notification.");
-            viewModel.SelectedCategory = "Maintenance";
+            viewModel.SetNavigationFilters("Notifications", "Maintenance");
             Require(viewModel.EventsView.Cast<ActivityLogEntry>().Count() == 1, "Category and quick filters did not combine.");
-            viewModel.SelectedQuickFilter = "Dev only";
-            viewModel.SelectedCategory = "Network";
-            viewModel.SelectedSeverity = "Error";
+            viewModel.SetNavigationFilters("Dev only", "Network");
+            viewModel.SeverityOptions.Single(option => option.Name == "Error").IsOn = true;
             Require(viewModel.EventsView.Cast<ActivityLogEntry>().Single().IsDeveloperEntry, "Dev-only severity/category filtering failed.");
-            viewModel.SelectedQuickFilter = "Everything";
-            viewModel.SelectedCategory = "All categories";
-            viewModel.SelectedSeverity = "All levels";
-            Require(viewModel.EventsView.Cast<ActivityLogEntry>().Count() == 2, "Everything filter omitted a source class.");
+            viewModel.SetNavigationFilters("All activity", null);
+            viewModel.IncludeDeveloperMessages = true;
+            Require(viewModel.EventsView.Cast<ActivityLogEntry>().Count() == 2, "Including developer messages omitted a source class.");
 
             viewModel.IsLive = false;
             int visibleBeforePause = viewModel.EventsView.Cast<ActivityLogEntry>().Count();

@@ -35,7 +35,8 @@ internal sealed class SingleInstanceCoordinator : IAsyncDisposable, IDisposable
 
     public static bool TryAcquire(
         Action activationRequested,
-        out SingleInstanceCoordinator? coordinator)
+        out SingleInstanceCoordinator? coordinator,
+        bool signalExistingInstance = true)
     {
         coordinator = null;
         EventWaitHandle? activationEvent = null;
@@ -74,7 +75,8 @@ internal sealed class SingleInstanceCoordinator : IAsyncDisposable, IDisposable
             {
                 try
                 {
-                    activationEvent?.Set();
+                    if (signalExistingInstance)
+                        activationEvent?.Set();
                 }
                 catch (Exception ex) when (
                     ex is ObjectDisposedException or UnauthorizedAccessException)
@@ -107,14 +109,14 @@ internal sealed class SingleInstanceCoordinator : IAsyncDisposable, IDisposable
         if (_activationEvent is null)
             return;
 
-        WaitHandle[] handles =
-        {
-            _activationEvent,
-            _listenerCancellation.Token.WaitHandle
-        };
-
         try
         {
+            WaitHandle[] handles =
+            {
+                _activationEvent,
+                _listenerCancellation.Token.WaitHandle
+            };
+
             while (!_listenerCancellation.IsCancellationRequested)
             {
                 int signalled = WaitHandle.WaitAny(handles);
@@ -179,10 +181,6 @@ internal sealed class SingleInstanceCoordinator : IAsyncDisposable, IDisposable
         try
         {
             _activationEvent?.Set();
-            _listenerTask?.GetAwaiter().GetResult();
-        }
-        catch (OperationCanceledException)
-        {
         }
         catch (ObjectDisposedException)
         {

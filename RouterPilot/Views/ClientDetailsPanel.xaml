@@ -1,0 +1,836 @@
+﻿<UserControl x:Class="RouterPilot.Views.ClientDetailsPanel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:RouterPilot.Converters" Background="{DynamicResource Brush.SurfaceMuted}">
+    <UserControl.Resources>
+        <local:WidthBelowConverter x:Key="WidthBelowConverter"/>
+        <Style x:Key="CardStyle"
+               TargetType="Border"
+               BasedOn="{StaticResource Card.Compact}"/>
+
+        <Style x:Key="CopyButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="MinWidth" Value="42"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+
+        <Style x:Key="RankingList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+
+        <Style x:Key="RankingItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  CanContentScroll="False"
+                  PanningMode="VerticalOnly">
+        <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="16"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="16"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="16"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button MinWidth="112" Height="36" Margin="0,0,10,0"
+                        Style="{DynamicResource Button.Secondary}"
+                        Command="{Binding MarkKnownCommand}"
+                        Content="Mark as known"
+                        Visibility="{Binding NeedsReview, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <Button MinWidth="100" Height="36" Margin="0,0,10,0"
+                        Command="{Binding RefreshCommand}" Content="Refresh"/>
+                <Button MinWidth="112" Height="36" Margin="0,0,10,0"
+                        Style="{DynamicResource Button.Secondary}"
+                        Command="{Binding CopyDetailsCommand}" Content="Copy details"/>
+                <Button MinWidth="100" Height="36"
+                        Command="{Binding TogglePauseCommand}" Content="{Binding PauseButtonText}"/>
+            </StackPanel>
+            <StackPanel>
+                <TextBlock FontSize="27" FontWeight="Bold" Foreground="{DynamicResource Brush.TextPrimary}"
+                           Text="{Binding ClientName}"/>
+                <TextBlock Margin="0,5,0,0" Foreground="{DynamicResource Brush.TextSecondary}"
+                           ToolTip="{Binding ActivityAvailabilityToolTip}"
+                           Text="{Binding DnsActivityHeaderText}"/>
+                <Grid Margin="0,3,0,0" MinHeight="32">
+                    <TextBlock FontSize="12" Foreground="{DynamicResource Brush.TextMuted}"
+                               ToolTip="{Binding ActivityAvailabilityToolTip}"
+                               Text="{Binding DnsActivityAvailabilityMessage}"
+                               TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Hidden"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DnsActivityContextVisible}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </StackPanel>
+        </DockPanel>
+
+        <Grid Grid.Row="2" x:Name="TopSummaryGrid">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.05*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource CardStyle}">
+                        <Style.Triggers>
+                            <DataTrigger Value="True" Binding="{Binding ActualWidth, ElementName=TopSummaryGrid, Converter={StaticResource WidthBelowConverter}, ConverterParameter=1000}">
+                                <Setter Property="Grid.ColumnSpan" Value="3"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="42"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="3"
+                                Padding="8,3"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource Brush.SurfaceMuted}"
+                                CornerRadius="9">
+                            <TextBlock FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{Binding CurrentPresenceStatusColour}"
+                                       Text="{Binding CurrentPresenceStatus}"/>
+                        </Border>
+                        <Border Grid.Column="0" Width="42" Height="42"
+                                Background="{DynamicResource Brush.PrimarySubtle}" CornerRadius="21">
+                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="18" Foreground="{DynamicResource Brush.Primary}" Text="&#xE716;"/>
+                        </Border>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}"
+                                       Text="CLIENT IDENTITY"/>
+                            <TextBlock Margin="0,3,0,0" FontSize="15" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" Text="{Binding ClientName}"/>
+                            <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                       Text="{Binding ConnectionType, StringFormat=Connection: {0}}"/>
+                            <TextBlock Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                       Text="{Binding DeviceType}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Expander Grid.Row="2" IsExpanded="False">
+                        <Expander.Header>
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}"
+                                       Text="TECHNICAL DETAILS &amp; IDENTITY"/>
+                        </Expander.Header>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding IpAddressLabel}"/>
+                            <Grid Margin="0,4,0,0" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding IpAddressToolTip}"
+                                           Text="{Binding IpAddress}"/>
+                                <Button Grid.Column="2" Style="{StaticResource CopyButtonStyle}"
+                                        Command="{Binding CopyIpCommand}" Content="Copy"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="MAC ADDRESS"/>
+                            <Grid Margin="0,4,0,0" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding MacAddress}"
+                                           Text="{Binding MacAddress}"/>
+                                <Button Grid.Column="2" Style="{StaticResource CopyButtonStyle}"
+                                        Command="{Binding CopyMacCommand}" Content="Copy"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+                    </Expander>
+
+                    <Border Grid.Row="3" Height="1" VerticalAlignment="Center"
+                            Background="{DynamicResource Brush.Border}"/>
+
+                    <Grid Grid.Row="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="1.15*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="1.15*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                        <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding ConnectionLabel}"/>
+                        <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding ConnectionToolTip}" Text="{Binding ConnectionSummary}"/>
+                        <StackPanel Margin="0,5,0,0" Visibility="{Binding IsWifiConnection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding WifiRadio, StringFormat=Radio: {0}}"/>
+                            <TextBlock Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding WifiChannel, StringFormat=Channel: {0}}"/>
+                            <TextBlock Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding WifiChannelWidth, StringFormat=Width: {0}}"/>
+                        </StackPanel>
+                        <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource Brush.TextSecondary}"
+                                   Text="{Binding SignalSummary}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasSignal}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasDhcpDetails}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="DHCP"/>
+                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding DhcpSummary}"/>
+                            <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding DhcpLeaseStatus, StringFormat=Lease: {0}}"
+                                       TextWrapping="Wrap" ToolTip="A reservation is configuration context; an active lease is current router state."/>
+                            <StackPanel Margin="0,5,0,0" Visibility="{Binding HasDhcpAddressPresentation, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding DhcpAddressLabel}"/>
+                                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DhcpIpAddress}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,5,0,0" Visibility="{Binding HasDhcpReservation, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="RESERVATION"/>
+                                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DhcpReservation}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,5,0,0" Visibility="{Binding HasCurrentReservedAddressMismatch, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="CURRENT ADDRESS"/>
+                                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DhcpCurrentAddress}"/>
+                                <TextBlock Margin="0,4,0,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="RESERVED ADDRESS"/>
+                                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DhcpReservedAddress}"/>
+                            </StackPanel>
+                            <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource Brush.TextSecondary}"
+                                       TextWrapping="Wrap" Text="{Binding DhcpLeaseRemaining, StringFormat=Lease remaining: {0}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasDhcpLeaseRemaining}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                            </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource Brush.TextSecondary}"
+                                       TextWrapping="Wrap" Text="{Binding DhcpLeaseExpiry, StringFormat=Lease expiry: {0}}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="4">
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="OBSERVED"/>
+                            <StackPanel Margin="0,4,0,0">
+                                <TextBlock Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Text="First observed"/>
+                                <TextBlock TextWrapping="Wrap" Text="{Binding FirstObserved}"/>
+                                <TextBlock Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Text="Last seen by RouterPilot" ToolTip="Last successful authoritative observation by RouterPilot; unobserved time is not inferred."/>
+                                <TextBlock TextWrapping="Wrap" Text="{Binding LastSeenByRouterPilot}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="5" Height="1" VerticalAlignment="Center"
+                            Background="{DynamicResource Brush.Border}"/>
+
+                    <Grid Grid.Row="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="1" MinWidth="110" Height="32"
+                                Style="{DynamicResource Button.Secondary}"
+                                Foreground="{DynamicResource Brush.Danger}"
+                                Command="{Binding ClearProfileCommand}" Content="Clear Profile"/>
+                        <Button Grid.Column="3" MinWidth="120" Height="32"
+                                Style="{DynamicResource Button.Primary}"
+                                Command="{Binding SaveProfileCommand}" Content="Save Profile"/>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border>
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource CardStyle}">
+                        <Setter Property="Grid.Column" Value="2"/>
+                        <Style.Triggers>
+                            <DataTrigger Value="True" Binding="{Binding ActualWidth, ElementName=TopSummaryGrid, Converter={StaticResource WidthBelowConverter}, ConverterParameter=1000}">
+                                <Setter Property="Grid.Row" Value="2"/>
+                                <Setter Property="Grid.Column" Value="0"/>
+                                <Setter Property="Grid.ColumnSpan" Value="3"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="AVAILABILITY"/>
+                        <TextBlock Grid.Column="1" Margin="16,0,0,0" FontWeight="SemiBold" Foreground="{Binding CurrentPresenceStatusColour}" Text="{Binding CurrentPresenceStatus}"/>
+                    </Grid>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="OBSERVED ONLINE TODAY"/>
+                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding ObservedOnlineToday}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="CURRENT OBSERVED ONLINE"/>
+                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding CurrentObservedOnline}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="2">
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="LAST OBSERVED"/>
+                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding LastObserved, Mode=OneWay}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="2">
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="LAST OFFLINE"/>
+                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding LastOfflinePeriod}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border Height="1" Margin="0,14,0,10" Background="{DynamicResource Brush.Border}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="RECENT AVAILABILITY"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button Padding="10,3" Style="{DynamicResource Button.Secondary}" Command="{Binding Select24HourRangeCommand}" Content="24H"/>
+                            <Button Margin="6,0,0,0" Padding="10,3" Style="{DynamicResource Button.Secondary}" Command="{Binding Select7DayRangeCommand}" Content="7D"/>
+                        </StackPanel>
+                    </Grid>
+                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding RecentPresence}">
+                        <ItemsControl.Style><Style TargetType="ItemsControl"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding Is24HourRange}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ItemsControl.Style>
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Height="14" Width="{Binding Width}" Margin="0,0,1,0" ToolTip="{Binding ToolTip}" CornerRadius="2">
+                                    <Border.Style>
+                                        <Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers>
+                                            <DataTrigger Binding="{Binding State}" Value="Online"><Setter Property="Background" Value="{DynamicResource Brush.Success}"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding State}" Value="Offline"><Setter Property="Background" Value="{DynamicResource Brush.Warning}"/></DataTrigger>
+                                        </Style.Triggers></Style>
+                                    </Border.Style>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding DailyAvailability}">
+                        <ItemsControl.Style><Style TargetType="ItemsControl"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Is7DayRange}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ItemsControl.Style>
+                        <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,3,0,3" ToolTip="{Binding ToolTip}"><Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="{Binding Day}"/><TextBlock Grid.Column="1" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding Summary}"/><TextBlock Grid.Column="2" Margin="12,0,0,0" FontWeight="SemiBold" Text="{Binding Percentage}"/></Grid></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,5,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding RecentAvailability}" TextWrapping="Wrap"/>
+                    <Button Margin="0,9,0,0" HorizontalAlignment="Left" Style="{DynamicResource Button.Secondary}" Command="{Binding ClearPresenceHistoryCommand}" Content="Clear presence history"/>
+                    <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource Brush.Border}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="VPN ROUTING"/>
+                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding VpnRoutingProfile}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                       Text="{Binding VpnRoutingDetail}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Margin="16,2,0,0" VerticalAlignment="Top" FontWeight="SemiBold"
+                                   Foreground="{Binding VpnRoutingStateColour}" Text="{Binding VpnRoutingState}"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Grid Grid.Row="4" Grid.ColumnSpan="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="TOTAL QUERIES"/>
+                    <TextBlock Margin="0,8,0,3" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource Brush.Primary}"
+                               Text="{Binding DnsTotalQueriesDisplay}"/>
+                    <TextBlock FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding DnsSummaryCaption}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="BLOCKED"/>
+                    <TextBlock Margin="0,8,0,3" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource Brush.Danger}"
+                               Text="{Binding DnsBlockedQueriesDisplay}"/>
+                    <TextBlock FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding DnsBlockSummaryCaption}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="4" Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="BLOCK RATE"/>
+                    <TextBlock Margin="0,8,0,3" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource Brush.Warning}"
+                               Text="{Binding DnsBlockRateDisplay}"/>
+                    <TextBlock FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding ActivityAvailabilityToolTip}" Text="{Binding DnsLastSeenDisplay}"/>
+                </StackPanel>
+            </Border>
+            </Grid>
+        </Grid>
+
+
+        <Border Grid.Row="4" Style="{StaticResource CardStyle}">
+            <StackPanel>
+                <StackPanel Visibility="{Binding HasRelatedPortForwards, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Port forwards"/>
+                        <TextBlock Grid.Column="1" Margin="16,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
+                                   Text="{Binding RelatedPortForwardSummary}"/>
+                    </Grid>
+                    <TextBlock Margin="0,4,0,10" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.TextSecondary}"
+                               Text="Rules are related by their current destination address or configured DHCP reservation."/>
+                    <ItemsControl ItemsSource="{Binding RelatedPortForwards}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,7" Padding="10,8" Background="{DynamicResource Brush.SurfaceMuted}"
+                                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"
+                                                       TextTrimming="CharacterEllipsis" Text="{Binding RuleName}"/>
+                                            <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
+                                                       Text="{Binding ProtocolAndPort}"/>
+                                            <TextBlock Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                                       Text="{Binding AddressContext}"/>
+                                            <TextBlock Margin="0,2,0,0" FontSize="11" Text="{Binding Rule.TargetStatusTitle}"
+                                                       Visibility="{Binding Rule.HasTargetStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Rule.TargetStatusSeverity}" Value="Success"><Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding Rule.TargetStatusSeverity}" Value="Warning"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding Rule.TargetStatusSeverity}" Value="Critical"><Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding Rule.TargetStatusSeverity}" Value="Offline"><Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/></DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Margin="16,1,0,0" VerticalAlignment="Top" FontSize="11" FontWeight="SemiBold"
+                                                   Text="{Binding EnabledDisplay}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Rule.Enabled}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,1,0,14" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}"
+                               Text="{Binding AdditionalRelatedPortForwardCount, StringFormat={}{0} more related rules in Port Forwarding}"
+                               Visibility="{Binding HasAdditionalRelatedPortForwards, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Border Height="1" Margin="0,0,0,14" Background="{DynamicResource Brush.Border}"/>
+                </StackPanel>
+                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Personalise this client"/>
+                <TextBlock Margin="0,4,0,14" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextSecondary}"
+                           Text="Set a friendly display name, category and private notes. These details are stored on this PC and matched by MAC address."/>
+
+                <TextBlock Margin="0,0,0,5" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" Text="DISPLAY NAME"/>
+                <TextBox Height="36" VerticalContentAlignment="Center"
+                         Text="{Binding ProfileNickname, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Margin="0,12,0,5" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" Text="DEVICE CATEGORY"/>
+                <ComboBox Width="280" MaxWidth="360" Height="36" HorizontalAlignment="Left" IsEditable="True"
+                          ItemsSource="{Binding CategoryOptions}"
+                          SelectedItem="{Binding ProfileCategory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                          Text="{Binding ProfileCategory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Margin="0,14,0,5" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" Text="PRIVATE NOTES"/>
+                <TextBox MinHeight="84" MaxHeight="126" AcceptsReturn="True" TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         Text="{Binding ProfileNotes, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="20"/>
+                        <ColumnDefinition Width="1.5*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" Text="FAVOURITE"/>
+                        <CheckBox Margin="0,5,0,0"
+                                  IsChecked="{Binding IsFavorite, Mode=TwoWay}"
+                                  Content="Favourite client"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" Text="MONITOR AVAILABILITY"/>
+                        <CheckBox Margin="0,5,0,0"
+                                  IsChecked="{Binding MonitorAvailability, Mode=TwoWay}"
+                                  Content="Monitor availability"/>
+                        <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextSecondary}"
+                                   Text="Monitoring is based on RouterPilot observations while the app is running."/>
+                        <TextBlock Margin="0,3,0,0" FontSize="12"
+                                   Foreground="{DynamicResource Brush.TextMuted}"
+                                   Text="{Binding AvailabilityMonitoringStatus}"/>
+                    </StackPanel>
+                </Grid>
+
+                <Border Margin="0,16,0,0" Padding="0,14,0,0" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Danger}" Text="FORGET DEVICE"/>
+                            <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}" Text="Remove this device's saved RouterPilot history and preferences. Router configuration is not changed."/>
+                            <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" Text="This device is currently on the network. Disconnect it before forgetting its saved history." Visibility="{Binding IsCurrentlyObserved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Button.Secondary}" Foreground="{DynamicResource Brush.Danger}" Command="{Binding ForgetDeviceCommand}" Content="Forget Device"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="16"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource CardStyle}" MinHeight="285">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <DockPanel LastChildFill="True">
+                            <Border DockPanel.Dock="Right" Padding="8,3" Background="{DynamicResource Brush.PrimarySubtle}" CornerRadius="9">
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Primary}" Text="TOP 5"/>
+                            </Border>
+                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top requested domains"/>
+                        </DockPanel>
+                        <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
+                                   Text="Most frequently requested destinations for this client"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="2">
+                        <TextBlock VerticalAlignment="Center" Text="{Binding RequestedDomainsEmptyMessage}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.EmptyStateMessage}">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasTopDomains}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <ListBox Style="{StaticResource RankingList}"
+                                 ItemContainerStyle="{StaticResource RankingItem}"
+                                 Visibility="{Binding DnsActivityContentAvailable, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                 ItemsSource="{Binding TopDomains}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,13" ToolTip="{Binding Domain}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="7"/>
+                                            <RowDefinition Height="12"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="32"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="24" Height="24" Background="{DynamicResource Brush.PrimarySubtle}" CornerRadius="12" VerticalAlignment="Center">
+                                                <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Brush.Primary}"
+                                                           Text="{Binding Rank}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                       FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding Domain}"/>
+                                            <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.Primary}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
+                                        </Grid>
+                                        <Grid Grid.Row="2">
+                                            <Border Background="{DynamicResource Brush.Border}" CornerRadius="6"/>
+                                            <ProgressBar Height="12" Maximum="100" Value="{Binding Percentage}"
+                                                         Foreground="{DynamicResource Brush.Primary}" Background="Transparent" BorderThickness="0"/>
+                                        </Grid>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource CardStyle}" MinHeight="285">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <DockPanel LastChildFill="True">
+                            <Border DockPanel.Dock="Right" Padding="8,3" Background="{DynamicResource Brush.DangerSubtle}" CornerRadius="9">
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Danger}" Text="TOP 5"/>
+                            </Border>
+                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Top blocked domains"/>
+                        </DockPanel>
+                        <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}"
+                                   Text="Domains stopped most often for this client"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="2">
+                        <TextBlock VerticalAlignment="Center" Text="{Binding BlockedDomainsEmptyMessage}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.EmptyStateMessage}">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasTopBlockedDomains}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <ListBox Style="{StaticResource RankingList}"
+                                 ItemContainerStyle="{StaticResource RankingItem}"
+                                 Visibility="{Binding DnsActivityContentAvailable, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                 ItemsSource="{Binding TopBlockedDomains}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,13" ToolTip="{Binding Domain}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="7"/>
+                                            <RowDefinition Height="12"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="32"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="24" Height="24" Background="{DynamicResource Brush.DangerSubtle}" CornerRadius="12" VerticalAlignment="Center">
+                                                <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Brush.Danger}"
+                                                           Text="{Binding Rank}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                       FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding Domain}"/>
+                                            <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.Danger}" Text="{Binding Count, StringFormat={}{0:N0}}"/>
+                                        </Grid>
+                                        <Grid Grid.Row="2">
+                                            <Border Background="{DynamicResource Brush.DangerSubtle}" CornerRadius="6"/>
+                                            <ProgressBar Height="12" Maximum="100" Value="{Binding Percentage}"
+                                                         Foreground="{DynamicResource Brush.Danger}" Background="Transparent" BorderThickness="0"/>
+                                        </Grid>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="2" Grid.ColumnSpan="3" Style="{StaticResource CardStyle}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Recent DNS Requests"/>
+                        <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Brush.TextMuted}"
+                                   Text="Latest 10 requests"/>
+                    </DockPanel>
+                    <Grid Grid.Row="2">
+                        <TextBlock VerticalAlignment="Center" Text="{Binding RecentQueriesEmptyMessage}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.EmptyStateMessage}">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasRecentQueries}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <DataGrid AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                                  CanUserResizeRows="False" IsReadOnly="True" HeadersVisibility="Column"
+                                  GridLinesVisibility="None" RowHeight="40" AlternatingRowBackground="{DynamicResource Brush.SurfaceMuted}"
+                                  Visibility="{Binding DnsActivityContentAvailable, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                  ItemsSource="{Binding RecentQueries}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Width="155" Header="Time" Binding="{Binding Time}"/>
+                                <DataGridTemplateColumn Width="*" Header="Domain">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Domain}" Text="{Binding Domain}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Width="110" Header="Result">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="10,4" HorizontalAlignment="Left" CornerRadius="10">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsBlocked}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock FontWeight="SemiBold" Text="{Binding Status}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsBlocked}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <TextBlock Grid.Row="7" Margin="2,11,0,0" Foreground="{DynamicResource Brush.TextSecondary}"
+                   Text="{Binding StatusMessage}"/>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

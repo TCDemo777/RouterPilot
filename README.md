@@ -1,122 +1,150 @@
 # RouterPilot
 
-[![Release](https://img.shields.io/github/v/release/TCDemo777/RouterPilot?label=release&sort=semver)](https://github.com/TCDemo777/RouterPilot/releases/latest)
-[![Build](https://img.shields.io/badge/build-verified-brightgreen.svg)](https://github.com/TCDemo777/RouterPilot)
-[![License](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Latest published release](https://img.shields.io/github/v/release/TCDemo777/RouterPilot?label=latest%20published%20release&sort=semver)](https://github.com/TCDemo777/RouterPilot/releases/latest)
+[![v3.0.0 prepared](https://img.shields.io/badge/v3.0.0-prepared-orange.svg)](release-notes-v3.0.0.md)
+[![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](https://github.com/TCDemo777/RouterPilot/releases)
+[![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-Companion for GL.iNet Routers & AdGuard Home
+![RouterPilot project logo](RouterPilot/Assets/RouterPilotLogo.png)
 
-RouterPilot's product direction and engineering contracts are available in the
-[RouterPilot 3.0 Vision](docs/architecture/ROUTERPILOT_3.0_VISION.md) and
-[RouterPilot 3.0 Architecture](docs/architecture/ROUTERPILOT_3.0_ARCHITECTURE.md).
+**Make home-network management understandable.**
 
-## Features
+RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-- Router overview with connection, WAN, public-IP, Wi-Fi, resource, firmware and Network Health status
-- Client inventory, favourites, Known Devices, connection history, client details and direct navigation from search, DHCP, DNS Activity and Network Map
-- Configurable app-wide client naming using detected names, router DHCP reservation names, configured AdGuard Home client names, or deterministic configured-name priority
-- Network management for Wi-Fi, DHCP reservations and port-forwarding rules where supported by the router
-- AdGuard Home protection controls, DNS activity, client DNS context, Insights, filters, blocked services and DNS rewrites
-- Analytics for live and historical WAN, DNS, CPU and memory data, Internet Speed Test history and internet reliability
-- Read-only Data Statistics / DPI application analytics, including per-application device traffic and supported application blocking controls
-- Applications → Plug-ins package management with Installed, Available and Updates inventory, search/filtering, a Selected Package inspector, manual package-index refresh, and guarded package actions
-- GL.iNet VPN management with configured client profiles, live tunnel status, diagnostics and local schedules while RouterPilot is running
-- Event Timeline, Notification Centre, configurable Windows notifications and quiet hours
-- Maintenance hub with separate Router Firmware, AdGuard Home and Tailscale maintenance, diagnostics, safe network-snapshot export and portable `.rpb` backup/restore
-- Secure password storage, SSH host-key verification, HTTPS certificate trust-on-first-use and diagnostic redaction
-- Light, dark and system themes plus notification-area close-to-tray behaviour
+> **Release status:** the latest published GitHub release is [v2.4.6](https://github.com/TCDemo777/RouterPilot/releases/tag/v2.4.6). The v3.0.0 public-testing package and documentation are prepared locally, but v3.0.0 has **not** been published. Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
-## What's new in RouterPilot 2.4.6
+[![Download latest published release](https://img.shields.io/badge/Download-latest%20published%20release-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v2.4.6)
 
-RouterPilot 2.4.6 focuses on WireGuard reliability, safe operational diagnostics, and Private Internet Access (PIA) server management.
+**Built with passion. Improved by the community.**
 
-- PIA Server Management provides explicit Refresh Servers, Apply, Apply & Connect, and Regenerate VPN Server workflows for an authoritatively detected PIA provider setup.
-- Normal VPN controls remain available for compatible non-PIA configurations; advanced provider management is intentionally PIA-specific.
-- Devlog now records safe router/RPC, VPN, PIA, refresh and operation-lifecycle activity without storing credentials or raw RPC payloads.
-- Improved dark and light theme readability for Devlog filters and the PIA location selector.
+## What RouterPilot provides
 
-- Router → SQM now uses the native GL.iNet SQM API where available, with guarded staged controls for enable state, bandwidth limits and queue rule.
-- Router firmware information and checks are now available from Router → Firmware.
-- Client Details now presents clearer connection and device context, including client-specific VPN routing status where available.
-- Settings can now use dedicated AdGuard Home API credentials when they differ from the router login.
-- The blocklist editor and About support area received Light and Dark Mode presentation improvements.
+- **Overview:** current Internet and AdGuard status, connected-device counts, router resources, Network Health, recent activity and live WAN traffic.
+- **Clients & Devices:** current and remembered client inventory, search and filters, friendly names, connection classification, signal quality and a shared device-details experience with available AdGuard statistics.
+- **Wi-Fi:** wireless network and radio information, a signal map using observed RSSI data, and evidence-based recommendations where supported by router telemetry.
+- **Network management:** network map, DHCP leases and reservations, and discovered port-forward rules. Available management actions depend on the router's reported capabilities.
+- **Analytics:** live traffic rates and supported historical WAN, device, DNS and system statistics. Coverage and reporting periods are identified by the application.
+- **DNS & Protection:** one consolidated DNS Query Log, filtering controls, blocked services, protection schedules and supported AdGuard Home settings.
+- **Router & System:** router overview, resource monitoring, firmware information, maintenance actions and specialist package information in Advanced.
+- **Activity & Logs:** one searchable event timeline for application activity, notifications, maintenance and developer diagnostics, with category, severity, history and live-display filters.
+- **VPN and Assigned Devices:** existing router-dependent VPN and device-assignment tools remain available; supported options vary by firmware and configuration.
+- **Light and dark themes**, notification-area behaviour, protected local credentials, diagnostic redaction, and portable backups.
 
-See the [changelog](RouterPilot/CHANGELOG.md) for full details.
+## What's new in RouterPilot 3.0.0
 
-Package changes can affect router stability. Review package details carefully and use trusted package sources; RouterPilot may protect critical packages from mutation.
+Version 3.0 is a major refinement of RouterPilot's network-management experience, with one clearer place for each daily task and more explicit reporting when router data is partial or unavailable. These changes are in the local v3.0.0 release source; the public GitHub release is not published yet.
 
-## Maintenance community tools
+### 🖥️ Overview and system status
 
-Maintenance can check installed and official latest-stable versions of AdGuard Home and Tailscale. Supported update and Tailscale firmware-binary restore workflows run in RouterPilot's visible built-in interactive Maintenance console; RouterPilot never runs them silently or treats opening the console as a successful update.
+- Reorganized the Overview around Internet, AdGuard Home and connected-device summaries.
+- Brought router resources, Network Health, AdGuard statistics, live WAN traffic, attention items and recent activity into the dashboard.
+- Refined the traffic and wireless information panels and removed the redundant vertical Mbps axis title from the Overview throughput chart.
 
-The AdGuard Home and GL.iNet Tailscale updater integrations use independent community tools by [Admon](https://admon.me). They are not maintained by RouterPilot, GL.iNet, AdGuard, or Tailscale. Both updater projects are MIT licensed; RouterPilot remains GPL-3.0-only. See [THIRD_PARTY_NOTICES.txt](RouterPilot/THIRD_PARTY_NOTICES.txt) for attribution and licensing details.
+### 📶 Wi-Fi and device intelligence
 
-## Security
+- Preserved the Wi-Fi radial signal map and iwinfo RSSI acquisition/fallback while making signal, band and client information easier to interpret.
+- Improved the central device inventory, attachment classification, friendly-name handling and identity-safe details navigation.
+- Reused the full device-details experience from Clients & Devices, Wi-Fi and Network Map entry points, including available AdGuard client statistics.
+- Kept current presence distinct from remembered/offline devices and used evidence before classifying a connection as wired.
 
-RouterPilot includes SSH host-key verification, HTTPS certificate trust-on-first-use, Windows DPAPI-protected stored credentials, diagnostic redaction, hardened update URL handling and validated backup/restore archives. See [SECURITY.md](SECURITY.md) for the security model and documented compatibility considerations.
+### 🌐 Network and forwarding
 
-The public repository is [TCDemo777/RouterPilot](https://github.com/TCDemo777/RouterPilot). RouterPilot now uses `%LocalAppData%\RouterPilot`; on first startup it safely copies supported legacy files from `%LocalAppData%\AdGuardTray` without changing or deleting the legacy folder.
+- Refined Network Map navigation and DHCP reservation hostname resolution.
+- Combined GL.iNet and OpenWrt/LuCI forwarding discovery where supported, while distinguishing confirmed empty results from incomplete source coverage.
+- Preserved independent per-rule forwarding switches and capability-aware edit actions.
+
+### 📊 Analytics and DNS protection
+
+- Clarified live rates versus accumulated and historical traffic statistics and kept usage scoped to available data coverage.
+- Consolidated DNS monitoring into **DNS & Protection → Query Log**, retaining query history, search, filters, details and domain policy controls.
+- Retained filtering, blocked services, protection schedules and AdGuard management, with automatic connection recovery for transient startup failures.
+
+### ⚙️ Router & System and Activity & Logs
+
+- Organized router overview, system monitoring, firmware, maintenance and Advanced information, with package inventory under **Router & System → Advanced**.
+- Unified application activity, notifications, maintenance and developer diagnostics in Activity & Logs with combined filters and display-only live-feed pause/resume.
+- Standardized shared typography, tooltips, controls and theme-aware presentation across supported views.
+
+### 🐛 Community feedback corrections
+
+- Added deterministic regression coverage for current device counts, wired/wireless/unknown attachment, offline presence, DHCP names, GL.iNet/OpenWrt forwarding discovery and independent package-index/inventory states.
+- Exact compatibility with the original Flint 2 / GL-MT6000 GL.iNet v4.9.1-op25 report remains unverified on that firmware/configuration.
+
+See the [prepared v3.0.0 release notes](release-notes-v3.0.0.md) for complete details, download filenames and checksums. The notes are not a live GitHub release until the binaries are published.
+
+### Screenshots
+
+No sanitized v3.0 runtime screenshot files are currently available in this checkout. No mock screenshots are used; screenshots will be added after they can be captured and reviewed without exposing local network details.
+
+## Downloads
+
+For a public download today, use the [latest published GitHub release](https://github.com/TCDemo777/RouterPilot/releases/tag/v2.4.6). The v3.0.0 files below are prepared locally and are not available from GitHub until publication. Verify downloaded files with the SHA-256 values published alongside each release.
+
+The prepared v3.0.0 public-testing package contains:
+
+- `RouterPilot-3.0.0-x64.msi` — Windows Installer package.
+- `RouterPilot-v3.0.0-win-x64.zip` — self-contained portable application.
+- `RouterPilot-3.0.0-SHA256.txt` — checksums for both files.
+
+See the [v3.0.0 release notes](release-notes-v3.0.0.md) for feature details and the testing scope.
+
+## Install and get started
+
+1. Download the MSI or portable ZIP from [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/latest).
+2. Install the MSI, or extract the complete portable ZIP to a user-writable folder.
+3. Start RouterPilot and add a router using its address, SSH username and password.
+4. Enable secure password remembering if you want RouterPilot to reconnect on startup.
+5. Use the sidebar to open the network and protection areas available for your router.
+
+RouterPilot stores application data under `%LocalAppData%\RouterPilot`. Stored passwords are protected for the current Windows user using Windows data protection. Supported legacy files are copied from `%LocalAppData%\AdGuardTray` when a corresponding RouterPilot file does not already exist; the legacy folder is not removed. Configuration backups use `.rpb` archives, which are integrity-checked but **not encrypted**. Store backups securely.
+
+The installer uses the existing per-machine installation convention. RouterPilot settings, credentials and schedules are stored separately from the installed program files. The v3.0.0 MSI upgrade path from v2.4.6 should be validated in an isolated Windows environment before relying on it; see the release notes for the exact validation status.
 
 ## Requirements
 
-- Windows 10 version 2004 (build 19041) or later, or Windows 11
-- A supported GL.iNet router reachable over the local network
-- SSH access enabled on the router
-- AdGuard Home installed on the router for DNS filtering, query activity and protection controls
-- Data Statistics application analytics require a router and firmware that expose the required GL.iNet Data Statistics / DPI interface
-- .NET 9 Desktop Runtime when using a framework-dependent build
+- Windows 10 version 2004 (build 19041) or later, or Windows 11, x64.
+- A supported GL.iNet router reachable over the local network.
+- SSH access enabled on the router.
+- AdGuard Home installed for DNS query activity and protection management.
+- Internet access for release/update checks and external resource links.
 
-## Installing and getting started
+The self-contained Windows x64 release includes its .NET runtime. Building or running a framework-dependent development build requires the .NET 9 Desktop Runtime.
 
-1. Download the latest release from [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/latest).
-2. Run the Windows x64 MSI, or extract the portable Windows x64 ZIP.
-3. Launch RouterPilot and enter the router IP address or hostname, SSH username and password.
-4. Keep **Remember password securely** enabled for automatic startup if desired.
-5. Open the dashboard from the notification-area icon.
+## Compatibility and known limitations
 
-User settings are stored under `%LocalAppData%\RouterPilot`. Passwords are protected for the current Windows user. Existing supported settings, notification, client-profile and AdGuard schedule files are copied automatically from `%LocalAppData%\AdGuardTray` when no RouterPilot replacement exists.
+Router APIs and firmware capabilities differ. RouterPilot detects supported interfaces and distinguishes unavailable, unsupported, partial and unknown data where possible; it does not guarantee feature parity across all GL.iNet firmware.
 
-Release assets are published as `RouterPilot-2.4.6-x64.msi` and `RouterPilot-v2.4.6-win-x64.zip`.
+- The original community report used a Flint 2 (GL-MT6000) on GL.iNet v4.9.1-op25. That exact firmware/configuration has not been independently verified for this public testing release unless separately stated in the release evidence.
+- Live counts, wired/wireless classification, DHCP names and forwarding discovery depend on the current authoritative router data. Partial discovery must not be treated as a confirmed empty configuration.
+- Data Statistics/DPI, package inventory/index information, some wireless radio data and some management controls are available only when the router firmware exposes the required interface and permissions.
+- Package inventory and package-index availability are separate capabilities. RouterPilot does not automatically update package feeds or install, remove or upgrade packages.
+- The application has not been certified against every GL.iNet model, firmware, AdGuard Home release, VPN provider or Windows configuration.
 
-## Upgrading
+Report reproducible compatibility problems through [GitHub Issues](https://github.com/TCDemo777/RouterPilot/issues).
 
-Install the latest MSI over an existing RouterPilot installation, or replace the files in a portable installation. Existing `%LocalAppData%\RouterPilot` settings, profiles and supported application data remain in place.
+## Privacy and security
 
-## Compatibility and backups
+RouterPilot operates against the configured router and local AdGuard Home service. It does not add remote telemetry or a hosted logging service. Diagnostic and activity output is intended to be sanitized, but review exported diagnostics before sharing them. Do not attach credentials, private keys, raw backups or personal network data to public issues. See [SECURITY.md](SECURITY.md) and [THIRD_PARTY_NOTICES.txt](RouterPilot/THIRD_PARTY_NOTICES.txt).
 
-Available telemetry and controls vary by router model, GL.iNet firmware, OpenWrt environment and enabled router services. RouterPilot reports supported, unsupported, unavailable and unknown capabilities rather than fabricating values.
-
-VPN profile handling uses generic GL.iNet client-profile contracts. Live Flint 4 validation was not available during development.
-
-RouterPilot backup files use the portable `.rpb` format and can be created or restored from Maintenance. Archives are integrity-checked but are not encrypted, so store them securely.
-
-## Building from source
+## Build from source
 
 ```powershell
 dotnet restore .\RouterPilot.sln
 dotnet build .\RouterPilot.sln -c Release
-dotnet build .\RouterPilot\RouterPilot.csproj -c Release
+dotnet publish .\RouterPilot\RouterPilot.csproj -c Release -r win-x64 --self-contained true -o .\publish\win-x64
 ```
 
-The application executable is `RouterPilot.exe`.
+For the canonical development launch and runtime verification procedure, see `scripts/Start-RouterPilotDevelopment.ps1` and [AGENTS.md](AGENTS.md). The WiX installer project is `RouterPilot.Installer` and uses WiX Toolset 7.
 
-## Support and diagnostics
+## Community and support
 
-The About page includes system information, redacted diagnostics, support logs and export tools. Please remove any information you do not want to share before attaching diagnostics to an issue.
+Thank you to everyone in the GL.iNet community who shares feedback and helps test RouterPilot, including:
 
-Report issues through the [GitHub issue tracker](https://github.com/TCDemo777/RouterPilot/issues).
+- **@pokeefe0001** — detailed community feedback and testing.
+- **@gfondeur** — project contribution.
 
-## ❤️ Support Development
+RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If it makes managing your network a little easier, you can optionally support continued development through [GitHub Sponsors](https://github.com/sponsors/TCDemo777) or [Buy Me a Coffee](https://buymeacoffee.com/tcdemo777). Support is entirely optional; reporting issues, testing and sharing suggestions are appreciated too.
 
-RouterPilot is free and open source under the GNU General Public License v3.0 only (GPL-3.0-only).
+## License and attribution
 
-If you find RouterPilot useful and would like to support its continued development, bug fixes and new features, you can support the project through:
-
-- ❤️ [GitHub Sponsors](https://github.com/sponsors/TCDemo777)
-- ☕ [Buy Me a Coffee](https://buymeacoffee.com/tcdemo777)
-
-Support is completely optional. Using RouterPilot, reporting bugs, suggesting improvements and contributing to the project are all greatly appreciated ways to help.
-
-## Licence
-
-RouterPilot v2.4.6 is released under the GNU General Public License v3.0 only (GPL-3.0-only). Previously distributed versions remain available under the licence terms under which they were originally distributed. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](RouterPilot/THIRD_PARTY_NOTICES.txt) for details.
+RouterPilot is distributed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](RouterPilot/THIRD_PARTY_NOTICES.txt) for the complete license and required third-party attribution. GL.iNet, AdGuard and other product names and trademarks belong to their respective owners.

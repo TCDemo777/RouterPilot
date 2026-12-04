@@ -1,5 +1,47 @@
 # RouterPilot Changelog
 
+## 3.0.0 — Public testing
+
+RouterPilot 3.0 is a new chapter focused on making home-network management understandable. This is a public testing release; capabilities vary by GL.iNet model, firmware, permissions and installed services.
+
+### Product experience
+
+- Refined the Overview with compact Internet, AdGuard Home and connected-device summaries, Network Health, router resources, traffic and recent activity.
+- Reorganized Wi-Fi, Network, Analytics, DNS & Protection, Router & System, Activity & Logs and Settings around clearer management purposes.
+- Added the active router identity and connection state to the global header and removed duplicate router summary presentation.
+- Standardized shared typography, controls, tooltips, responsive card sizing and light/dark theme resources.
+- Reworked Settings → About with dynamic application version information, project resources, community acknowledgements and optional support links.
+
+### Devices, Wi-Fi and network
+
+- Refined the Clients & Devices inventory with current presence and attachment summaries, search, filtering, friendly names and device details.
+- Shared the full device details experience with Network Map and Wi-Fi map entry points, including supported device-specific AdGuard statistics.
+- Retained the Wi-Fi radial map, observed RSSI acquisition and iwinfo fallback; recommendations use measured information.
+- Improved Network Map device interaction and navigation, DHCP reservation-name resolution, and full-width network summary panels.
+- Combined GL.iNet and OpenWrt/LuCI forwarding-rule discovery where supported, with source coverage and independent rule controls.
+
+### Analytics and protection
+
+- Clarified live traffic rates, accumulated usage and capability-dependent historical statistics.
+- Consolidated DNS query monitoring into DNS & Protection → Query Log, preserving history, search, filters, details and current domain policy controls.
+- Retained filtering, blocked services and schedules while improving shared switch and tooltip presentation.
+- Coordinated AdGuard startup authentication and automatic recovery for transient failures without requiring an unchanged Settings Save.
+
+### Router & System and Activity & Logs
+
+- Grouped router overview, system monitoring, firmware, maintenance and specialist package information under Router & System.
+- Distinguished installed package inventory from package-index availability.
+- Consolidated application activity, notifications, maintenance and developer diagnostics into one Activity & Logs timeline with combined filters and display-only pause/resume.
+- Added sanitized startup diagnostics and tightened the canonical development launcher’s single-instance/path verification.
+
+### Community feedback and regression coverage
+
+- Added deterministic fixtures for device presence and attachment classification, reservation naming, forwarding discovery coverage, package capability states and independent Port Forwarding row controls.
+- Expanded regression harness coverage for AdGuard recovery, Activity filters, device navigation, data statistics, Network Health, Port Forwarding, plugin actions and VPN local coordination.
+- Exact Flint 2 / GL-MT6000 GL.iNet v4.9.1-op25 compatibility remains unverified unless tested on that environment.
+
+See [`release-notes-v3.0.0.md`](../release-notes-v3.0.0.md) for the full public testing notes and validation limitations.
+
 ## 2.4.6
 
 ### VPN and WireGuard reliability

@@ -22,6 +22,7 @@ namespace RouterPilot.Views
         private readonly IRouterManagerProvider _routerManagerProvider;
         private readonly ClientInventoryState _clientInventory;
         private readonly IActiveRouterContext _activeRouterContext;
+        private readonly IRouterSwitchCoordinator _routerSwitchCoordinator;
         private readonly IDhcpReservationService _dhcpReservationService;
         private readonly DhcpReservationValidator _dhcpReservationValidator;
         private readonly IPortForwardService _portForwardService;
@@ -42,21 +43,28 @@ namespace RouterPilot.Views
         public NetworkView()
         {
             InitializeComponent();
-            WifiRadialMapControl.ViewDeviceDetailsRequested += async point =>
-            {
-                if (Application.Current.MainWindow is not DashboardWindow dashboard) return;
-                bool opened = await dashboard.NavigateToClientAndOpenDetailsAsync(point.MacAddress);
-                if (!opened && dashboard.IsLoaded)
-                    MessageBox.Show(dashboard,
-                        "This device is no longer in the current router's live device list. Refresh the map and try again.",
-                        "Device no longer available", MessageBoxButton.OK, MessageBoxImage.Information);
-            };
+            WifiRadialMapControl.ViewDeviceDetailsRequested += point =>
+                ShowMapDeviceDetails(point.MacAddress, new ClientInfo
+                {
+                    Name = point.Name,
+                    MacAddress = point.MacAddress,
+                    IpAddress = point.IpAddress,
+                    ConnectionType = point.Band,
+                    WifiNetwork = point.Ssid,
+                    WifiRadio = point.Band,
+                    WifiChannel = point.Channel,
+                    WifiChannelWidth = point.ChannelWidth,
+                    SignalStrength = point.Signal,
+                    LiveInterface = point.Band
+                });
             _routerManagerProvider = ((App)Application.Current).Services
                 .GetRequiredService<IRouterManagerProvider>();
             _clientInventory = ((App)Application.Current).Services
                 .GetRequiredService<ClientInventoryState>();
             _activeRouterContext = ((App)Application.Current).Services
                 .GetRequiredService<IActiveRouterContext>();
+            _routerSwitchCoordinator = ((App)Application.Current).Services
+                .GetRequiredService<IRouterSwitchCoordinator>();
             _dhcpReservationService = ((App)Application.Current).Services
                 .GetRequiredService<IDhcpReservationService>();
             _dhcpReservationValidator = ((App)Application.Current).Services
@@ -114,6 +122,7 @@ namespace RouterPilot.Views
 
         private async void NetworkView_Loaded(object sender, RoutedEventArgs e)
         {
+            _routerSwitchCoordinator.Switched += RouterSwitchCoordinator_Switched;
             AttachPortForwardRuleViewUpdates();
             AttachWifiPresentationUpdates();
             RefreshPortForwardRuleFilter();
@@ -136,6 +145,8 @@ namespace RouterPilot.Views
 
         private void NetworkView_Unloaded(object sender, RoutedEventArgs e)
         {
+            _routerSwitchCoordinator.Switched -= RouterSwitchCoordinator_Switched;
+            CloseMapDeviceDetails();
             DetachPortForwardRuleViewUpdates();
             DetachWifiPresentationUpdates();
         }
@@ -525,17 +536,108 @@ namespace RouterPilot.Views
             catch { MapStatusText.Text = "Network map summary could not be copied."; }
         }
 
-        private async void OpenMapClientDetails_Click(object sender, RoutedEventArgs e)
+        private void OpenMapClientDetails_Click(object sender, RoutedEventArgs e)
         {
             if ((DataContext as DashboardViewModel)?.SelectedMapClient is not LanClientInfo client) return;
-            if (Application.Current.MainWindow is not DashboardWindow dashboard) return;
-            string macAddress = client.MacAddress;
-            if (DataContext is DashboardViewModel vm) vm.SelectedMapClient = null;
-            bool opened = await dashboard.NavigateToClientAndOpenDetailsAsync(macAddress);
-            if (!opened && dashboard.IsLoaded)
-                MessageBox.Show(dashboard,
-                    "This device is no longer in the current router's live device list. Refresh the map and try again.",
-                    "Device no longer available", MessageBoxButton.OK, MessageBoxImage.Information);
+            var fallback = new ClientInfo
+            {
+                Name = client.Name,
+                MacAddress = client.MacAddress,
+                IpAddress = client.IpAddress,
+                ConnectionType = client.ConnectionType,
+                LiveInterface = client.Interface,
+                IsFavorite = false
+            };
+            ShowMapDeviceDetails(client.MacAddress, fallback);
+        }
+
+        private void ShowMapDeviceDetails(string? identity, ClientInfo? mapObservation = null)
+        {
+            string macKey = ClientIdentity.NormalizeMac(identity);
+            if (!ClientIdentity.IsMacKey(macKey) || DataContext is not DashboardViewModel dashboard)
+            {
+                MessageBox.Show(Window.GetWindow(this), "This map item does not have a valid device identity.",
+                    "Device details unavailable", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            string profileId = _activeRouterContext.CurrentProfileId;
+            long contextVersion = _activeRouterContext.Version;
+            if (!DeviceIdentity.TryCreate(macKey, out DeviceIdentity deviceIdentity)) return;
+            DeviceInventorySnapshot inventory = _clientInventory.DeviceSnapshot;
+            ClientInfo? client = null;
+            bool snapshotMatches = string.Equals(inventory.RouterProfileId, profileId, StringComparison.Ordinal) &&
+                inventory.ContextVersion == contextVersion;
+            if (snapshotMatches && inventory.Observations.TryGetValue(deviceIdentity, out DeviceObservation? observation))
+                client = observation.Client;
+
+            if (client is null && mapObservation is not null && ClientIdentity.MacEquals(mapObservation.MacAddress, macKey))
+                client = mapObservation;
+            if (client is null)
+            {
+                LanClientInfo? liveMapClient = dashboard.LanClients.FirstOrDefault(item => ClientIdentity.MacEquals(item.MacAddress, macKey));
+                if (liveMapClient is not null)
+                {
+                    client = new ClientInfo
+                    {
+                        Name = liveMapClient.Name,
+                        MacAddress = liveMapClient.MacAddress,
+                        IpAddress = liveMapClient.IpAddress,
+                        ConnectionType = liveMapClient.ConnectionType,
+                        LiveInterface = liveMapClient.Interface
+                    };
+                }
+            }
+
+            if (client is null || !ClientIdentity.MacEquals(client.MacAddress, macKey) ||
+                _activeRouterContext.Version != contextVersion ||
+                !string.Equals(_activeRouterContext.CurrentProfileId, profileId, StringComparison.Ordinal))
+            {
+                MessageBox.Show(Window.GetWindow(this), "This device is no longer available in the current router context.",
+                    "Device details unavailable", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            MapClientDetailsPanel.InitializeClient(client, allowLiveRefresh: true);
+            MapClientDetailsPanel.CloseRequested -= MapClientDetailsPanel_CloseRequested;
+            MapClientDetailsPanel.CloseRequested += MapClientDetailsPanel_CloseRequested;
+            MapDetailsOverlay.Visibility = Visibility.Visible;
+            MapDetailsOverlay.Focus();
+        }
+
+        private void MapClientDetailsPanel_CloseRequested(object? sender, EventArgs e) => CloseMapDeviceDetails();
+
+        private void CloseMapDeviceDetails()
+        {
+            if (MapDetailsOverlay is null || MapClientDetailsPanel is null) return;
+            MapDetailsOverlay.Visibility = Visibility.Collapsed;
+            MapClientDetailsPanel.CloseRequested -= MapClientDetailsPanel_CloseRequested;
+            MapClientDetailsPanel.ClearClient();
+        }
+
+        private void CloseMapDetails_Click(object sender, RoutedEventArgs e) => CloseMapDeviceDetails();
+
+        private void MapDetailsBackdrop_Click(object sender, MouseButtonEventArgs e)
+        {
+            CloseMapDeviceDetails();
+            e.Handled = true;
+        }
+
+        private void MapDetailsOverlay_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            CloseMapDeviceDetails();
+            e.Handled = true;
+        }
+
+        private void RouterSwitchCoordinator_Switched(object? sender, RouterProfile e)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(CloseMapDeviceDetails), DispatcherPriority.DataBind);
+                return;
+            }
+            CloseMapDeviceDetails();
         }
 
         private void OpenMapRouterDetails_Click(object sender, RoutedEventArgs e)
@@ -793,7 +895,7 @@ namespace RouterPilot.Views
 
         private async void PortForwardSwitch_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true } rule }) return;
+            if (sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true, EnabledStateKnown: true } rule }) return;
             await SetPortForwardEnabledAsync(rule, !rule.Enabled);
         }
 
@@ -801,7 +903,7 @@ namespace RouterPilot.Views
         {
             if (_portForwardMutationInProgress ||
                 DataContext is not DashboardViewModel { PortForwardingMutationAvailable: true, PortForwardIsLoading: false } viewModel ||
-                !rule.CanManage)
+                !rule.CanManage || !rule.EnabledStateKnown)
                 return;
 
             string contextId = _activeRouterContext.CurrentProfileId;

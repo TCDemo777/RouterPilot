@@ -26,11 +26,28 @@
         </Style>
         <Style x:Key="About.SupportButton" TargetType="Button"
                BasedOn="{StaticResource Button.Secondary}">
-            <Setter Property="Width" Value="178"/>
+            <Setter Property="MinWidth" Value="150"/>
             <Setter Property="Height" Value="40"/>
             <Setter Property="Padding" Value="16,7"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="About.CoffeeButton" TargetType="Button" BasedOn="{StaticResource About.SupportButton}">
+            <Setter Property="MinWidth" Value="204"/>
+            <Setter Property="Background" Value="#FFFFDD00"/>
+            <Setter Property="Foreground" Value="#FF252525"/>
+            <Setter Property="BorderBrush" Value="#FFE7C400"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FFFFE45C"/>
+                    <Setter Property="Foreground" Value="#FF252525"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#FFFFD000"/>
+                    <Setter Property="Foreground" Value="#FF252525"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
@@ -68,19 +85,19 @@
                         <Border Style="{DynamicResource Card}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="112"/>
                                     <ColumnDefinition Width="18"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
-                                <Border Width="136" Height="136" Padding="8"
+                                <Border Width="104" Height="104" Padding="6"
                                         HorizontalAlignment="Left"
                                         VerticalAlignment="Top"
                                         Background="{DynamicResource Brush.SurfaceMuted}"
                                         BorderBrush="{DynamicResource Brush.Border}"
                                         BorderThickness="1" CornerRadius="26">
-                                    <Image Width="120"
-                                       Height="120"
+                                    <Image Width="92"
+                                       Height="92"
                                        Stretch="Uniform"
                                        x:Name="RouterPilotLogo"
                                        RenderTransformOrigin="0.5,0.5"
@@ -100,8 +117,10 @@
                                     <TextBlock Style="{DynamicResource Text.CardValue}"
                                                Text="RouterPilot"/>
                                     <TextBlock Margin="0,3,0,0"
+                                               FontSize="17"
+                                               FontWeight="SemiBold"
                                                Style="{DynamicResource Text.Secondary}"
-                                               Text="Companion for GL.iNet Routers &amp; AdGuard Home"/>
+                                               Text="Make home-network management understandable."/>
                                     <StackPanel Margin="0,3,0,0"
                                                 Orientation="Horizontal">
                                         <TextBlock x:Name="VersionTextBlock"
@@ -117,25 +136,20 @@
                                                 CornerRadius="8">
                                             <TextBlock FontSize="11"
                                                        FontWeight="SemiBold"
-                                                       Text="Stable"/>
+                                                       Text="Public testing"/>
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock x:Name="BuildDateTextBlock"
-                                               Margin="0,5,0,0"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource Brush.TextSecondary}"
-                                               Text="Build date"/>
                                     <TextBlock Margin="0,11,0,0"
                                                FontSize="14"
                                                LineHeight="20"
                                                TextWrapping="Wrap"
-                                               Text="A modern Windows desktop companion for monitoring and managing supported GL.iNet routers running AdGuard Home."/>
+                                               Text="RouterPilot is an independently developed, free and open-source network-management companion for GL.iNet routers and AdGuard Home."/>
                                     <TextBlock Margin="0,11,0,0"
                                                FontWeight="SemiBold"
                                                Text="Created and maintained by Tristan"/>
                                     <TextBlock Margin="0,4,0,0"
                                                Foreground="{DynamicResource Brush.TextSecondary}"
-                                               Text="Released under the GNU General Public License v3.0 only (GPL-3.0-only)."/>
+                                               Text="Free and open source · GNU GPL-3.0-only"/>
 
                                 </StackPanel>
                             </Grid>
@@ -152,12 +166,12 @@
                                                FontSize="14"
                                                LineHeight="20"
                                                TextWrapping="Wrap"
-                                               Text="RouterPilot is free and open source. If you find it useful and would like to support continued development, it's always appreciated."/>
+                                               Text="RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If RouterPilot makes managing your network a little easier, consider supporting its continued development."/>
                                     <TextBlock Margin="0,7,0,0"
                                                Foreground="{DynamicResource Brush.TextSecondary}"
                                                LineHeight="20"
                                                TextWrapping="Wrap"
-                                               Text="Choose the support option that works best for you."/>
+                                               Text="Entirely optional. Always appreciated."/>
                                 </StackPanel>
 
                                 <StackPanel Margin="0,14,0,0">
@@ -168,9 +182,9 @@
                                         Click="SupportDevelopment_Click"
                                         Content="GitHub Sponsors"
                                         ToolTip="Support RouterPilot through GitHub Sponsors"/>
-                                    <Button Style="{StaticResource About.SupportButton}"
+                                    <Button Style="{StaticResource About.CoffeeButton}"
                                             Click="BuyMeACoffee_Click"
-                                            Content="☕ Buy Me a Coffee"
+                                            Content="&#x2615; Buy Me a Coffee"
                                             ToolTip="Support RouterPilot development"/>
                                     <Button Style="{StaticResource About.SupportButton}"
                                             Click="PayPal_Click"
@@ -202,69 +216,110 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Margin="0,14,0,0"
-                                Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}"
-                                           Text="Resources"/>
-                                <WrapPanel Margin="0,12,0,0">
-                                    <Button Margin="0,0,8,8" Padding="14,6">
-                                        <TextBlock>
-                                            <Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot"
-                                                       RequestNavigate="GitHubLink_RequestNavigate">GitHub</Hyperlink>
-                                        </TextBlock>
-                                    </Button>
-                                    <Button Margin="0,0,8,8" Padding="14,6">
-                                        <TextBlock>
-                                            <Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot#readme"
-                                                       RequestNavigate="GitHubLink_RequestNavigate">Documentation</Hyperlink>
-                                        </TextBlock>
-                                    </Button>
-                                    <Button Margin="0,0,8,8" Padding="14,6">
-                                        <TextBlock>
-                                            <Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot/issues/new"
-                                                       RequestNavigate="GitHubLink_RequestNavigate">Report an issue</Hyperlink>
-                                        </TextBlock>
-                                    </Button>
-                                    <Button Margin="0,0,8,8"
-                                            Padding="14,6"
-                                            Click="OpenLicense_Click"
-                                            Content="Licence"/>
-                                    <Button Margin="0,0,8,8"
-                                            Padding="14,6"
-                                            Click="OpenThirdPartyNotices_Click"
-                                            Content="Third-Party Notices"/>
-                                </WrapPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Margin="0,14,0,0" Padding="14"
-                                Background="{DynamicResource Brush.SurfaceMuted}"
-                                BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Padding="16" Style="{DynamicResource Card}">
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Text="Updates"/>
-                                    <TextBlock x:Name="CurrentUpdateVersionTextBlock" Margin="0,4,0,0"
-                                               Style="{DynamicResource Text.Secondary}"/>
-                                    <TextBlock x:Name="LatestVersionTextBlock" Margin="0,3,0,0"
-                                               Style="{DynamicResource Text.Secondary}"/>
-                                    <TextBlock x:Name="LastUpdateCheckTextBlock" Margin="0,3,0,0"
-                                               Style="{DynamicResource Text.Muted}"/>
-                                </StackPanel>
-                                <WrapPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
-                                    <Button x:Name="OpenReleaseNotesButton" MinWidth="142" Margin="0,0,8,0"
+                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Project resources"/>
+                                    <TextBlock Margin="0,4,0,10" Style="{DynamicResource Text.Secondary}"
+                                               Text="Source, help and release information."/>
+                                    <Border Padding="0,8" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot" RequestNavigate="GitHubLink_RequestNavigate">GitHub repository ↗</Hyperlink></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Browse the RouterPilot source and project documentation." TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Padding="0,8" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot/issues/new" RequestNavigate="GitHubLink_RequestNavigate">Report an issue ↗</Hyperlink></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Share a reproducible problem or suggestion." TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Padding="0,8,0,0">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot/blob/master/RouterPilot/CHANGELOG.md#300-public-testing" RequestNavigate="GitHubLink_RequestNavigate">What's new in v3.0 ↗</Hyperlink></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Read the RouterPilot 3.0 public testing release notes." TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Padding="0,8,0,0">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://forum.gl-inet.com/t/routerpilot-2-0-windows-desktop-companion-for-gl-inet-flint-2-gl-mt6000/70869" RequestNavigate="GitHubLink_RequestNavigate">GL.iNet community forum ↗</Hyperlink></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Join the existing RouterPilot discussion with the GL.iNet community." TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Padding="0,8,0,0">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot/releases" RequestNavigate="GitHubLink_RequestNavigate">All published releases ↗</Hyperlink></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Browse the complete RouterPilot release history." TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="12,5"
                                             Style="{DynamicResource Button.Secondary}"
-                                            Click="OpenReleaseNotes_Click" Content="Open Release Notes" IsEnabled="False"/>
-                                    <Button x:Name="CheckForUpdatesButton" MinWidth="142"
-                                            Style="{DynamicResource Button.Primary}"
-                                            Click="CheckForUpdates_Click" Content="Check for Updates"/>
-                                </WrapPanel>
-                            </Grid>
+                                            Click="OpenReleaseNotes_Click" Content="Open latest release notes"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Padding="16" Style="{DynamicResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Community &amp; acknowledgements"/>
+                                    <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Secondary}"
+                                               Text="RouterPilot grows through the people who test it, contribute and share feedback." TextWrapping="Wrap"/>
+                                    <TextBlock FontWeight="SemiBold" Text="@pokeefe0001"/>
+                                    <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
+                                               Text="Thank you for the detailed feedback and testing." TextWrapping="Wrap"/>
+                                    <TextBlock FontWeight="SemiBold" Text="@gfondeur"/>
+                                    <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
+                                               Text="Thank you for your project contribution and for being RouterPilot's first supporter." TextWrapping="Wrap"/>
+                                    <TextBlock Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
+                                               Text="And thank you to the wider GL.iNet community for its feedback, suggestions and support."/>
+
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Margin="0,14,0,0" Padding="16" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Application information"/>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="BUILD"/>
+                                        <TextBlock x:Name="BuildDateTextBlock" Margin="0,3,12,0" Text="Build date"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="PLATFORM"/>
+                                        <TextBlock Margin="0,3,12,0" Text="Windows desktop · .NET 9 · WPF"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="LICENCE"/>
+                                        <TextBlock Margin="0,3,0,0" Text="GNU GPL-3.0-only"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Separator Margin="0,12,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="Updates"/>
+                                        <TextBlock x:Name="LatestVersionTextBlock" Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}"/>
+                                        <TextBlock x:Name="LastUpdateCheckTextBlock" Margin="0,3,0,0" Style="{DynamicResource Text.Muted}"/>
+                                    </StackPanel>
+                                    <WrapPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                                        <Button Margin="0,0,8,0" Padding="12,5" Style="{DynamicResource Button.Secondary}"
+                                                Click="OpenLicense_Click" Content="Licence"/>
+                                        <Button Margin="0,0,8,0" Padding="12,5" Style="{DynamicResource Button.Secondary}"
+                                                Click="OpenThirdPartyNotices_Click" Content="Third-party notices"/>
+                                        <Button x:Name="OpenReleaseNotesButton" MinWidth="130" Margin="0,0,8,0"
+                                                Style="{DynamicResource Button.Secondary}" Click="OpenReleaseNotes_Click"
+                                                Content="Release notes" IsEnabled="False"/>
+                                        <Button x:Name="CheckForUpdatesButton" MinWidth="130"
+                                                Style="{DynamicResource Button.Primary}" Click="CheckForUpdates_Click"
+                                                Content="Check for updates"/>
+                                    </WrapPanel>
+                                </Grid>
+                            </StackPanel>
                         </Border>
 
                         <Border Margin="0,14,0,0"
@@ -415,6 +470,20 @@
                                                Text="Special thanks to the GL.iNet and AdGuard teams and communities for providing the platforms, documentation and APIs that make independent tools such as RouterPilot possible."/>
                                 </Border>
                             </StackPanel>
+                        </Border>
+                        <Border Margin="0,18,0,0"
+                                Padding="14,12"
+                                HorizontalAlignment="Stretch"
+                                Background="{DynamicResource Brush.SurfaceMuted}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                            <TextBlock HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}"
+                                       Text="Built with passion. Improved by the community."/>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
@@ -738,51 +807,6 @@
                 </Grid>
                 </Grid>
                 </Grid>
-            </TabItem>
-
-            <TabItem Header="Supporters">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,12,24,24">
-                        <Border Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}"
-                                           Text="Principal Supporter"/>
-                                <TextBlock Margin="0,12,0,0"
-                                           FontSize="16"
-                                           FontWeight="SemiBold">
-                                    <Hyperlink NavigateUri="https://forum.gl-inet.com/u/gfondeur"
-                                               RequestNavigate="GitHubLink_RequestNavigate">gfondeur</Hyperlink>
-                                </TextBlock>
-                                <TextBlock Margin="0,6,0,0"
-                                           Foreground="{DynamicResource Brush.TextSecondary}"
-                                           FontStyle="Italic"
-                                           LineHeight="20"
-                                           TextWrapping="Wrap"
-                                           Text="RouterPilot’s first supporter. Thank you for helping support the continued development of the project."/>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Margin="0,14,0,0"
-                                Style="{DynamicResource Card}">
-                            <StackPanel>
-                                <TextBlock Style="{DynamicResource Text.SectionTitle}"
-                                           Text="Supporters"/>
-                                <TextBlock Margin="0,8,0,0"
-                                           Foreground="{DynamicResource Brush.TextSecondary}"
-                                           LineHeight="20"
-                                           TextWrapping="Wrap"
-                                           Text="Additional supporters who choose to be publicly credited will be listed here."/>
-                                <TextBlock Margin="0,10,0,0"
-                                           Foreground="{DynamicResource Brush.TextSecondary}"
-                                           FontStyle="Italic"
-                                           LineHeight="20"
-                                           TextWrapping="Wrap"
-                                           Text="Thank you to everyone who supports the continued development of RouterPilot. Support is entirely optional."/>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
             </TabItem>
 
             <TabItem Header="Diagnostics">

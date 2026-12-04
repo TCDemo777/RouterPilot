@@ -41,6 +41,10 @@ function Stop-ForExistingInstance {
 Write-Host "Repository: $repoRoot"
 Write-Host "Canonical Debug output: $developmentOutput"
 
+# Check before rebuilding: a running instance may hold files in the shared
+# development output as well as the application-wide single-instance mutex.
+Stop-ForExistingInstance -Processes (Get-RouterPilotProcesses)
+
 $startedAt = [DateTime]::UtcNow
 Write-Host 'Building the current working tree (Debug, Rebuild)...'
 & dotnet build $projectPath -c Debug --no-restore -v:minimal -t:Rebuild "-p:OutDir=$developmentOutput\"

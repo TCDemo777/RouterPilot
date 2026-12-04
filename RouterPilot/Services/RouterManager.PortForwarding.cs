@@ -87,7 +87,19 @@ public partial class RouterManager
     private static object ToPayload(PortForwardRuleRequest request, string? id = null) => id is null
         ? new { name = request.Name, proto = request.Protocol, dest = request.DestinationZone, dest_ip = request.DestinationIp, dest_port = request.InternalPort, enabled = request.Enabled, src = request.SourceZone, src_dport = request.ExternalPort }
         : new { id, name = request.Name, proto = request.Protocol, dest = request.DestinationZone, dest_ip = request.DestinationIp, dest_port = request.InternalPort, enabled = request.Enabled, src = request.SourceZone, src_dport = request.ExternalPort };
-    private static PortForwardRuleInfo ParsePortForward(JsonElement rule) => new() { Id = Read(rule,"id"), Name=Read(rule,"name"), Protocol=Read(rule,"proto"), SourceZone=Read(rule,"src"), ExternalPort=Read(rule,"src_dport"), DestinationZone=Read(rule,"dest"), DestinationIp=Read(rule,"dest_ip"), InternalPort=Read(rule,"dest_port"), Enabled=rule.TryGetProperty("enabled",out JsonElement enabled) && enabled.ValueKind==JsonValueKind.True, SourceAddress=Read(rule,"src_ip"), AddressFamily=Read(rule,"family") };
+    private static PortForwardRuleInfo ParsePortForward(JsonElement rule)
+    {
+        bool stateKnown = rule.TryGetProperty("enabled", out JsonElement enabled) &&
+            enabled.ValueKind is JsonValueKind.True or JsonValueKind.False;
+        return new PortForwardRuleInfo
+        {
+            Id = Read(rule, "id"), Name = Read(rule, "name"), Protocol = Read(rule, "proto"),
+            SourceZone = Read(rule, "src"), ExternalPort = Read(rule, "src_dport"),
+            DestinationZone = Read(rule, "dest"), DestinationIp = Read(rule, "dest_ip"),
+            InternalPort = Read(rule, "dest_port"), Enabled = stateKnown && enabled.ValueKind == JsonValueKind.True,
+            EnabledStateKnown = stateKnown, SourceAddress = Read(rule, "src_ip"), AddressFamily = Read(rule, "family")
+        };
+    }
     private static string Read(JsonElement value, string property) => value.TryGetProperty(property, out JsonElement result) ? result.ToString() : string.Empty;
 
 }
@@ -104,6 +116,11 @@ public static class PortForwardRuleReconciler
             {
                 PortForwardRuleInfo match = candidates[0];
                 match.DiscoverySource = "Both";
+                if (!match.EnabledStateKnown && openWrt.EnabledStateKnown)
+                {
+                    match.Enabled = openWrt.Enabled;
+                    match.EnabledStateKnown = true;
+                }
                 match.AddressFamily = openWrt.AddressFamily;
                 match.SourceAddress = openWrt.SourceAddress;
                 match.AdditionalOptions = openWrt.AdditionalOptions;
@@ -171,6 +188,7 @@ public static class OpenWrtPortForwardParser
                 SourceAddress = Get("src_ip"),
                 AddressFamily = Get("family"),
                 DiscoverySource = "OpenWrt",
+                EnabledStateKnown = true,
                 CanManage = false,
                 AdditionalOptions = options
             });

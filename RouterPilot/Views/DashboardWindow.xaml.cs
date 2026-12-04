@@ -64,6 +64,7 @@ namespace RouterPilot.Views
         private readonly ClientProfileService _clientProfileService = new();
         private readonly SemaphoreSlim _routerManagerUsageGate = new(1, 1);
         private readonly object _refreshSync = new();
+        private readonly object _adGuardRecoverySync = new();
         private bool _refreshInProgress;
         private bool _trafficRefreshInProgress;
         private bool _initialFirmwareCheckScheduled;
@@ -75,6 +76,8 @@ namespace RouterPilot.Views
         private bool _routerOnline = true;
         private int _vpnNetworkContextRefreshQueued;
         private CancellationTokenSource? _resumeRecoveryCancellation;
+        private CancellationTokenSource? _adGuardRecoveryCancellation;
+        private Task? _adGuardRecoveryTask;
         private CancellationTokenSource? _dashboardRefreshCancellation;
         private long _resumeGeneration;
         private int _resumeRecoveryActive;
@@ -83,6 +86,9 @@ namespace RouterPilot.Views
         private bool? _observedInternetState;
         private bool _vpnStateObserved;
         private bool _automaticUpdateCheckStarted;
+        private bool _adGuardConnectionAttemptLogged;
+        private bool _adGuardUnavailableLogged;
+        private bool _adGuardAuthenticationFailureLogged;
 
         private readonly NetworkTrafficAccumulator _trafficAccumulator = new();
 
@@ -579,6 +585,18 @@ namespace RouterPilot.Views
         {
             try
             {
+                if (_adGuardAvailabilityService.State is AdGuardAvailabilityState.Unavailable or AdGuardAvailabilityState.AuthenticationFailed)
+                {
+                    _viewModel.AdGuardAvailability = AdGuardAvailabilityState.Connecting;
+                    _adGuardAvailabilityService.SetState(AdGuardAvailabilityState.Connecting);
+                }
+                if (!_adGuardConnectionAttemptLogged)
+                {
+                    _adGuardConnectionAttemptLogged = true;
+                    _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                        "Initial connection verification started using the active router profile.",
+                        RouterPilotDevLogLevel.Info);
+                }
                 ResumeTrace("AdGuard recovery started");
                 AdGuardStatus serviceStatus = await router.GetAdGuardStatusAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -656,8 +674,26 @@ namespace RouterPilot.Views
                 if (failure is null)
                 {
                     ThrowIfResumeGenerationChanged(resumeGeneration);
+                    AdGuardAvailabilityState previousState = _adGuardAvailabilityService.State;
                     _viewModel.AdGuardAvailability = AdGuardAvailabilityState.Available;
                     _adGuardAvailabilityService.SetState(AdGuardAvailabilityState.Available);
+                    if (previousState != AdGuardAvailabilityState.Available)
+                    {
+                        _adGuardUnavailableLogged = false;
+                        _adGuardAuthenticationFailureLogged = false;
+                        _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                            "Authenticated connection verified; statistics, query log and protection probes succeeded.",
+                            RouterPilotDevLogLevel.Info);
+                        _ = _timelineService.AddAsync(new TimelineEvent
+                        {
+                            Category = TimelineCategory.AdGuard,
+                            EventType = TimelineEventType.AdGuardConnected,
+                            Title = "AdGuard Home connected",
+                            Message = "AdGuard Home authentication and service checks succeeded.",
+                            Severity = TimelineSeverity.Success,
+                            Source = "AdGuard Home",
+                        });
+                    }
                     ResumeTrace("AdGuard API probes succeeded; canonical state Available");
                     ResolveInitialAdGuardHealthPreference();
                     if (_adGuardMaintenanceStateService.State == AdGuardMaintenanceState.Failed)
@@ -683,15 +719,155 @@ namespace RouterPilot.Views
 
         private void MarkAdGuardUnavailable(AdGuardAvailabilityState state)
         {
+            AdGuardAvailabilityState previousState = _adGuardAvailabilityService.State;
             ResumeTrace($"AdGuard canonical state changed to {state}");
             _viewModel.AdGuardAvailability = state;
             _adGuardAvailabilityService.SetState(state);
             _viewModel.AdGuardRunning = false;
             _viewModel.ClearAdGuardStatistics();
+            if (state == AdGuardAvailabilityState.AuthenticationFailed && !_adGuardAuthenticationFailureLogged)
+            {
+                _adGuardAuthenticationFailureLogged = true;
+                _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                    "Connection verification failed: authentication rejected. Automatic retries stopped to avoid resubmitting rejected credentials.",
+                    RouterPilotDevLogLevel.Warn);
+            }
+            else if (state == AdGuardAvailabilityState.Unavailable && !_adGuardUnavailableLogged)
+            {
+                _adGuardUnavailableLogged = true;
+                _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                    "Connection verification failed: AdGuard Home is temporarily unavailable.",
+                    RouterPilotDevLogLevel.Debug);
+            }
+            if (previousState == AdGuardAvailabilityState.Available)
+            {
+                _ = _timelineService.AddAsync(new TimelineEvent
+                {
+                    Category = TimelineCategory.AdGuard,
+                    EventType = TimelineEventType.AdGuardDisconnected,
+                    Title = "AdGuard Home became unavailable",
+                    Message = "The latest authenticated connection check did not succeed.",
+                    Severity = TimelineSeverity.Warning,
+                    Source = "AdGuard Home"
+                });
+            }
+            if (AdGuardConnectionRecoveryPolicy.ShouldRetry(state))
+                StartAdGuardRecovery(Volatile.Read(ref _resumeGeneration));
+        }
+
+        private void StartAdGuardRecovery(long resumeGeneration)
+        {
+            if (!AdGuardConnectionRecoveryPolicy.ShouldRetry(_adGuardAvailabilityService.State) ||
+                !_viewModel.RouterConnected ||
+                Volatile.Read(ref _resumeRecoveryActive) != 0)
+                return;
+
+            lock (_adGuardRecoverySync)
+            {
+                if (_adGuardRecoveryTask is { IsCompleted: false })
+                    return;
+
+                _adGuardRecoveryCancellation?.Dispose();
+                _adGuardRecoveryCancellation = new CancellationTokenSource();
+                long routerSession = _activeRouter.Version;
+                _adGuardRecoveryTask = RecoverAdGuardConnectionAsync(
+                    routerSession,
+                    resumeGeneration,
+                    _adGuardRecoveryCancellation.Token);
+            }
+        }
+
+        private async Task RecoverAdGuardConnectionAsync(
+            long routerSession,
+            long resumeGeneration,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                    "Transient connection recovery scheduled with bounded backoff.",
+                    RouterPilotDevLogLevel.Info);
+
+                bool recovered = await AdGuardConnectionRecoveryPolicy.RunAsync(async (attempt, token) =>
+                {
+                    if (token.IsCancellationRequested ||
+                        !IsCurrentRouterSession(routerSession) ||
+                        resumeGeneration != Volatile.Read(ref _resumeGeneration) ||
+                        !IsLoaded)
+                        return AdGuardConnectionRecoveryPolicy.AttemptResult.Stop;
+
+                    if (!AdGuardConnectionRecoveryPolicy.ShouldRetry(_adGuardAvailabilityService.State))
+                        return AdGuardConnectionRecoveryPolicy.AttemptResult.Stop;
+
+                    _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                        $"Transient connection recovery attempt {attempt}/{AdGuardConnectionRecoveryPolicy.Delays.Count}.",
+                        RouterPilotDevLogLevel.Debug);
+                    _routerManagerProvider.Invalidate();
+                    bool executed = await _refreshCoordinator.RunWhenAvailableAsync(
+                        DashboardRefreshTask,
+                        token);
+
+                    if (_adGuardAvailabilityService.State == AdGuardAvailabilityState.Available)
+                    {
+                        _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                            $"Automatic connection recovery succeeded on attempt {attempt}.",
+                            RouterPilotDevLogLevel.Info);
+                        return AdGuardConnectionRecoveryPolicy.AttemptResult.Recovered;
+                    }
+
+                    if (!executed && token.IsCancellationRequested)
+                        return AdGuardConnectionRecoveryPolicy.AttemptResult.Stop;
+                    if (_adGuardAvailabilityService.State == AdGuardAvailabilityState.AuthenticationFailed ||
+                        _adGuardAvailabilityService.State == AdGuardAvailabilityState.NotConfigured)
+                        return AdGuardConnectionRecoveryPolicy.AttemptResult.Stop;
+                    return AdGuardConnectionRecoveryPolicy.AttemptResult.Retry;
+                }, cancellationToken);
+
+                if (!recovered && !cancellationToken.IsCancellationRequested)
+                    _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                        "Bounded automatic recovery attempts ended; the regular dashboard refresh will continue to monitor AdGuard Home.",
+                        RouterPilotDevLogLevel.Warn);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                    "Automatic connection recovery cancelled because the router context or application lifecycle changed.",
+                    RouterPilotDevLogLevel.Debug);
+            }
+            catch (Exception exception)
+            {
+                _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                    $"Automatic connection recovery stopped ({DiagnosticRedactor.FailureCategory(exception)}).",
+                    RouterPilotDevLogLevel.Warn);
+            }
+            finally
+            {
+                lock (_adGuardRecoverySync)
+                {
+                    if (_adGuardRecoveryCancellation?.Token == cancellationToken)
+                    {
+                        _adGuardRecoveryCancellation.Dispose();
+                        _adGuardRecoveryCancellation = null;
+                        _adGuardRecoveryTask = null;
+                    }
+                }
+            }
+        }
+
+        private Task CancelAdGuardRecoveryAsync()
+        {
+            Task? recovery;
+            lock (_adGuardRecoverySync)
+            {
+                _adGuardRecoveryCancellation?.Cancel();
+                recovery = _adGuardRecoveryTask;
+            }
+            return recovery ?? Task.CompletedTask;
         }
 
         private void RouterSwitchCoordinator_Switched(object? sender, RouterProfile profile)
         {
+            _ = CancelAdGuardRecoveryAsync();
             // Switches may originate from a modal saved-router window. Marshal
             // the UI reset, then wait for any old dashboard operation to leave
             // its usage gate before starting the normal one-shot refresh path.
@@ -1012,6 +1188,9 @@ namespace RouterPilot.Views
             }
         }
 
+        public Task RefreshAfterSettingsSavedAsync() =>
+            _refreshCoordinator.RunWhenAvailableAsync(DashboardRefreshTask);
+
         private void DashboardWindow_StateChanged(
             object? sender,
             EventArgs e)
@@ -1289,15 +1468,18 @@ namespace RouterPilot.Views
             }
         }
 
-        public Task PrepareForShutdownAsync()
+        public async Task PrepareForShutdownAsync()
         {
             Interlocked.Exchange(ref _resumeRecoveryActive, 0);
             _resumeRecoveryCancellation?.Cancel();
+            Task adGuardRecovery = CancelAdGuardRecoveryAsync();
             lock (_refreshSync)
             {
                 _dashboardRefreshCancellation?.Cancel();
             }
-            return _refreshCoordinator.DisposeAsync().AsTask();
+            try { await adGuardRecovery; }
+            catch { /* Recovery is best-effort during shutdown. */ }
+            await _refreshCoordinator.DisposeAsync();
         }
 
         private async void Refresh_Click(
@@ -1657,12 +1839,6 @@ namespace RouterPilot.Views
             SelectNavigationButton(VpnButton);
         }
 
-        private void Applications_Click(object sender, RoutedEventArgs e)
-        {
-            PageContent.Content = new PluginPackagesView();
-            SelectNavigationButton(ApplicationsButton);
-        }
-
         private void Maintenance_Click(
             object sender,
             RoutedEventArgs e)
@@ -1778,7 +1954,6 @@ namespace RouterPilot.Views
                 WifiButton,
                 RouterButton,
                 VpnButton,
-                ApplicationsButton,
                 MaintenanceButton,
                 ClientsButton,
                 TimelineButton,
@@ -1871,6 +2046,7 @@ namespace RouterPilot.Views
         {
             if (e.Mode == PowerModes.Suspend)
             {
+                _ = CancelAdGuardRecoveryAsync();
                 _protectionViewModel.InvalidateTransientConnectionState();
                 Interlocked.Increment(ref _resumeGeneration);
                 Interlocked.Exchange(ref _resumeRecoveryActive, 0);
@@ -1886,6 +2062,7 @@ namespace RouterPilot.Views
                 return;
             }
             if (e.Mode != PowerModes.Resume) return;
+            _ = CancelAdGuardRecoveryAsync();
             _protectionViewModel.InvalidateTransientConnectionState();
             long generation = Interlocked.Increment(ref _resumeGeneration);
             _dataFreshnessService.BeginReestablishmentWindow(ResumeRecoveryPolicy.MaximumRecoveryWindow);

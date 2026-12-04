@@ -109,7 +109,7 @@ namespace RouterPilot.Services
 
             if (response.RequiresNewToken)
             {
-                InvalidateAdminToken();
+                await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
 
                 token =
                     await GetAdminTokenAsync(cancellationToken);
@@ -206,7 +206,7 @@ namespace RouterPilot.Services
 
             if (response.RequiresNewToken)
             {
-                InvalidateAdminToken();
+                await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
 
                 token =
                     await GetAdminTokenAsync();
@@ -383,9 +383,7 @@ namespace RouterPilot.Services
                     alreadyRetried: false))
             {
                 Debug.WriteLine("AdGuard transport failed; invalidating authentication and retrying once.");
-                InvalidateAdminToken();
-                if (_adGuardAuthentication.UseRouterCredentials)
-                    _sessionService.InvalidateSession();
+                await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
                 string freshToken = await GetAdminTokenAsync();
                 return await SendAdGuardRequestAsync(
                     method, relativeUrl, freshToken, json, timeout, noCache, cancellationToken);
@@ -866,7 +864,7 @@ namespace RouterPilot.Services
             AdGuardControlResponse response = await RequestAdGuardControlAsync(method, endpoint, token, json);
             if (response.RequiresNewToken)
             {
-                InvalidateAdminToken();
+                await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
                 token = await GetAdminTokenAsync();
                 response = await RequestAdGuardControlAsync(method, endpoint, token, json);
             }
@@ -1030,7 +1028,7 @@ namespace RouterPilot.Services
                         "AdGuard Home authentication was rejected. " +
                         "Refreshing it once before retrying.");
 
-                    InvalidateAdminToken();
+                    await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
 
                     token =
                         await GetAdminTokenAsync(cancellationToken);
@@ -1108,7 +1106,7 @@ namespace RouterPilot.Services
 
                 if (clientsResponse.RequiresNewToken)
                 {
-                    InvalidateAdminToken();
+                    await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
 
                     token =
                         await GetAdminTokenAsync();
@@ -1136,7 +1134,7 @@ namespace RouterPilot.Services
 
                 if (queryLogResponse.RequiresNewToken)
                 {
-                    InvalidateAdminToken();
+                    await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
 
                     token =
                         await GetAdminTokenAsync();
@@ -1201,7 +1199,7 @@ namespace RouterPilot.Services
 
                 if (statsResponse.RequiresNewToken)
                 {
-                    InvalidateAdminToken();
+                    await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
                     token =
                         await GetAdminTokenAsync();
 
@@ -1559,7 +1557,7 @@ namespace RouterPilot.Services
 
                 if (response.RequiresNewToken)
                 {
-                    InvalidateAdminToken();
+                    await InvalidateAdminTokenAsync(token).ConfigureAwait(false);
 
                     token =
                         await GetAdminTokenAsync(cancellationToken);
@@ -2422,10 +2420,10 @@ namespace RouterPilot.Services
         private async Task<string>
             GetAdminTokenAsync(CancellationToken cancellationToken = default)
         {
-            if (!string.IsNullOrWhiteSpace(
-                    _adminToken))
+            string? cachedToken = _adminToken.Current;
+            if (!string.IsNullOrWhiteSpace(cachedToken))
             {
-                return _adminToken;
+                return cachedToken;
             }
 
             await _tokenLock.WaitAsync(cancellationToken);
@@ -2438,10 +2436,10 @@ namespace RouterPilot.Services
                     throw new AdGuardDedicatedCredentialsTransportException();
                 }
 
-                if (!string.IsNullOrWhiteSpace(
-                        _adminToken))
+                cachedToken = _adminToken.Current;
+                if (!string.IsNullOrWhiteSpace(cachedToken))
                 {
-                    return _adminToken;
+                    return cachedToken;
                 }
 
                 string token;
@@ -2461,7 +2459,11 @@ namespace RouterPilot.Services
                         _adGuardAuthentication.Username,
                         _adGuardAuthentication.Password,
                         cancellationToken).ConfigureAwait(false);
-                    token = "native-session";
+                    // This value is an internal request-generation marker,
+                    // not a credential. Native AdGuard auth uses the cookie
+                    // container, so a unique marker lets late 401 responses
+                    // be distinguished from a newly authenticated session.
+                    token = "native-session:" + Guid.NewGuid().ToString("N");
                 }
 
                 if (string.IsNullOrWhiteSpace(
@@ -2471,8 +2473,7 @@ namespace RouterPilot.Services
                         "AdGuard Home authentication returned no session.");
                 }
 
-                _adminToken =
-                    token;
+                _adminToken.Set(token);
 
                 Debug.WriteLine(_adGuardAuthentication.UseRouterCredentials
                     ? "GL.iNet Admin-Token obtained successfully."
@@ -2486,19 +2487,31 @@ namespace RouterPilot.Services
             }
         }
 
-        private void InvalidateAdminToken()
+        private async Task InvalidateAdminTokenAsync(string rejectedToken)
         {
-            _adminToken =
-                null;
-
-            if (!_adGuardAuthentication.UseRouterCredentials)
+            await _tokenLock.WaitAsync().ConfigureAwait(false);
+            try
             {
-                lock (_adGuardCookieLock)
+                if (!_adminToken.TryInvalidate(rejectedToken))
+                    return;
+
+                if (_adGuardAuthentication.UseRouterCredentials)
                 {
-                    _adGuardCookies.SetCookies(
-                        _adGuardBaseUri,
-                        "session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
+                    _sessionService.InvalidateSession();
                 }
+                else
+                {
+                    lock (_adGuardCookieLock)
+                    {
+                        _adGuardCookies.SetCookies(
+                            _adGuardBaseUri,
+                            "session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
+                    }
+                }
+            }
+            finally
+            {
+                _tokenLock.Release();
             }
         }
 

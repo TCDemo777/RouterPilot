@@ -93,6 +93,12 @@ public partial class RouterView : UserControl
 
     public void NavigateToFirmware() => RouterTabs.SelectedIndex = 8;
 
+    private void PackageInventoryExpander_Expanded(object sender, RoutedEventArgs e)
+    {
+        if (PackageInventoryContent.Content is null)
+            PackageInventoryContent.Content = new PluginPackagesView();
+    }
+
     private void RouterView_Unloaded(object sender, RoutedEventArgs e)
     {
         _refreshCancellation?.Cancel();

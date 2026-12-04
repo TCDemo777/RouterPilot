@@ -87,6 +87,9 @@ namespace RouterPilot.Models
         public string WifiRadio { get; set; } = "-";
         public string WifiChannel { get; set; } = "-";
         public string WifiChannelWidth { get; set; } = "N/A";
+        // Used only for a remembered/offline device; it is explicitly labelled
+        // so last-known attachment is never mistaken for a current association.
+        public string ConnectionSummaryOverride { get; set; } = string.Empty;
 
         public bool IsEthernetConnection =>
             string.Equals(ConnectionType, "Ethernet", StringComparison.OrdinalIgnoreCase);
@@ -100,6 +103,7 @@ namespace RouterPilot.Models
         {
             get
             {
+                if (!string.IsNullOrWhiteSpace(ConnectionSummaryOverride)) return ConnectionSummaryOverride;
                 if (IsEthernetConnection) return "Ethernet";
                 if (!IsWifiConnection) return string.Empty;
 

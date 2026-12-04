@@ -55,7 +55,9 @@ public enum TimelineEventType
     VpnConnected,
     VpnDisconnected
     ,
-    NewDeviceDetected
+    NewDeviceDetected,
+    AdGuardConnected,
+    AdGuardDisconnected
 }
 
 /// <summary>Safe, user-facing cross-application activity record.</summary>

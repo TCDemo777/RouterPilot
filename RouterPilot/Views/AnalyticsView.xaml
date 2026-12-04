@@ -140,30 +140,30 @@
 
                     <!-- These cards intentionally use only the full application table.
                          Top Apps is a separate, potentially shorter router result. -->
-                    <WrapPanel Margin="0,0,-10,14"
-                               Visibility="{Binding HasAggregate, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <controls:StatisticCard Width="190" Margin="0,0,10,10"
+                    <Grid Margin="0,0,0,14" Visibility="{Binding HasAggregate, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <controls:StatisticCard Grid.Column="0" HorizontalAlignment="Stretch"
                                                 AccentBrush="{DynamicResource Brush.Primary}"
                                                 IconBackground="{DynamicResource Brush.PrimarySubtle}"
                                                 IconGlyph="&#xE9D9;"
                                                 Subtitle="All classified applications"
                                                 Title="TOTAL ACTIVITY"
                                                 Value="{Binding AggregateTotalTraffic}" />
-                        <controls:StatisticCard Width="190" Margin="0,0,10,10"
+                        <controls:StatisticCard Grid.Column="2" HorizontalAlignment="Stretch"
                                                 AccentBrush="{DynamicResource Brush.Success}"
                                                 IconBackground="{DynamicResource Brush.SuccessSubtle}"
                                                 IconGlyph="&#xE896;"
                                                 Subtitle="Router DPI records"
                                                 Title="APPLICATIONS"
                                                 Value="{Binding ApplicationCountDisplay}" />
-                        <controls:StatisticCard Width="190" Margin="0,0,10,10"
+                        <controls:StatisticCard Grid.Column="4" HorizontalAlignment="Stretch"
                                                 AccentBrush="{DynamicResource Brush.Warning}"
                                                 IconBackground="{DynamicResource Brush.WarningSubtle}"
                                                 IconGlyph="&#xE898;"
                                                 Subtitle="Router reporting period"
                                                 Title="TIME RANGE"
                                                 Value="{Binding FullTablePeriod}" />
-                    </WrapPanel>
+                    </Grid>
 
                     <Border Margin="0,0,0,14"
                             Padding="14"
@@ -600,10 +600,13 @@
                 </Border>
             </Grid>
 
-            <WrapPanel Margin="0,0,-12,12">
+            <Grid Margin="0,0,0,12" HorizontalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
                 <controls:StatisticCard
-                    Width="250"
-                    Margin="0,0,12,12"
+                    Grid.Column="0"
+                    HorizontalAlignment="Stretch"
                     AccentBrush="{DynamicResource Brush.Success}"
                     IconBackground="{DynamicResource Brush.SuccessSubtle}"
                     IconGlyph="&#xE896;"
@@ -612,8 +615,8 @@
                     Value="{Binding CurrentDownload}" />
 
                 <controls:StatisticCard
-                    Width="250"
-                    Margin="0,0,12,12"
+                    Grid.Column="2"
+                    HorizontalAlignment="Stretch"
                     AccentBrush="{DynamicResource Brush.Primary}"
                     IconBackground="{DynamicResource Brush.PrimarySubtle}"
                     IconGlyph="&#xE898;"
@@ -622,15 +625,15 @@
                     Value="{Binding CurrentUpload}" />
 
                 <controls:StatisticCard
-                    Width="250"
-                    Margin="0,0,12,12"
+                    Grid.Column="4"
+                    HorizontalAlignment="Stretch"
                     AccentBrush="{DynamicResource Brush.Warning}"
                     IconBackground="{DynamicResource Brush.WarningSubtle}"
                     IconGlyph="&#xE9D9;"
                     Subtitle="Highest download this session"
                     Title="PEAK DOWNLOAD"
                     Value="{Binding PeakDownload}" />
-            </WrapPanel>
+            </Grid>
 
             <Border
                 MinHeight="300"
@@ -664,6 +667,8 @@
                             AnimationsSpeed="0:0:0.25"
                             Background="Transparent"
                             LegendPosition="Top"
+                            LegendTextPaint="{Binding NetworkTrafficLegendTextPaint, Mode=OneWay}"
+                            LegendTextSize="12"
                             Series="{Binding NetworkTrafficSeries}"
                             TooltipPosition="Top"
                             XAxes="{Binding NetworkTrafficXAxes}"

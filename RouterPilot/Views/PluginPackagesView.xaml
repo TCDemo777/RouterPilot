@@ -3,15 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{DynamicResource Brush.WindowBackground}">
 
-    <UserControl.Resources>
-        <Style x:Key="PluginPackages.DangerButton"
-               TargetType="Button"
-               BasedOn="{StaticResource Button.Secondary}">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Danger}"/>
-        </Style>
-    </UserControl.Resources>
-
     <Grid Margin="24">
 
         <Grid.RowDefinitions>
@@ -36,7 +27,7 @@
 
                 <TextBlock Margin="0,4,0,0"
                            Style="{DynamicResource Text.Secondary}"
-                           Text="Review installed software and available package changes. Nothing is installed or updated automatically."/>
+                           Text="Read-only installed package and repository information. Use the router administration interface to change packages."/>
             </StackPanel>
 
             <Button Grid.Column="1"
@@ -60,6 +51,7 @@
                                FontSize="22"
                                FontWeight="SemiBold"
                                Text="{Binding InstalledCountDisplay}"/>
+                    <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding InstalledStatus}"/>
                 </StackPanel>
             </Border>
 
@@ -455,60 +447,13 @@
 
                             </Grid>
 
-                            <!-- ACTIONS -->
+                            <!-- Package changes remain in GL.iNet / LuCI administration. -->
                             <TextBlock Margin="0,0,0,8"
                                        Style="{DynamicResource Text.CardCaption}"
-                                       Text="ACTIONS"/>
-
-                            <TextBlock Margin="0,0,0,10"
-                                       Style="{DynamicResource Text.Muted}"
+                                       Text="PACKAGE CHANGES"/>
+                            <TextBlock Margin="0,0,0,20" Style="{DynamicResource Text.Muted}"
                                        TextWrapping="Wrap"
-                                       Text="{Binding ActionBlockReason}"
-                                       Visibility="{Binding HasActionBlockReason,
-                                                            Converter={StaticResource BooleanToVisibilityConverter}}"/>
-
-                            <WrapPanel Margin="0,0,0,20">
-
-                                <Button Content="Install"
-                                        Padding="14,7"
-                                        Margin="0,0,8,8"
-                                        Style="{DynamicResource Button.Secondary}"
-                                        Command="{Binding InstallCommand}"
-                                        IsEnabled="{Binding CanInstall}"
-                                        Visibility="{Binding CanInstall,
-                                                             Converter={StaticResource BooleanToVisibilityConverter}}"/>
-
-                                <Button Content="Update"
-                                        Padding="14,7"
-                                        Margin="0,0,8,8"
-                                        Style="{DynamicResource Button.Secondary}"
-                                        Command="{Binding UpdateCommand}"
-                                        IsEnabled="{Binding CanUpdate}"
-                                        ToolTip="{Binding UpdateBlockReason}"
-                                        Visibility="{Binding ShouldShowUpdate,
-                                                             Converter={StaticResource BooleanToVisibilityConverter}}"/>
-
-                                <Button Content="Force update"
-                                        Padding="14,7"
-                                        Margin="0,0,8,8"
-                                        Style="{DynamicResource PluginPackages.DangerButton}"
-                                        Command="{Binding ForceUpdateCommand}"
-                                        IsEnabled="{Binding CanForceUpdate}"
-                                        ToolTip="{Binding ForceUpdateBlockReason}"
-                                        Visibility="{Binding ShouldShowUpdate,
-                                                             Converter={StaticResource BooleanToVisibilityConverter}}"/>
-
-                                <Button Content="Uninstall"
-                                        Padding="14,7"
-                                        Margin="0,0,8,8"
-                                        Style="{DynamicResource PluginPackages.DangerButton}"
-                                        Command="{Binding RemoveCommand}"
-                                        IsEnabled="{Binding CanRemove}"
-                                        ToolTip="{Binding UninstallBlockReason}"
-                                        Visibility="{Binding ShouldShowUninstall,
-                                                             Converter={StaticResource BooleanToVisibilityConverter}}"/>
-
-                            </WrapPanel>
+                                       Text="Install, update and removal actions are managed through the router's GL.iNet or LuCI interface."/>
 
                             <!-- MORE DETAILS -->
                             <Expander Header="More details"

@@ -13,10 +13,13 @@ public sealed class AdGuardAvailabilityService : ObservableObject
 
     public bool IsAvailable => State == AdGuardAvailabilityState.Available;
 
-    public string DisplayText => RouterPilotStatusPresentation.Text(
-        IsAvailable
-            ? RouterPilotStatus.Active
-            : RouterPilotStatus.NotAvailable);
+    public string DisplayText => RouterPilotStatusPresentation.Text(State switch
+    {
+        AdGuardAvailabilityState.Available => RouterPilotStatus.Active,
+        AdGuardAvailabilityState.Connecting => RouterPilotStatus.Pending,
+        AdGuardAvailabilityState.AuthenticationFailed => RouterPilotStatus.Error,
+        _ => RouterPilotStatus.NotAvailable
+    });
 
     public void SetState(AdGuardAvailabilityState state)
     {

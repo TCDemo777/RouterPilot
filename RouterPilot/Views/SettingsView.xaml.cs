@@ -141,9 +141,28 @@ namespace RouterPilot.Views
 
         private void ViewModel_SettingsSaved(
             object? sender,
-            System.EventArgs e)
+            System.EventArgs e) => _ = HandleSettingsSavedAsync();
+
+        private async Task HandleSettingsSavedAsync()
         {
             Window? host = Window.GetWindow(this);
+
+            // Saving connection settings invalidates the provider's manager.
+            // Refresh immediately so the new active profile and effective
+            // AdGuard authentication are applied without waiting for the
+            // dashboard's normal polling interval.
+            if (host is DashboardWindow dashboard)
+            {
+                try
+                {
+                    await dashboard.RefreshAfterSettingsSavedAsync();
+                }
+                catch (Exception exception)
+                {
+                    Debug.WriteLine($"Settings refresh after save failed ({exception.GetType().Name}).");
+                }
+                return;
+            }
 
             // On first-run or standalone settings windows, saving should
             // continue directly to the dashboard.

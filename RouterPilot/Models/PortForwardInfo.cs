@@ -11,6 +11,7 @@ public sealed class PortForwardRuleInfo : INotifyPropertyChanged
 {
     private bool enabled;
     private bool isMutationPending;
+    private bool enabledStateKnown = true;
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
     public string Protocol { get; init; } = string.Empty;
@@ -30,6 +31,21 @@ public sealed class PortForwardRuleInfo : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(EnabledDisplay));
             OnPropertyChanged(nameof(ConfiguredStateDisplay));
+            OnPropertyChanged(nameof(ToggleToolTip));
+        }
+    }
+    /// <summary>Whether discovery authoritatively supplied an enabled state for this rule.</summary>
+    public bool EnabledStateKnown
+    {
+        get => enabledStateKnown;
+        set
+        {
+            if (enabledStateKnown == value) return;
+            enabledStateKnown = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(EnabledDisplay));
+            OnPropertyChanged(nameof(ConfiguredStateDisplay));
+            OnPropertyChanged(nameof(ToggleToolTip));
         }
     }
     /// <summary>Per-rule presentation state while that rule's verified mutation is in flight.</summary>
@@ -41,6 +57,7 @@ public sealed class PortForwardRuleInfo : INotifyPropertyChanged
             if (isMutationPending == value) return;
             isMutationPending = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ToggleToolTip));
         }
     }
     public string SourceAddress { get; set; } = string.Empty;
@@ -73,8 +90,12 @@ public sealed class PortForwardRuleInfo : INotifyPropertyChanged
     public string DestinationDisplay => string.IsNullOrWhiteSpace(DestinationIp)
         ? "Destination unavailable"
         : string.IsNullOrWhiteSpace(InternalPort) ? DestinationIp : $"{DestinationIp}:{InternalPort}";
-    public string EnabledDisplay => Enabled ? "Enabled" : "Disabled";
-    public string ConfiguredStateDisplay => Enabled ? "Configured and enabled" : "Configured but disabled";
+    public string EnabledDisplay => !EnabledStateKnown ? "Unavailable" : Enabled ? "Enabled" : "Disabled";
+    public string ConfiguredStateDisplay => !EnabledStateKnown ? "Enabled state unavailable" : Enabled ? "Configured and enabled" : "Configured but disabled";
+    public string ToggleToolTip => IsMutationPending ? "Updating forwarding rule…" :
+        !EnabledStateKnown ? "Forwarding rule state unavailable" :
+        !CanManage ? "Read-only forwarding rule" :
+        Enabled ? "Disable forwarding rule" : "Enable forwarding rule";
     public string TargetDisplay => HasTargetClientName ? TargetClientName : "Destination device not identified";
     public string RoutingSummary => $"Incoming {ProtocolDisplay} {ExternalPort} → {TargetDisplay} → {DestinationIp}:{InternalPort}";
 
@@ -187,7 +208,7 @@ public static class PortForwardRuleCollectionReconciler
     }
 
     private static bool SameRuleExceptEnabled(PortForwardRuleInfo left, PortForwardRuleInfo right) =>
-        left.Id == right.Id && left.Name == right.Name && left.Protocol == right.Protocol &&
+        left.Id == right.Id && left.EnabledStateKnown == right.EnabledStateKnown && left.Name == right.Name && left.Protocol == right.Protocol &&
         left.SourceZone == right.SourceZone && left.ExternalPort == right.ExternalPort &&
         left.DestinationZone == right.DestinationZone && left.DestinationIp == right.DestinationIp &&
         left.InternalPort == right.InternalPort && left.SourceAddress == right.SourceAddress &&

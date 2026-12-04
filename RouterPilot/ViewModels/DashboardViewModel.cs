@@ -804,6 +804,7 @@ namespace RouterPilot.ViewModels
         public Axis[] NetworkTrafficXAxes { get; }
 
         public Axis[] NetworkTrafficYAxes { get; }
+        public SolidColorPaint NetworkTrafficLegendTextPaint { get; private set; } = new(SKColor.Parse("#475569"));
 
         private readonly TemperatureDisplayService _temperatureDisplay;
 
@@ -971,10 +972,10 @@ namespace RouterPilot.ViewModels
             {
                 new Axis
                 {
-                    Name = "Mbps",
                     MinLimit = 0
                 }
             };
+            UpdateNetworkTrafficChartTheme();
 
             SparklineXAxes = new Axis[]
             {
@@ -1123,6 +1124,7 @@ namespace RouterPilot.ViewModels
             AdGuardMaintenanceState.Failed => RouterPilotStatus.Error,
             _ => AdGuardAvailability switch
             {
+                AdGuardAvailabilityState.Connecting => RouterPilotStatus.Pending,
                 AdGuardAvailabilityState.Available when AdGuardRunning => RouterPilotStatus.Active,
                 AdGuardAvailabilityState.Available or AdGuardAvailabilityState.AuthenticationFailed => RouterPilotStatus.Error,
                 _ => RouterPilotStatus.NotAvailable
@@ -1155,6 +1157,7 @@ namespace RouterPilot.ViewModels
 
         public string AdGuardAvailabilityMessage => AdGuardAvailability switch
         {
+            AdGuardAvailabilityState.Connecting => "Connecting to AdGuard Home...",
             AdGuardAvailabilityState.Available => string.Empty,
             AdGuardAvailabilityState.NotConfigured =>
                 "AdGuard Home is not configured. Router monitoring remains active.",
@@ -1878,7 +1881,8 @@ namespace RouterPilot.ViewModels
 
         private void RefreshCurrentDeviceSnapshot()
         {
-            if (_clientInventory is null || _activeRouter is null)
+            if (_clientInventory is null || _activeRouter is null ||
+                !_activeRouter.TryGetCurrentProfileId(out string profileId))
             {
                 CurrentDeviceSnapshot = OverviewCurrentDeviceSnapshot.Waiting;
                 return;
@@ -1886,7 +1890,7 @@ namespace RouterPilot.ViewModels
 
             CurrentDeviceSnapshot = OverviewCurrentDeviceProjection.Create(
                 _clientInventory.DeviceSnapshot,
-                _activeRouter.CurrentProfileId,
+                profileId,
                 _activeRouter.Version);
         }
 
@@ -2424,6 +2428,7 @@ namespace RouterPilot.ViewModels
         private void DashboardViewModel_ThemeChanged(object? sender, EventArgs e)
         {
             UpdateAdGuardActivityChartTheme();
+            UpdateNetworkTrafficChartTheme();
             OnPropertyChanged(nameof(NetworkHealthViewColour));
             OnPropertyChanged(nameof(NetworkHealthColour));
             OnPropertyChanged(nameof(CpuHealthColour));
@@ -2436,6 +2441,29 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(VpnStatusColour));
             OnPropertyChanged(nameof(DhcpStatusColour));
             OnPropertyChanged(nameof(DataFreshnessColour));
+        }
+
+        private void UpdateNetworkTrafficChartTheme()
+        {
+            if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(UpdateNetworkTrafficChartTheme);
+                return;
+            }
+
+            bool dark = ThemeService.IsDarkActive;
+            var text = SKColor.Parse(dark ? "#CBD5E1" : "#475569");
+            var grid = SKColor.Parse(dark ? "#55343A46" : "#66CBD5E1");
+            NetworkTrafficLegendTextPaint = new SolidColorPaint(text);
+            NetworkTrafficXAxes[0].LabelsPaint = new SolidColorPaint(text);
+            NetworkTrafficXAxes[0].NamePaint = new SolidColorPaint(text);
+            NetworkTrafficXAxes[0].SeparatorsPaint = new SolidColorPaint(grid) { StrokeThickness = 1 };
+            NetworkTrafficYAxes[0].LabelsPaint = new SolidColorPaint(text);
+            NetworkTrafficYAxes[0].NamePaint = new SolidColorPaint(text);
+            NetworkTrafficYAxes[0].SeparatorsPaint = new SolidColorPaint(grid) { StrokeThickness = 1 };
+            OnPropertyChanged(nameof(NetworkTrafficLegendTextPaint));
+            OnPropertyChanged(nameof(NetworkTrafficXAxes));
+            OnPropertyChanged(nameof(NetworkTrafficYAxes));
         }
 
         private void UpdateAdGuardActivityAxes()

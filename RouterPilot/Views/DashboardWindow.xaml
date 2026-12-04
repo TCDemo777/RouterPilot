@@ -214,12 +214,6 @@
                             Content="VPN"
                             Click="Vpn_Click"/>
 
-                    <Button x:Name="ApplicationsButton"
-                            Style="{StaticResource SidebarNavigationButton}"
-                            Background="Transparent"
-                            Content="Packages"
-                            Click="Applications_Click"/>
-
                     <TextBlock Margin="18,4,0,2" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="ACTIVITY &amp; SERVICES"/>
 
                     <Button x:Name="MaintenanceButton"

@@ -6,6 +6,7 @@ public interface IActiveRouterContext
 {
     RouterProfile CurrentProfile { get; }
     string CurrentProfileId { get; }
+    bool TryGetCurrentProfileId(out string profileId);
     long Version { get; }
     void InvalidateSession();
 }
@@ -28,6 +29,18 @@ public sealed class ActiveRouterContext : IActiveRouterContext
     public RouterProfile CurrentProfile => _profiles.GetActiveProfile()
         ?? throw new InvalidOperationException("No active router profile is configured.");
     public string CurrentProfileId => CurrentProfile.Id;
+    public bool TryGetCurrentProfileId(out string profileId)
+    {
+        RouterProfile? profile = _profiles.GetActiveProfile();
+        if (profile is null)
+        {
+            profileId = string.Empty;
+            return false;
+        }
+
+        profileId = profile.Id;
+        return true;
+    }
     public long Version => Interlocked.Read(ref _version);
     public void InvalidateSession() => Interlocked.Increment(ref _version);
 }
