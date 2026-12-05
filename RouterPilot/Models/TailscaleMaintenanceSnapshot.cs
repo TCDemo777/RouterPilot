@@ -6,17 +6,24 @@ public enum TailscaleUpdateStatus
     Checking,
     UpdateAvailable,
     UpToDate,
+    CommunityUpdaterBehindOfficial,
+    InstallationFailed,
+    InstallationUnverified,
     Unavailable
 }
 
-/// <summary>Router-authoritative Tailscale state paired with the official stable-release check.</summary>
+/// <summary>Router-authoritative CLI/daemon versions paired with official and Admon updater release versions.</summary>
 public sealed record TailscaleMaintenanceSnapshot(
     string? InstalledVersion,
     string? LatestStableVersion,
     TailscaleState ServiceState,
     TailscaleUpdateStatus UpdateStatus,
     string? ErrorCategory,
-    DateTimeOffset? CheckedAt)
+    DateTimeOffset? CheckedAt,
+    string? CommunityUpdaterVersion = null,
+    string? InstalledDaemonBinaryVersion = null,
+    string? RunningDaemonVersion = null,
+    string? VersionIntegrityWarning = null)
 {
     public static readonly TailscaleMaintenanceSnapshot Empty = new(
         null, null, TailscaleState.Unavailable, TailscaleUpdateStatus.NotChecked, null, null);

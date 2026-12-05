@@ -387,7 +387,7 @@ public partial class MaintenanceView : UserControl
             OpenBuiltInMaintenanceConsole(
                 viewModel,
                 MaintenanceInteractiveOperation.CreateAdGuardHomeUpdate(dialog.SelectSpecificRelease, dialog.IgnoreFreeSpaceCheck),
-                viewModel.CheckAdGuardHomeAsync);
+                _ => viewModel.CheckAdGuardHomeAsync());
         }
         catch (Exception ex)
         {
@@ -410,12 +410,12 @@ public partial class MaintenanceView : UserControl
         if (DataContext is not MaintenanceViewModel viewModel || !viewModel.CanLaunchTailscaleUpdater) return;
         try
         {
-            TailscaleUpdateDialog dialog = new(viewModel.TailscaleInstalledVersion, viewModel.TailscaleLatestStableVersion) { Owner = Window.GetWindow(this) };
+            TailscaleUpdateDialog dialog = new(viewModel.TailscaleInstalledVersion, viewModel.TailscaleCommunityUpdaterVersion) { Owner = Window.GetWindow(this) };
             if (dialog.ShowDialog() == true && viewModel.CanLaunchTailscaleUpdater)
                 OpenBuiltInMaintenanceConsole(
                     viewModel,
                     MaintenanceInteractiveOperation.CreateTailscaleUpdate(dialog.Options),
-                    viewModel.CheckTailscaleAsync);
+                    viewModel.CheckTailscaleAfterUpdaterAsync);
         }
         catch (Exception ex)
         {
@@ -462,7 +462,7 @@ public partial class MaintenanceView : UserControl
     private void OpenBuiltInMaintenanceConsole(
         MaintenanceViewModel viewModel,
         MaintenanceInteractiveOperation operation,
-        Func<Task> postOperationRefresh)
+        Func<MaintenanceInteractiveSessionStatus, Task> postOperationRefresh)
     {
         if (_interactiveConsole is { IsVisible: true })
         {

@@ -17,7 +17,7 @@ public partial class MaintenanceInteractiveSessionWindow : Window
 {
     private readonly IMaintenanceInteractiveSession _session;
     private readonly MaintenanceExternalLauncher _externalLauncher;
-    private readonly Func<Task> _postOperationRefresh;
+    private readonly Func<MaintenanceInteractiveSessionStatus, Task> _postOperationRefresh;
     private readonly ConcurrentQueue<string> _pendingOutput = new();
     private readonly MaintenanceInteractiveTranscript _transcript = new();
     private const int MaximumPendingOutputCharacters = 65_536;
@@ -31,7 +31,7 @@ public partial class MaintenanceInteractiveSessionWindow : Window
         string routerDisplayName,
         IMaintenanceInteractiveSession session,
         MaintenanceExternalLauncher externalLauncher,
-        Func<Task> postOperationRefresh)
+        Func<MaintenanceInteractiveSessionStatus, Task> postOperationRefresh)
     {
         ArgumentNullException.ThrowIfNull(owner);
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -133,19 +133,20 @@ public partial class MaintenanceInteractiveSessionWindow : Window
             MaintenanceInteractiveSessionState.OutcomeUnknown)
         {
             ApplyTerminalState();
-            if (!_refreshRequested && status.State is MaintenanceInteractiveSessionState.Completed or MaintenanceInteractiveSessionState.Failed)
+            if (!_refreshRequested && status.State is MaintenanceInteractiveSessionState.Completed or MaintenanceInteractiveSessionState.Failed or
+                MaintenanceInteractiveSessionState.ConnectionLost or MaintenanceInteractiveSessionState.OutcomeUnknown)
             {
                 _refreshRequested = true;
-                _ = RefreshAfterOperationAsync();
+                _ = RefreshAfterOperationAsync(status);
             }
         }
     }
 
-    private async Task RefreshAfterOperationAsync()
+    private async Task RefreshAfterOperationAsync(MaintenanceInteractiveSessionStatus status)
     {
         try
         {
-            await _postOperationRefresh();
+            await _postOperationRefresh(status);
         }
         catch (Exception exception)
         {

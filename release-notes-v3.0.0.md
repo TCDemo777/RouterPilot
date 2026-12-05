@@ -60,6 +60,14 @@ Version 3.0 is a substantial product update to the Windows companion for GL.iNet
 - Package inventory and package-index status are treated as separate capabilities. RouterPilot does not automatically update feeds or install, remove or upgrade packages.
 - Maintenance operations retain their existing confirmation and verification behaviour.
 
+### 🔧 Tailscale maintenance
+
+- Reports installed CLI, installed daemon binary and running daemon versions independently; a stopped service is clearly shown as **Not running**.
+- Restores independent checks for the latest official stable release and the available Admon community updater release. Update availability is based on the community build the updater actually offers.
+- Displays the installed/up-to-date status separately from an informational notice when an official release is newer than the available community build.
+- Preserves the interactive Admon updater and recovery actions. Tailscale is never started, reinstalled or updated automatically.
+- Corrects a missing shared text style reference in Maintenance that caused a WPF XAML resource-load failure. Visible runtime acceptance of the Maintenance tabs and Tailscale checks remains unverified for this package.
+
 ## 📋 Activity & Logs
 
 - One Activity & Logs timeline brings together meaningful application activity, notifications, maintenance, schedules and developer diagnostics.
@@ -95,12 +103,7 @@ Download the Windows x64 files from the release assets. Verify each file using `
 - **Portable application:** `RouterPilot-v3.0.0-win-x64.zip` (complete self-contained publish output)
 - **Checksums:** `RouterPilot-3.0.0-SHA256.txt`
 
-SHA-256 checksums for the prepared files:
-
-| File | SHA-256 |
-| --- | --- |
-| `RouterPilot-3.0.0-x64.msi` | `0B511F7ECF109A0F0C932274CB8C6D285362689FC5E731955C2AC830ACD6957C` |
-| `RouterPilot-v3.0.0-win-x64.zip` | `D2742D244CE733AC6D043433E2A05CC5A2AB6E168A54FE6FC705AAA9682CB7A3` |
+The release bundle includes freshly calculated SHA-256 values in `RouterPilot-3.0.0-SHA256.txt`. The release-folder copy of these notes lists the matching values for these exact artifacts.
 
 The MSI uses the existing per-machine WiX packaging convention. Installation and v2.4.6 major-upgrade validation must be performed in an isolated Windows test environment; do not interpret the package build itself as installer test evidence.
 
@@ -114,7 +117,7 @@ Portable users should extract the complete ZIP to a new folder and start the inc
 
 - Router information, Wi-Fi telemetry, DHCP, OpenWrt firewall discovery, package data and Data Statistics vary by device, firmware, permissions and enabled services.
 - The original Flint 2 / GL-MT6000 GL.iNet v4.9.1-op25 configuration was not available for exact live compatibility verification.
-- A live smoke check was performed against the available GL.iNet GL-MT6000 router and AdGuard Home, but it is not certification of other models or firmware.
+- This packaging run does not include a verified visible-window runtime smoke test or live-router comparison. Do not treat the package build as runtime acceptance.
 - The MSI upgrade path from 2.4.6 requires isolated installation testing before being treated as verified.
 - Any screenshot or test evidence should be reviewed for local device names and network information before sharing publicly.
 

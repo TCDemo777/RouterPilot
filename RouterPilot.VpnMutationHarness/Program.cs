@@ -440,6 +440,7 @@ internal static class Program
         }
         Console.WriteLine("RouterPilot VPN mutation harness");
         RunUnitTests();
+        await RunTailscaleUpdateLifecycleTestsAsync();
         Console.WriteLine("Local coordinator tests: PASS");
         if (args.Any(argument => string.Equals(argument, "--self-test", StringComparison.OrdinalIgnoreCase)))
             return;
@@ -2820,6 +2821,160 @@ internal static class Program
         {
             Console.WriteLine($"{path}: {value.ValueKind} <redacted>");
         }
+    }
+
+    private sealed class FakeTailscaleStatusService(params TailscaleStatus[] statuses) : ITailscaleStatusService
+    {
+        private readonly Queue<TailscaleStatus> _statuses = new(statuses);
+        public int ReadCount { get; private set; }
+        public Task<TailscaleStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ReadCount++;
+            return Task.FromResult(_statuses.Count > 1 ? _statuses.Dequeue() : _statuses.Peek());
+        }
+    }
+
+    private sealed class TailscaleReleaseHandler(string communityVersion, string? officialVersion = "v1.104.7") : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+        public bool OfficialRequestHasRouterPilotUserAgent { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestCount++;
+            if (request.RequestUri?.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) == true)
+                OfficialRequestHasRouterPilotUserAgent = request.Headers.UserAgent.Any(value => value.Product?.Name == "RouterPilot");
+            string body = request.RequestUri?.AbsolutePath.EndsWith("/version.txt", StringComparison.Ordinal) == true
+                ? communityVersion
+                : officialVersion is null ? "[]" : $"[{{\"tag_name\":\"{officialVersion}\",\"draft\":false,\"prerelease\":false}}]";
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    private static TailscaleStatus TailscaleStatusFor(
+        string cli,
+        string? installedDaemon = null,
+        string? runningDaemon = null,
+        TailscaleState serviceState = TailscaleState.Connected) =>
+        new(serviceState, serviceState == TailscaleState.Stopped ? "Stopped" : "Connected", cli, "router", "router.example", [], [])
+        { InstalledDaemonBinaryVersion = installedDaemon ?? cli, RunningDaemonVersion = serviceState == TailscaleState.Stopped ? runningDaemon ?? string.Empty : runningDaemon ?? cli };
+
+    private static async Task RunTailscaleUpdateLifecycleTestsAsync()
+    {
+        using (JsonDocument officialResponse = JsonDocument.Parse("[{\"tag_name\":\"v1.106.4\",\"draft\":false,\"prerelease\":false},{\"tag_name\":\"v1.107.0-rc1\",\"draft\":false,\"prerelease\":true}]"))
+            Require(TailscaleMaintenanceService.SelectLatestStableVersion(officialResponse.RootElement) == "v1.106.4",
+                "official release parser selects the latest valid stable tag and ignores prereleases");
+
+        TailscaleReleaseHandler officialReleaseHandler = new("1.102.3-tiny.by.admon.1389");
+        using (HttpClient client = new(officialReleaseHandler))
+        {
+            TailscaleMaintenanceService service = new(new FakeTailscaleStatusService(
+                TailscaleStatusFor("1.102.3-tiny.by.admon.1389", "1.102.3-tiny.by.admon.1389", null, TailscaleState.Stopped)), client);
+            await service.CheckAsync();
+            Require(service.Current.CommunityUpdaterVersion == "v1.102.3-tiny.by.admon.1389" && service.Current.LatestStableVersion == "v1.104.7",
+                "official and community updater versions remain distinct with community build suffix preserved");
+            Require(officialReleaseHandler.OfficialRequestHasRouterPilotUserAgent,
+                "official GitHub request carries its own User-Agent even when using an injected client");
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.CommunityUpdaterBehindOfficial &&
+                !TailscaleMaintenanceService.CanLaunchUpdater(service.Current.UpdateStatus, true, false),
+                "official release newer than Admon target does not offer a repeatedly unavailable update");
+        }
+
+        using (HttpClient client = new(new TailscaleReleaseHandler("1.106.3-tiny.by.admon.1478", officialVersion: null)))
+        {
+            TailscaleMaintenanceService service = new(new FakeTailscaleStatusService(
+                TailscaleStatusFor("1.106.3-tiny.by.admon.1478", serviceState: TailscaleState.Stopped)), client);
+            await service.CheckAsync();
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.UpToDate &&
+                service.Current.InstalledVersion == "1.106.3-tiny.by.admon.1478" &&
+                service.Current.RunningDaemonVersion is null && service.Current.LatestStableVersion is null &&
+                !TailscaleMaintenanceService.CanLaunchUpdater(service.Current.UpdateStatus, true, false),
+                "matching installed Admon CLI remains up to date with stopped service and official feed unavailable");
+        }
+
+        using (HttpClient client = new(new TailscaleReleaseHandler("v1.106.3-tiny.by.admon.1400")))
+        {
+            TailscaleMaintenanceService service = new(new FakeTailscaleStatusService(
+                TailscaleStatusFor("v1.102.3-tiny.by.admon.1389")), client);
+            await service.CheckAsync();
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.UpdateAvailable &&
+                TailscaleMaintenanceService.CanLaunchUpdater(service.Current.UpdateStatus, true, false),
+                "newer community updater target is actionable when CLI and running daemon versions match");
+        }
+
+        using (HttpClient client = new(new TailscaleReleaseHandler("1.102.3-tiny.by.admon.1389", "v1.102.3")))
+        {
+            FakeTailscaleStatusService status = new(
+                TailscaleStatusFor("1.100.1"),
+                TailscaleStatusFor("1.102.3-tiny.by.admon.1389"));
+            TailscaleMaintenanceService service = new(status, client);
+            await service.CheckAsync();
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.UpdateAvailable, "initial check uses current router version snapshot");
+            await service.CheckAfterUpdaterAsync(commandReportedSuccess: true);
+            Require(status.ReadCount == 2 && service.Current.InstalledVersion == "1.102.3-tiny.by.admon.1389" &&
+                service.Current.RunningDaemonVersion == "1.102.3-tiny.by.admon.1389" && service.Current.UpdateStatus == TailscaleUpdateStatus.UpToDate,
+                "updater completion refreshes CLI and running daemon versions before reporting current state");
+        }
+
+        using (HttpClient client = new(new TailscaleReleaseHandler("1.102.3-tiny.by.admon.1389")))
+        {
+            TailscaleMaintenanceService service = new(new FakeTailscaleStatusService(
+                TailscaleStatusFor("1.100.1")), client);
+            await service.CheckAsync();
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.UpdateAvailable,
+                "failed-update fixture begins with a verified community updater target");
+            await service.CheckAfterUpdaterAsync(commandReportedSuccess: false);
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.InstallationFailed &&
+                !TailscaleMaintenanceService.CanLaunchUpdater(service.Current.UpdateStatus, true, false),
+                "failed updater with unchanged installed version warns and suppresses another automatic offer");
+            await service.CheckAsync();
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.InstallationFailed,
+                "unchanged failed updater target remains suppressed after refresh");
+        }
+
+        using (HttpClient client = new(new TailscaleReleaseHandler("1.102.3", officialVersion: null)))
+        {
+            TailscaleMaintenanceService service = new(new FakeTailscaleStatusService(
+                TailscaleStatusFor("1.102.3", "1.100.1", "1.100.1")), client);
+            await service.CheckAsync();
+            Require(service.Current.UpdateStatus == TailscaleUpdateStatus.UpToDate &&
+                service.Current.VersionIntegrityWarning is not null,
+                "CLI update comparison remains independent while mismatched daemon binaries receive a separate warning");
+        }
+
+        Require(TailscaleMaintenanceService.ParseCommunityVersion("v1.102.3-tiny.by.admon.1389") == "v1.102.3-tiny.by.admon.1389" &&
+            TailscaleMaintenanceService.ParseCommunityVersion("v1.102.3-rc1") is null,
+            "Admon build suffix is accepted while prerelease is rejected as a stable target");
+        Require(TailscaleMaintenanceService.CompareUpdaterVersions("1.106.3-tiny.by.admon.1478", "v1.106.3-tiny.by.admon.1478", out int equalBuild) && equalBuild == 0,
+            "optional leading v is normalized without losing an identical Admon build identifier");
+        Require(TailscaleMaintenanceService.CompareUpdaterVersions("1.106.3-tiny.by.admon.1477", "v1.106.3-tiny.by.admon.1478", out int newerAdmonBuild) && newerAdmonBuild < 0,
+            "a newer Admon build identifier is detected even when the upstream version is unchanged");
+        TailscaleUpdateStatus newerBuildAvailable = TailscaleMaintenanceService.ResolveUpdateStatus(
+            "1.106.3-tiny.by.admon.1477", "v1.106.3", "v1.106.3-tiny.by.admon.1478", TailscaleState.Stopped,
+            updaterWasRun: false, commandReportedSuccess: null, failedUpdaterTarget: null, out _);
+        Require(newerBuildAvailable == TailscaleUpdateStatus.UpdateAvailable,
+            "newer Admon build is updateable while the Tailscale service is stopped");
+        Require(TailscaleMaintenanceService.GetVersionIntegrityWarning(
+                "1.106.3-tiny.by.admon.1478", "1.106.3-tiny.by.admon.1477", null, TailscaleState.Stopped) is not null,
+            "stopped service still permits independent installed daemon-binary mismatch detection");
+        TailscaleUpdateStatus unknownVersion = TailscaleMaintenanceService.ResolveUpdateStatus(
+            "version unknown", null, "1.106.3-tiny.by.admon.1478", TailscaleState.Stopped,
+            updaterWasRun: false, commandReportedSuccess: null, failedUpdaterTarget: null, out _);
+        Require(unknownVersion == TailscaleUpdateStatus.Unavailable,
+            "genuinely unknown CLI version remains unavailable rather than being presented as current");
+
+        TailscaleUpdateStatus officialCurrent = TailscaleMaintenanceService.ResolveUpdateStatus(
+            "v1.104.7", "v1.104.7", "1.102.3", TailscaleState.Connected,
+            updaterWasRun: false, commandReportedSuccess: null, failedUpdaterTarget: null, out _);
+        Require(officialCurrent == TailscaleUpdateStatus.UpToDate,
+            "an already installed verified official version is not flagged because Admon's channel is older");
+
+        TailscaleUpdateStatus unverified = TailscaleMaintenanceService.ResolveUpdateStatus(
+            null, "1.104.7", "1.102.3", TailscaleState.Stopped,
+            updaterWasRun: true, commandReportedSuccess: true, failedUpdaterTarget: null, out _);
+        Require(unverified == TailscaleUpdateStatus.InstallationUnverified,
+            "unknown installed CLI version after updater completion does not claim success");
     }
 
     private static void Require(bool condition, string message)

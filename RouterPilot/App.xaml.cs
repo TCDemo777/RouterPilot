@@ -152,7 +152,12 @@ namespace RouterPilot
             serviceCollection.AddSingleton<RouterStateSnapshotService>();
             serviceCollection.AddSingleton<FirmwareUpdateService>();
             serviceCollection.AddSingleton<AdGuardHomeMaintenanceService>();
-            serviceCollection.AddSingleton<TailscaleMaintenanceService>();
+            // Tailscale release checks need their own 10-second HTTP client and
+            // GitHub User-Agent. Do not let DI supply the shared 3-second client
+            // used by unrelated identity lookups.
+            serviceCollection.AddSingleton(sp => new TailscaleMaintenanceService(
+                sp.GetRequiredService<ITailscaleStatusService>(),
+                developerLog: sp.GetRequiredService<IRouterPilotDevLog>()));
             serviceCollection.AddSingleton<GlInetFirmwareCatalogService>();
             serviceCollection.AddSingleton<IInternetSpeedTestService, InternetSpeedTestService>();
             serviceCollection.AddSingleton<IDataStatisticsReader, RouterManagerDataStatisticsReader>();

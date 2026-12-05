@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using RouterPilot.Models;
@@ -31,19 +32,21 @@ public sealed class TailscaleStatusService : ITailscaleStatusService
         if (installed.StartsWith("SSH_", StringComparison.OrdinalIgnoreCase)) return TailscaleStatus.Unavailable("Router communication is unavailable.");
         if (string.IsNullOrWhiteSpace(installed)) return new(TailscaleState.NotInstalled, "Tailscale is not installed on this router.", string.Empty, string.Empty, string.Empty, [], []);
 
-        string version = await router.RunReadOnlySshCommandAsync("tailscale version 2>/dev/null || true", cancellationToken).ConfigureAwait(false);
+        string version = VersionFromOutput(await router.RunReadOnlySshCommandAsync("tailscale version 2>/dev/null || true", cancellationToken).ConfigureAwait(false));
+        string installedDaemonBinaryVersion = VersionFromOutput(await router.RunReadOnlySshCommandAsync("tailscaled --version 2>/dev/null || true", cancellationToken).ConfigureAwait(false));
+        string runningDaemonVersion = VersionFromOutput(await router.RunReadOnlySshCommandAsync("tailscale version --daemon 2>/dev/null || true", cancellationToken).ConfigureAwait(false));
         string json = await router.RunReadOnlySshCommandAsync("tailscale status --json 2>/dev/null || true", cancellationToken).ConfigureAwait(false);
         if (!IsCurrent()) return TailscaleStatus.Unavailable("Router session changed while reading Tailscale status.");
         if (json.Contains("unknown flag", StringComparison.OrdinalIgnoreCase) || json.Contains("invalid option", StringComparison.OrdinalIgnoreCase))
-            return new(TailscaleState.Incompatible, "This Tailscale version does not provide compatible status information.", FirstLine(version), string.Empty, string.Empty, [], []);
+            return new TailscaleStatus(TailscaleState.Incompatible, "This Tailscale version does not provide compatible status information.", version, string.Empty, string.Empty, [], []) { InstalledDaemonBinaryVersion = installedDaemonBinaryVersion, RunningDaemonVersion = runningDaemonVersion };
         if (string.IsNullOrWhiteSpace(json))
         {
             string process = await router.RunReadOnlySshCommandAsync("pidof tailscaled 2>/dev/null || true", cancellationToken).ConfigureAwait(false);
             return string.IsNullOrWhiteSpace(process)
-                ? new(TailscaleState.Stopped, "The Tailscale service is not running.", FirstLine(version), string.Empty, string.Empty, [], [])
-                : new(TailscaleState.NeedsLogin, "Tailscale is available but is not connected to a Tailnet.", FirstLine(version), string.Empty, string.Empty, [], []);
+                ? new TailscaleStatus(TailscaleState.Stopped, "The Tailscale service is not running.", version, string.Empty, string.Empty, [], []) { InstalledDaemonBinaryVersion = installedDaemonBinaryVersion, RunningDaemonVersion = runningDaemonVersion }
+                : new TailscaleStatus(TailscaleState.NeedsLogin, "Tailscale is available but is not connected to a Tailnet.", version, string.Empty, string.Empty, [], []) { InstalledDaemonBinaryVersion = installedDaemonBinaryVersion, RunningDaemonVersion = runningDaemonVersion };
         }
-        TailscaleStatus parsed = ParseStatus(json, FirstLine(version));
+        TailscaleStatus parsed = ParseStatus(json, version) with { InstalledDaemonBinaryVersion = installedDaemonBinaryVersion, RunningDaemonVersion = runningDaemonVersion };
         if (parsed.State == TailscaleState.Connected && parsed.Addresses.Count == 0)
         {
             string addresses = await router.RunReadOnlySshCommandAsync("tailscale ip 2>/dev/null || true", cancellationToken).ConfigureAwait(false);
@@ -103,5 +106,13 @@ public sealed class TailscaleStatusService : ITailscaleStatusService
     }
     private static IReadOnlyList<string> Strings(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out JsonElement item) && item.ValueKind == JsonValueKind.Array ? item.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? string.Empty).Where(x => x.Length > 0).ToArray() : [];
     private static string CleanDns(string value) => value.TrimEnd('.');
-    private static string FirstLine(string value) => value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? string.Empty;
+    private static string VersionFromOutput(string output)
+    {
+        foreach (string line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            Match match = Regex.Match(line, @"(?<![A-Za-z0-9])v?\d+\.\d+\.\d+(?:\.\d+)?(?:-tiny\.by\.admon\.\d+)?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            if (match.Success && TailscaleMaintenanceService.TryParseVersion(match.Value, out _)) return match.Value;
+        }
+        return string.Empty;
+    }
 }

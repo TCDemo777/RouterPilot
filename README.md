@@ -26,6 +26,7 @@ RouterPilot is a free and open-source Windows desktop companion for managing and
 - **Analytics:** live traffic rates and supported historical WAN, device, DNS and system statistics. Coverage and reporting periods are identified by the application.
 - **DNS & Protection:** one consolidated DNS Query Log, filtering controls, blocked services, protection schedules and supported AdGuard Home settings.
 - **Router & System:** router overview, resource monitoring, firmware information, maintenance actions and specialist package information in Advanced.
+- **Tailscale maintenance:** installed CLI, daemon binary and running daemon reporting, with independent official-release and Admon community-release checks. Updates remain explicit user actions.
 - **Activity & Logs:** one searchable event timeline for application activity, notifications, maintenance and developer diagnostics, with category, severity, history and live-display filters.
 - **VPN and Assigned Devices:** existing router-dependent VPN and device-assignment tools remain available; supported options vary by firmware and configuration.
 - **Light and dark themes**, notification-area behaviour, protected local credentials, diagnostic redaction, and portable backups.
@@ -58,6 +59,13 @@ Version 3.0 is a major refinement of RouterPilot's network-management experience
 - Clarified live rates versus accumulated and historical traffic statistics and kept usage scoped to available data coverage.
 - Consolidated DNS monitoring into **DNS & Protection → Query Log**, retaining query history, search, filters, details and domain policy controls.
 - Retained filtering, blocked services, protection schedules and AdGuard management, with automatic connection recovery for transient startup failures.
+
+### 🔧 Tailscale maintenance
+
+- Reports the installed CLI, installed daemon binary and running daemon as separate facts. A stopped service is shown as **Not running** without hiding the installed versions.
+- Checks official stable Tailscale releases independently from the Admon community updater release. Installed update status is compared with the version the community updater can actually provide.
+- Shows the installed/up-to-date confirmation separately from information that an official release is newer than the available community build. RouterPilot never starts or reinstalls Tailscale automatically.
+- Corrected the Maintenance status presentation to use the existing theme-aware text style instead of an undefined resource. Visible runtime acceptance and isolated installer upgrade checks remain outstanding for this package.
 
 ### ⚙️ Router & System and Activity & Logs
 

@@ -321,7 +321,24 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public string AdGuardHomeRecoveryStatus { get; private set; } = "Recovery state has not been checked in this session.";
     public TailscaleMaintenanceSnapshot TailscaleMaintenance => _tailscaleMaintenanceService.Current;
     public string TailscaleInstalledVersion => TailscaleMaintenance.InstalledVersion ?? RouterPilotStatusPresentation.NotAvailable;
+    public string TailscaleInstalledDaemonBinaryVersion => TailscaleMaintenance.InstalledDaemonBinaryVersion ?? RouterPilotStatusPresentation.NotAvailable;
     public string TailscaleLatestStableVersion => TailscaleMaintenance.LatestStableVersion ?? RouterPilotStatusPresentation.NotAvailable;
+    public string TailscaleCommunityUpdaterVersion => TailscaleMaintenance.CommunityUpdaterVersion ?? RouterPilotStatusPresentation.NotAvailable;
+    public string TailscaleRunningDaemonVersion => TailscaleMaintenance.ServiceState == TailscaleState.Stopped
+        ? "Not running"
+        : TailscaleMaintenance.RunningDaemonVersion ?? RouterPilotStatusPresentation.NotAvailable;
+    public string TailscaleVersionIntegrityWarning => TailscaleMaintenance.VersionIntegrityWarning ?? string.Empty;
+    public bool IsTailscaleCliUpToDate => TailscaleMaintenance.UpdateStatus is
+        RouterPilot.Models.TailscaleUpdateStatus.UpToDate or RouterPilot.Models.TailscaleUpdateStatus.CommunityUpdaterBehindOfficial;
+    public bool IsTailscaleCliAndDaemonUpToDate => IsTailscaleCliUpToDate &&
+        TailscaleMaintenanceService.CompareUpdaterVersions(TailscaleMaintenance.InstalledVersion, TailscaleMaintenance.CommunityUpdaterVersion, out int cliComparison) && cliComparison >= 0 &&
+        TailscaleMaintenanceService.CompareUpdaterVersions(TailscaleMaintenance.InstalledDaemonBinaryVersion, TailscaleMaintenance.CommunityUpdaterVersion, out int binaryComparison) && binaryComparison >= 0 &&
+        TailscaleMaintenanceService.CompareUpdaterVersions(TailscaleMaintenance.InstalledVersion, TailscaleMaintenance.InstalledDaemonBinaryVersion, out int cliBinaryComparison) && cliBinaryComparison == 0;
+    public bool IsTailscaleOfficialReleaseNewer =>
+        TailscaleMaintenance.UpdateStatus == RouterPilot.Models.TailscaleUpdateStatus.CommunityUpdaterBehindOfficial;
+    public string TailscaleOfficialReleaseNotice => IsTailscaleOfficialReleaseNewer
+        ? "A newer official Tailscale release is available. Awaiting a corresponding Admon community build."
+        : string.Empty;
     public string TailscaleServiceState => TailscaleMaintenance.ServiceState switch
     {
         TailscaleState.Connected => "Running",
@@ -330,11 +347,16 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         TailscaleState.NotInstalled => "Not installed",
         _ => RouterPilotStatusPresentation.NotAvailable
     };
-    public string TailscaleUpdateStatus => TailscaleMaintenance.UpdateStatus switch
+    public string TailscaleUpdateStatus => IsTailscaleCliUpToDate
+        ? IsTailscaleCliAndDaemonUpToDate
+            ? "Installed CLI and daemon are up to date"
+            : "Installed CLI is up to date"
+        : TailscaleMaintenance.UpdateStatus switch
     {
         RouterPilot.Models.TailscaleUpdateStatus.Checking => "Checking…",
-        RouterPilot.Models.TailscaleUpdateStatus.UpdateAvailable => "Update available",
-        RouterPilot.Models.TailscaleUpdateStatus.UpToDate => "Up to date",
+        RouterPilot.Models.TailscaleUpdateStatus.UpdateAvailable => "Update available from community updater",
+        RouterPilot.Models.TailscaleUpdateStatus.InstallationFailed => "Update not installed; previous version remains",
+        RouterPilot.Models.TailscaleUpdateStatus.InstallationUnverified => "Installed or running version could not be verified",
         RouterPilot.Models.TailscaleUpdateStatus.Unavailable => "Unable to determine",
         _ => "Not checked"
     };
@@ -694,6 +716,18 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnTailscaleMaintenanceChanged();
     }
 
+    public async Task CheckTailscaleAfterUpdaterAsync(MaintenanceInteractiveSessionStatus status)
+    {
+        bool? commandReportedSuccess = status.State switch
+        {
+            MaintenanceInteractiveSessionState.Completed when status.ExitCode == 0 => true,
+            MaintenanceInteractiveSessionState.Failed => false,
+            _ => null
+        };
+        await _tailscaleMaintenanceService.CheckAfterUpdaterAsync(commandReportedSuccess);
+        OnTailscaleMaintenanceChanged();
+    }
+
     public async Task RefreshTailscaleRecoveryAsync()
     {
         if (IsTailscaleRecoveryChecking || !_dashboard.RouterConnected) return;
@@ -868,7 +902,15 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(TailscaleMaintenance));
         OnPropertyChanged(nameof(TailscaleInstalledVersion));
+        OnPropertyChanged(nameof(TailscaleInstalledDaemonBinaryVersion));
         OnPropertyChanged(nameof(TailscaleLatestStableVersion));
+        OnPropertyChanged(nameof(TailscaleCommunityUpdaterVersion));
+        OnPropertyChanged(nameof(TailscaleRunningDaemonVersion));
+        OnPropertyChanged(nameof(TailscaleVersionIntegrityWarning));
+        OnPropertyChanged(nameof(IsTailscaleCliUpToDate));
+        OnPropertyChanged(nameof(IsTailscaleCliAndDaemonUpToDate));
+        OnPropertyChanged(nameof(IsTailscaleOfficialReleaseNewer));
+        OnPropertyChanged(nameof(TailscaleOfficialReleaseNotice));
         OnPropertyChanged(nameof(TailscaleServiceState));
         OnPropertyChanged(nameof(TailscaleUpdateStatus));
         OnPropertyChanged(nameof(IsTailscaleChecking));

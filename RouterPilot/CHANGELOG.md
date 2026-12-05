@@ -4,6 +4,14 @@
 
 RouterPilot 3.0 is a new chapter focused on making home-network management understandable. This is a public testing release; capabilities vary by GL.iNet model, firmware, permissions and installed services.
 
+### Tailscale maintenance and stability
+
+- Reports installed Tailscale CLI, installed daemon binary and running daemon versions independently; a stopped service is shown as not running and does not prevent installed-version comparison.
+- Checks official stable Tailscale releases and the Admon community updater channel independently. Update availability follows the community build available to the updater, while a newer official release is shown as separate information.
+- Presents verified installed/up-to-date status separately from the official-release notice. Updates remain user-initiated and are never automatically run.
+- Corrected the Tailscale status text style to use the existing theme-aware `Text.Body` resource instead of an undefined resource, addressing the Maintenance view XAML load failure.
+- Visible-window Maintenance/Tailscale acceptance, live update checks and isolated MSI upgrade testing have not been completed in this packaging run and remain manual checks.
+
 ### Product experience
 
 - Refined the Overview with compact Internet, AdGuard Home and connected-device summaries, Network Health, router resources, traffic and recent activity.

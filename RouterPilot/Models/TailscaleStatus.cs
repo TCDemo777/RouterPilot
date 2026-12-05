@@ -38,6 +38,8 @@ public sealed record TailscaleStatus(
     IReadOnlyList<TailscalePeer> Peers)
 {
     public bool PeerDataAvailable { get; init; }
+    public string InstalledDaemonBinaryVersion { get; init; } = string.Empty;
+    public string RunningDaemonVersion { get; init; } = string.Empty;
     public static TailscaleStatus Unavailable(string detail) =>
         new(TailscaleState.Unavailable, detail, string.Empty, string.Empty, string.Empty, [], []);
 
