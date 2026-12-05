@@ -169,8 +169,10 @@ static class Program
             "About offers the verified optional Buy Me a Coffee support link");
         Assert(aboutXaml.Contains("@gfondeur", StringComparison.Ordinal) &&
                aboutXaml.Contains("Thank you for your project contribution and for supporting RouterPilot.", StringComparison.Ordinal) &&
+               aboutXaml.Contains("NavigateUri=\"https://forum.gl-inet.com/u/gfondeur\" RequestNavigate=\"GitHubLink_RequestNavigate\">@gfondeur", StringComparison.Ordinal) &&
                aboutXaml.Contains("@pokeefe0001", StringComparison.Ordinal) &&
                aboutXaml.Contains("Thank you for your valuable feedback, testing and for supporting RouterPilot.", StringComparison.Ordinal) &&
+               aboutXaml.Contains("NavigateUri=\"https://forum.gl-inet.com/u/pokeefe0001\" RequestNavigate=\"GitHubLink_RequestNavigate\">@pokeefe0001", StringComparison.Ordinal) &&
                aboutXaml.Contains("And thank you to the wider GL.iNet community for its feedback, suggestions and support.", StringComparison.Ordinal) &&
                aboutXaml.Contains("https://forum.gl-inet.com/t/routerpilot-2-0-windows-desktop-companion-for-gl-inet-flint-2-gl-mt6000/70869", StringComparison.Ordinal) &&
                !aboutXaml.Contains("<TabItem Header=\"Supporters\">", StringComparison.Ordinal),

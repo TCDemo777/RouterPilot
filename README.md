@@ -148,7 +148,7 @@ For the canonical development launch and runtime verification procedure, see `sc
 
 Thank you to RouterPilot's supporters for helping the project continue to grow:
 
-- **@gfondeur** — Project contributor and supporter.
+- [**@gfondeur**](https://forum.gl-inet.com/u/gfondeur) — Project contributor and supporter.
 - [**@pokeefe0001**](https://forum.gl-inet.com/u/pokeefe0001) — Community feedback, testing and project supporter.
 
 Your support helps RouterPilot continue to grow and motivates its ongoing development. Thank you also to the wider GL.iNet community for its feedback, suggestions and testing.

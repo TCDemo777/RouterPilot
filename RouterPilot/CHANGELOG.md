@@ -50,8 +50,8 @@ RouterPilot 3.0 is a new chapter focused on making home-network management under
 
 ### Community & supporters
 
-- **@gfondeur** — Project contribution and support.
-- **@pokeefe0001** — Valuable community feedback, testing and support.
+- [**@gfondeur**](https://forum.gl-inet.com/u/gfondeur) — Project contribution and support.
+- [**@pokeefe0001**](https://forum.gl-inet.com/u/pokeefe0001) — Valuable community feedback, testing and support.
 - Thank you to both supporters and to the wider GL.iNet community for helping RouterPilot continue to grow.
 
 See [`release-notes-v3.0.0.md`](../release-notes-v3.0.0.md) for the full public testing notes and validation limitations.

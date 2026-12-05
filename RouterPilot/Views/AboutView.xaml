@@ -267,10 +267,10 @@
                                     <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Community &amp; acknowledgements"/>
                                     <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Secondary}"
                                                Text="RouterPilot grows through the people who test it, contribute and share feedback." TextWrapping="Wrap"/>
-                                    <TextBlock FontWeight="SemiBold" Text="@gfondeur"/>
+                                    <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://forum.gl-inet.com/u/gfondeur" RequestNavigate="GitHubLink_RequestNavigate">@gfondeur</Hyperlink></TextBlock>
                                     <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
                                                Text="Thank you for your project contribution and for supporting RouterPilot." TextWrapping="Wrap"/>
-                                    <TextBlock FontWeight="SemiBold" Text="@pokeefe0001"/>
+                                    <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://forum.gl-inet.com/u/pokeefe0001" RequestNavigate="GitHubLink_RequestNavigate">@pokeefe0001</Hyperlink></TextBlock>
                                     <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
                                                Text="Thank you for your valuable feedback, testing and for supporting RouterPilot." TextWrapping="Wrap"/>
                                     <TextBlock Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"

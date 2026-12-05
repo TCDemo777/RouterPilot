@@ -125,7 +125,7 @@ Portable users should extract the complete ZIP to a new folder and start the inc
 
 A special thank you to RouterPilot's supporters:
 
-- **@gfondeur** — Project contribution and support.
+- [**@gfondeur**](https://forum.gl-inet.com/u/gfondeur) — Project contribution and support.
 - [**@pokeefe0001**](https://forum.gl-inet.com/u/pokeefe0001) — Valuable community feedback, testing and support.
 
 Your support helps keep RouterPilot growing and motivates its continued development.
