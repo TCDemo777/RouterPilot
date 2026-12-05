@@ -11,9 +11,9 @@
 
 RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-> **Release status:** RouterPilot v3.0.0 is available as a public testing release. Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
+> **Release status:** GitHub Releases currently lists v2.4.6 as the latest published release. The v3.0.0 release notes are available below, but its binaries are not currently published. Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
-[![Download RouterPilot v3.0.0](https://img.shields.io/badge/Download-RouterPilot%20v3.0.0-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0)
+[![View GitHub Releases](https://img.shields.io/badge/View-GitHub%20Releases-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases)
 
 **Built with passion. Improved by the community.**
 
@@ -33,7 +33,7 @@ RouterPilot is a free and open-source Windows desktop companion for managing and
 
 ## What's new in RouterPilot 3.0.0
 
-Version 3.0 is a major refinement of RouterPilot's network-management experience, with one clearer place for each daily task and more explicit reporting when router data is partial or unavailable. These changes are in the local v3.0.0 release source; the public GitHub release is not published yet.
+Version 3.0 is a major refinement of RouterPilot's network-management experience, with one clearer place for each daily task and more explicit reporting when router data is partial or unavailable.
 
 ### 🖥️ Overview and system status
 
@@ -78,7 +78,7 @@ Version 3.0 is a major refinement of RouterPilot's network-management experience
 - Added deterministic regression coverage for current device counts, wired/wireless/unknown attachment, offline presence, DHCP names, GL.iNet/OpenWrt forwarding discovery and independent package-index/inventory states.
 - Exact compatibility with the original Flint 2 / GL-MT6000 GL.iNet v4.9.1-op25 report remains unverified on that firmware/configuration.
 
-See the [prepared v3.0.0 release notes](release-notes-v3.0.0.md) for complete details, download filenames and checksums. The notes are not a live GitHub release until the binaries are published.
+See the [v3.0.0 release notes](release-notes-v3.0.0.md) for complete details, download filenames and checksums.
 
 ### Screenshots
 
@@ -86,19 +86,19 @@ No sanitized v3.0 runtime screenshot files are currently available in this check
 
 ## Downloads
 
-Download the v3.0.0 public testing release from [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0). Verify each binary using the SHA-256 values in the release checksum file.
+Find currently published downloads on [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases). The v3.0.0 binary assets are not available there yet; do not use the v3.0.0 filenames or checksums below as download links until the release is published.
 
-The v3.0.0 package contains:
+The intended v3.0.0 package contains:
 
-- [RouterPilot-3.0.0-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-x64.msi) — Windows Installer package.
-- [RouterPilot-v3.0.0-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-v3.0.0-win-x64.zip) — self-contained portable application.
-- [RouterPilot-3.0.0-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-SHA256.txt) — checksums for both binaries.
+- `RouterPilot-3.0.0-x64.msi` — Windows Installer package.
+- `RouterPilot-v3.0.0-win-x64.zip` — self-contained portable application.
+- `RouterPilot-3.0.0-SHA256.txt` — checksums for both binaries.
 
 See the [v3.0.0 release notes](release-notes-v3.0.0.md) for feature details and the testing scope.
 
 ## Install and get started
 
-1. Download the MSI or portable ZIP from the [RouterPilot v3.0.0 release](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0).
+1. Download the MSI or portable ZIP from the latest published entry on [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases).
 2. Install the MSI, or extract the complete portable ZIP to a user-writable folder.
 3. Start RouterPilot and add a router using its address, SSH username and password.
 4. Enable secure password remembering if you want RouterPilot to reconnect on startup.
