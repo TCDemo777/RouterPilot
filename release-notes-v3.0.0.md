@@ -121,10 +121,16 @@ Portable users should extract the complete ZIP to a new folder and start the inc
 - The MSI upgrade path from 2.4.6 requires isolated installation testing before being treated as verified.
 - Any screenshot or test evidence should be reviewed for local device names and network information before sharing publicly.
 
-## 🤝 Community Acknowledgements
+## 🤝 **Community & Supporters**
 
-- **@gfondeur** — Project contribution.
-- Thank you to the wider GL.iNet community for its feedback, suggestions and testing.
+A special thank you to RouterPilot's supporters:
+
+- **@gfondeur** — Project contribution and support.
+- [**@pokeefe0001**](https://forum.gl-inet.com/u/pokeefe0001) — Valuable community feedback, testing and support.
+
+Your support helps keep RouterPilot growing and motivates its continued development.
+
+Thank you also to the wider GL.iNet community for its feedback, suggestions and testing.
 
 ## ☕ Support RouterPilot
 

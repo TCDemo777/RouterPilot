@@ -269,7 +269,10 @@
                                                Text="RouterPilot grows through the people who test it, contribute and share feedback." TextWrapping="Wrap"/>
                                     <TextBlock FontWeight="SemiBold" Text="@gfondeur"/>
                                     <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
-                                               Text="Thank you for your project contribution and for being RouterPilot's first supporter." TextWrapping="Wrap"/>
+                                               Text="Thank you for your project contribution and for supporting RouterPilot." TextWrapping="Wrap"/>
+                                    <TextBlock FontWeight="SemiBold" Text="@pokeefe0001"/>
+                                    <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
+                                               Text="Thank you for your valuable feedback, testing and for supporting RouterPilot." TextWrapping="Wrap"/>
                                     <TextBlock Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
                                                Text="And thank you to the wider GL.iNet community for its feedback, suggestions and support."/>
 

@@ -48,6 +48,12 @@ RouterPilot 3.0 is a new chapter focused on making home-network management under
 - Expanded regression harness coverage for AdGuard recovery, Activity filters, device navigation, data statistics, Network Health, Port Forwarding, plugin actions and VPN local coordination.
 - Exact Flint 2 / GL-MT6000 GL.iNet v4.9.1-op25 compatibility remains unverified unless tested on that environment.
 
+### Community & supporters
+
+- **@gfondeur** — Project contribution and support.
+- **@pokeefe0001** — Valuable community feedback, testing and support.
+- Thank you to both supporters and to the wider GL.iNet community for helping RouterPilot continue to grow.
+
 See [`release-notes-v3.0.0.md`](../release-notes-v3.0.0.md) for the full public testing notes and validation limitations.
 
 ## 2.4.6

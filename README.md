@@ -144,11 +144,14 @@ dotnet publish .\RouterPilot\RouterPilot.csproj -c Release -r win-x64 --self-con
 
 For the canonical development launch and runtime verification procedure, see `scripts/Start-RouterPilotDevelopment.ps1` and [AGENTS.md](AGENTS.md). The WiX installer project is `RouterPilot.Installer` and uses WiX Toolset 7.
 
-## Community and support
+## Community & Support
 
-Thank you to the wider GL.iNet community for its feedback, suggestions and testing.
+Thank you to RouterPilot's supporters for helping the project continue to grow:
 
-- **@gfondeur** — project contribution.
+- **@gfondeur** — Project contributor and supporter.
+- [**@pokeefe0001**](https://forum.gl-inet.com/u/pokeefe0001) — Community feedback, testing and project supporter.
+
+Your support helps RouterPilot continue to grow and motivates its ongoing development. Thank you also to the wider GL.iNet community for its feedback, suggestions and testing.
 
 RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If it makes managing your network a little easier, you can optionally support continued development through [GitHub Sponsors](https://github.com/sponsors/TCDemo777) or [Buy Me a Coffee](https://buymeacoffee.com/tcdemo777). Support is entirely optional; reporting issues, testing and sharing suggestions are appreciated too.
 
