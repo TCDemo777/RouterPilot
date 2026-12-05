@@ -154,4 +154,4 @@ RouterPilot is a passion project, built through countless early mornings, evenin
 
 ## License and attribution
 
-RouterPilot is distributed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](RouterPilot/THIRD_PARTY_NOTICES.txt) for the complete license and required third-party attribution. GL.iNet, AdGuard and other product names and trademarks belong to their respective owners.
+RouterPilot is distributed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](RouterPilot/THIRD_PARTY_NOTICES.txt) for the complete license and required third-party attribution. The AdGuard Home updater and Tailscale updater are third-party community projects from [Admon](https://admon.me). Both updater projects are MIT licensed; see the third-party notices for details. GL.iNet, AdGuard and other product names and trademarks belong to their respective owners.

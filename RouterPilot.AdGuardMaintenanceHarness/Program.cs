@@ -61,7 +61,7 @@ static class Program
         Assert(AdGuardHomeUpdaterCommand.CanOpenTerminal(true, true), "high-risk acknowledgement accepted");
         Assert(TailscaleMaintenanceService.Compare("v1.82.0", "v1.84.1", out int tailscaleOlder) && tailscaleOlder < 0, "tailscale older stable comparison");
         Assert(TailscaleMaintenanceService.Compare("1.84.1", "v1.84.1", out int tailscaleEqual) && tailscaleEqual == 0, "tailscale equal stable comparison");
-        Assert(TailscaleMaintenanceService.Compare("1.102.3-tiny.by.admon.1389", "v1.102.3", out int tinyEqual) && tinyEqual == 0, "community tiny version compares by its official base");
+        Assert(TailscaleMaintenanceService.Compare("1.102.3-tiny.by.admon.1389", "v1.102.3", out int tinyAgainstOfficial) && tinyAgainstOfficial > 0, "community build identifier remains meaningful against the official base version");
         Assert(TailscaleMaintenanceService.Compare("1.100.3-tiny.by.admon.1200", "v1.102.3", out int tinyOlder) && tinyOlder < 0, "older community tiny version");
         Assert(TailscaleMaintenanceService.Compare("1.104.0-tiny.by.admon.1400", "v1.102.3", out int tinyNewer) && tinyNewer > 0, "newer community tiny version");
         Assert(!TailscaleMaintenanceService.Compare(null, "v1.102.3", out _), "unavailable Tailscale version remains unavailable");
@@ -149,9 +149,9 @@ static class Program
         Assert(directSections.Contains("AdGuardHomeSection", StringComparer.Ordinal), "adguard hosted directly");
         Assert(directSections.Contains("TailscaleSection", StringComparer.Ordinal), "tailscale hosted directly");
         string maintenanceXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "MaintenanceView.xaml"));
-        Assert(maintenanceXaml.Contains("Official AdGuard Home releases determine update availability", StringComparison.Ordinal) && maintenanceXaml.Contains("Official Tailscale releases determine update awareness", StringComparison.Ordinal) && maintenanceXaml.Contains("<Hyperlink NavigateUri=\"https://admon.me\" Click=\"OpenCommunityToolProject_Click\"", StringComparison.Ordinal), "component explanations credit Admon inline");
+        Assert(maintenanceXaml.Contains("Official AdGuard Home releases determine update availability", StringComparison.Ordinal) && maintenanceXaml.Contains("checks the Admon community build and official Tailscale releases independently", StringComparison.Ordinal) && maintenanceXaml.Contains("<Hyperlink NavigateUri=\"https://admon.me\" Click=\"OpenCommunityToolProject_Click\"", StringComparison.Ordinal), "component explanations credit Admon inline and in Tailscale version help");
         Assert(!maintenanceXaml.Contains("Community project by Admon", StringComparison.Ordinal) && !maintenanceXaml.Contains("Text=\"COMMUNITY PROJECT\"", StringComparison.Ordinal), "standalone component credit cards removed");
-        Assert(maintenanceXaml.Split("https://admon.me", StringSplitOptions.None).Length - 1 == 2, "dedicated component credits target Admon");
+        Assert(maintenanceXaml.Split("https://admon.me", StringSplitOptions.None).Length - 1 == 1, "the inline AdGuard component credit targets Admon");
         Assert(!maintenanceXaml.Contains("github.com/admonstrator/glinet-adguard-updater", StringComparison.Ordinal) && !maintenanceXaml.Contains("github.com/admonstrator/glinet-tailscale-updater", StringComparison.Ordinal), "component credit areas no longer use repository links");
         string aboutXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AboutView.xaml"));
         string readme = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "README.md"));
@@ -431,7 +431,7 @@ static class Program
                 "Maintenance probe router",
                 session,
                 new MaintenanceExternalLauncher(),
-                () => Task.CompletedTask);
+                _ => Task.CompletedTask);
             console.Closed += (_, _) =>
             {
                 DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
