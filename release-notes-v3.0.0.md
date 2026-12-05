@@ -120,9 +120,8 @@ Portable users should extract the complete ZIP to a new folder and start the inc
 
 ## 🤝 Community Acknowledgements
 
-- **@pokeefe0001** — Community feedback and testing.
 - **@gfondeur** — Project contribution.
-- Thank you to the wider GL.iNet community for its suggestions, testing and support.
+- Thank you to the wider GL.iNet community for its feedback, suggestions and testing.
 
 ## ☕ Support RouterPilot
 

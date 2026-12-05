@@ -267,9 +267,6 @@
                                     <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Community &amp; acknowledgements"/>
                                     <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Secondary}"
                                                Text="RouterPilot grows through the people who test it, contribute and share feedback." TextWrapping="Wrap"/>
-                                    <TextBlock FontWeight="SemiBold" Text="@pokeefe0001"/>
-                                    <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
-                                               Text="Thank you for the detailed feedback and testing." TextWrapping="Wrap"/>
                                     <TextBlock FontWeight="SemiBold" Text="@gfondeur"/>
                                     <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Secondary}"
                                                Text="Thank you for your project contribution and for being RouterPilot's first supporter." TextWrapping="Wrap"/>

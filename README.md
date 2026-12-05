@@ -138,9 +138,8 @@ For the canonical development launch and runtime verification procedure, see `sc
 
 ## Community and support
 
-Thank you to everyone in the GL.iNet community who shares feedback and helps test RouterPilot, including:
+Thank you to the wider GL.iNet community for its feedback, suggestions and testing.
 
-- **@pokeefe0001** — detailed community feedback and testing.
 - **@gfondeur** — project contribution.
 
 RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If it makes managing your network a little easier, you can optionally support continued development through [GitHub Sponsors](https://github.com/sponsors/TCDemo777) or [Buy Me a Coffee](https://buymeacoffee.com/tcdemo777). Support is entirely optional; reporting issues, testing and sharing suggestions are appreciated too.

@@ -167,11 +167,11 @@ static class Program
                aboutXaml.Contains("About.CoffeeButton", StringComparison.Ordinal) &&
                aboutCode.Contains("https://buymeacoffee.com/tcdemo777", StringComparison.Ordinal),
             "About offers the verified optional Buy Me a Coffee support link");
-        Assert(aboutXaml.Contains("@pokeefe0001", StringComparison.Ordinal) &&
-               aboutXaml.Contains("@gfondeur", StringComparison.Ordinal) &&
+        Assert(aboutXaml.Contains("@gfondeur", StringComparison.Ordinal) &&
+               aboutXaml.Contains("And thank you to the wider GL.iNet community for its feedback, suggestions and support.", StringComparison.Ordinal) &&
                aboutXaml.Contains("https://forum.gl-inet.com/t/routerpilot-2-0-windows-desktop-companion-for-gl-inet-flint-2-gl-mt6000/70869", StringComparison.Ordinal) &&
                !aboutXaml.Contains("<TabItem Header=\"Supporters\">", StringComparison.Ordinal),
-            "About consolidates community acknowledgements without removing supporter credit");
+            "About retains the remaining contributor and wider community acknowledgements without an individual feedback credit");
         Assert(aboutXaml.Contains("https://github.com/TCDemo777/RouterPilot\"", StringComparison.Ordinal) &&
                aboutXaml.Contains("https://github.com/TCDemo777/RouterPilot/issues/new", StringComparison.Ordinal) &&
                aboutXaml.Contains("https://github.com/TCDemo777/RouterPilot/releases", StringComparison.Ordinal) &&
