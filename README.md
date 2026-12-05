@@ -1,7 +1,7 @@
 # RouterPilot
 
 [![Latest published release](https://img.shields.io/github/v/release/TCDemo777/RouterPilot?label=latest%20published%20release&sort=semver)](https://github.com/TCDemo777/RouterPilot/releases/latest)
-[![v3.0.0 prepared](https://img.shields.io/badge/v3.0.0-prepared-orange.svg)](release-notes-v3.0.0.md)
+[![RouterPilot v3.0.0](https://img.shields.io/badge/release-v3.0.0-brightgreen.svg)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0)
 [![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](https://github.com/TCDemo777/RouterPilot/releases)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
@@ -11,9 +11,9 @@
 
 RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-> **Release status:** the latest published GitHub release is [v2.4.6](https://github.com/TCDemo777/RouterPilot/releases/tag/v2.4.6). The v3.0.0 public-testing package and documentation are prepared locally, but v3.0.0 has **not** been published. Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
+> **Release status:** RouterPilot v3.0.0 is available as a public testing release. Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
-[![Download latest published release](https://img.shields.io/badge/Download-latest%20published%20release-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v2.4.6)
+[![Download RouterPilot v3.0.0](https://img.shields.io/badge/Download-RouterPilot%20v3.0.0-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0)
 
 **Built with passion. Improved by the community.**
 
@@ -86,19 +86,19 @@ No sanitized v3.0 runtime screenshot files are currently available in this check
 
 ## Downloads
 
-For a public download today, use the [latest published GitHub release](https://github.com/TCDemo777/RouterPilot/releases/tag/v2.4.6). The v3.0.0 files below are prepared locally and are not available from GitHub until publication. Verify downloaded files with the SHA-256 values published alongside each release.
+Download the v3.0.0 public testing release from [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0). Verify each binary using the SHA-256 values in the release checksum file.
 
-The prepared v3.0.0 public-testing package contains:
+The v3.0.0 package contains:
 
-- `RouterPilot-3.0.0-x64.msi` — Windows Installer package.
-- `RouterPilot-v3.0.0-win-x64.zip` — self-contained portable application.
-- `RouterPilot-3.0.0-SHA256.txt` — checksums for both files.
+- [RouterPilot-3.0.0-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-x64.msi) — Windows Installer package.
+- [RouterPilot-v3.0.0-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-v3.0.0-win-x64.zip) — self-contained portable application.
+- [RouterPilot-3.0.0-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-SHA256.txt) — checksums for both binaries.
 
 See the [v3.0.0 release notes](release-notes-v3.0.0.md) for feature details and the testing scope.
 
 ## Install and get started
 
-1. Download the MSI or portable ZIP from [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/latest).
+1. Download the MSI or portable ZIP from the [RouterPilot v3.0.0 release](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0).
 2. Install the MSI, or extract the complete portable ZIP to a user-writable folder.
 3. Start RouterPilot and add a router using its address, SSH username and password.
 4. Enable secure password remembering if you want RouterPilot to reconnect on startup.
