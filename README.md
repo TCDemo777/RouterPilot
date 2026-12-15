@@ -1,7 +1,6 @@
 # RouterPilot
 
 [![Latest published release](https://img.shields.io/github/v/release/TCDemo777/RouterPilot?label=latest%20published%20release&sort=semver)](https://github.com/TCDemo777/RouterPilot/releases/latest)
-[![RouterPilot v3.0.0](https://img.shields.io/badge/release-v3.0.0-brightgreen.svg)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0)
 [![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](https://github.com/TCDemo777/RouterPilot/releases)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
@@ -11,9 +10,9 @@
 
 RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-> **Release status:** RouterPilot v3.0.0 has been built and verified for publication. Its release assets will appear on [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0) when publication is complete. Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
+> **Release status:** RouterPilot v3.0.0 is publicly available on [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
-[![View GitHub Releases](https://img.shields.io/badge/View-GitHub%20Releases-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases)
+[![Download RouterPilot v3.0.0](https://img.shields.io/badge/Download-RouterPilot%20v3.0.0-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0)
 
 **Built with passion. Improved by the community.**
 
@@ -65,7 +64,7 @@ Version 3.0 is a major refinement of RouterPilot's network-management experience
 - Reports the installed CLI, installed daemon binary and running daemon as separate facts. A stopped service is shown as **Not running** without hiding the installed versions.
 - Checks official stable Tailscale releases independently from the Admon community updater release. Installed update status is compared with the version the community updater can actually provide.
 - Shows the installed/up-to-date confirmation separately from information that an official release is newer than the available community build. RouterPilot never starts or reinstalls Tailscale automatically.
-- Corrected the Maintenance status presentation to use the existing theme-aware text style instead of an undefined resource. Visible runtime acceptance and isolated installer upgrade checks remain outstanding for this package.
+- Corrected the Maintenance status presentation to use the existing theme-aware text style instead of an undefined resource.
 
 ### ⚙️ Router & System and Activity & Logs
 
@@ -86,23 +85,24 @@ No sanitized v3.0 runtime screenshot files are currently available in this check
 
 ## Downloads
 
-When publication completes, download RouterPilot v3.0.0 from [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0). Verify the downloaded MSI or ZIP with the attached checksum file before installing or extracting it.
+RouterPilot v3.0.0 is available from the [published release](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.0). Verify the downloaded MSI or ZIP with the checksum file before installing or extracting it.
 
-The v3.0.0 release contains:
+Direct downloads:
 
-- `RouterPilot-3.0.0-x64.msi` — Windows Installer package.
-- `RouterPilot-v3.0.0-win-x64.zip` — self-contained portable application.
-- `RouterPilot-3.0.0-SHA256.txt` — checksums for both binaries.
+- [RouterPilot-3.0.0-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-x64.msi) — Windows Installer package.
+- [RouterPilot-v3.0.0-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-v3.0.0-win-x64.zip) — self-contained portable application.
+- [RouterPilot-3.0.0-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-SHA256.txt) — SHA-256 checksums for both binaries.
 
 See the [v3.0.0 release notes](release-notes-v3.0.0.md) for feature details and the testing scope.
 
 ## Install and get started
 
-1. Download the MSI or portable ZIP from the latest published entry on [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases).
-2. Install the MSI, or extract the complete portable ZIP to a user-writable folder.
-3. Start RouterPilot and add a router using its address, SSH username and password.
-4. Enable secure password remembering if you want RouterPilot to reconnect on startup.
-5. Use the sidebar to open the network and protection areas available for your router.
+1. Download the [MSI installer](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-x64.msi) or [portable ZIP](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-v3.0.0-win-x64.zip).
+2. Verify the download against [RouterPilot-3.0.0-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.0/RouterPilot-3.0.0-SHA256.txt).
+3. Install the MSI, or extract the complete portable ZIP to a user-writable folder.
+4. Start RouterPilot and add a router using its address, SSH username and password.
+5. Enable secure password remembering if you want RouterPilot to reconnect on startup.
+6. Use the sidebar to open the network and protection areas available for your router.
 
 RouterPilot stores application data under `%LocalAppData%\RouterPilot`. Stored passwords are protected for the current Windows user using Windows data protection. Supported legacy files are copied from `%LocalAppData%\AdGuardTray` when a corresponding RouterPilot file does not already exist; the legacy folder is not removed. Configuration backups use `.rpb` archives, which are integrity-checked but **not encrypted**. Store backups securely.
 
