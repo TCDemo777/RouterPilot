@@ -10,12 +10,15 @@ using System.Text;
 using System.Windows;
 using System.Windows.Threading;
 using RouterPilot.Views;
+using RouterPilot.ViewModels;
 
 static class Program
 {
     static async Task<int> Main(string[] args)
     {
         await VerifyAdGuardAuthenticationRecoveryStateAsync();
+        await VerifyRouterSessionCoordinationAsync();
+        VerifyAdGuardStatisticsCompatibilityFixtures();
         if (args.Contains("--live-pty-input", StringComparer.Ordinal))
             return await RunLivePtyInputAsync();
         if (args.Contains("--live-tailscale-version", StringComparer.Ordinal))
@@ -258,6 +261,135 @@ static class Program
                 shutdown.Token,
                 (_, _) => Task.CompletedTask), "shutdown cancels recovery before another attempt");
         Console.WriteLine("AdGuard startup authentication recovery fixtures: PASS");
+    }
+
+    private static void VerifyAdGuardStatisticsCompatibilityFixtures()
+    {
+        // Sanitised structures from the documented /control/stats schema shared
+        // by v0.107.x and v1.0.x. Names are synthetic and no query data is kept.
+        const string legacyStats = """
+            {"time_units":"hours","num_dns_queries":12,"num_blocked_filtering":3,
+             "avg_processing_time":0.004,"dns_queries":[1,2,9],"blocked_filtering":[0,1,2],
+             "top_queried_domains":[{"example.test":7}],"top_blocked_domains":[{"blocked.test":3}],
+             "top_clients":[{"192.0.2.10":12}]}
+            """;
+        const string v1Stats = """
+            {"time_units":"days","num_dns_queries":0,"num_blocked_filtering":0,
+             "avg_processing_time":0,"dns_queries":[0,0],"blocked_filtering":[0,0],
+             "top_queried_domains":[],"top_blocked_domains":[],"top_clients":[]}
+            """;
+
+        AdGuardStatistics legacy = AdGuardStatisticsParser.Parse(legacyStats, DateTime.UnixEpoch);
+        Assert(legacy.TotalQueries == 12 && legacy.BlockedQueries == 3 &&
+               legacy.QueryHistory.Count == 3 && legacy.HasCompatibleBlockedHistory &&
+               legacy.TopClients.Single().Count == 12,
+            "v0.107 statistics fixture parses");
+
+        AdGuardStatistics stableV1 = AdGuardStatisticsParser.Parse(v1Stats, DateTime.UnixEpoch);
+        Assert(stableV1.TotalQueries == 0 && stableV1.BlockedQueries == 0 &&
+               stableV1.QueryHistory.Count == 2 && stableV1.HasCompatibleBlockedHistory,
+            "v1.0 statistics fixture preserves genuine zeroes");
+
+        AdGuardStatistics unavailable = AdGuardStatisticsParser.Parse("{", DateTime.UnixEpoch);
+        Assert(unavailable.TotalQueries == -1 && unavailable.BlockedQueries == -1,
+            "invalid statistics response remains unavailable rather than zero");
+
+        var dashboard = new DashboardViewModel();
+        dashboard.AdGuardAvailability = AdGuardAvailabilityState.Available;
+        dashboard.AdGuardRunning = true;
+        dashboard.AdGuardQueries = "12";
+        dashboard.AdGuardBlocked = "3";
+        dashboard.AdGuardBlockRate = "25.0%";
+        dashboard.UpdateAdGuardStatistics(new AdGuardStatistics
+        {
+            TotalQueries = 12,
+            BlockedQueries = 3,
+            QueryHistory = new List<AdGuardTimePoint>()
+        });
+        dashboard.AdGuardAvailability = AdGuardAvailabilityState.Unavailable;
+        Assert(dashboard.HasStaleAdGuardStatistics &&
+               dashboard.AdGuardQueriesDisplay.Contains("12", StringComparison.Ordinal) &&
+               dashboard.AdGuardQueriesDisplay.Contains("stale", StringComparison.OrdinalIgnoreCase) &&
+               !string.IsNullOrWhiteSpace(dashboard.AdGuardStatisticsFreshnessDisplay),
+            "temporary failure retains explicitly stale statistics");
+        dashboard.ClearAdGuardStatistics();
+        Assert(!dashboard.HasStaleAdGuardStatistics &&
+               dashboard.AdGuardQueriesDisplay == RouterPilotStatusPresentation.NotAvailable,
+            "clearing a router context cannot carry statistics to another router");
+    }
+
+    private static async Task VerifyRouterSessionCoordinationAsync()
+    {
+        using (var coordinator = new RouterSessionCoordinator())
+        {
+            int attempts = 0;
+            var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<string> first = coordinator.GetOrAcquireAsync(_ =>
+            {
+                attempts++;
+                return gate.Task;
+            }, CancellationToken.None);
+            Task<string> second = coordinator.GetOrAcquireAsync(_ =>
+            {
+                attempts++;
+                return gate.Task;
+            }, CancellationToken.None);
+            gate.SetResult("session-a");
+            Assert(await first == "session-a" && await second == "session-a" && attempts == 1,
+                "concurrent router authentication is single-flight");
+
+            string reused = await coordinator.GetOrAcquireAsync(_ =>
+            {
+                attempts++;
+                return Task.FromResult("unexpected");
+            }, CancellationToken.None);
+            Assert(reused == "session-a" && attempts == 1, "valid router session is reused");
+        }
+
+        using (var coordinator = new RouterSessionCoordinator())
+        {
+            int attempts = 0;
+            Task<string> failed = coordinator.GetOrAcquireAsync(_ =>
+            {
+                attempts++;
+                return Task.FromException<string>(new GLInetAuthenticationChallengeException());
+            }, CancellationToken.None);
+            await AssertThrowsAsync<GLInetAuthenticationChallengeException>(() => failed,
+                "transient challenge rejection is surfaced once");
+            string recovered = await coordinator.GetOrAcquireAsync(_ =>
+            {
+                attempts++;
+                return Task.FromResult("session-b");
+            }, CancellationToken.None);
+            Assert(recovered == "session-b" && attempts == 2,
+                "later bounded recovery can acquire a session after challenge rejection");
+        }
+
+        using (var coordinator = new RouterSessionCoordinator())
+        {
+            int attempts = 0;
+            Task<string> rejected = coordinator.GetOrAcquireAsync(_ =>
+            {
+                attempts++;
+                return Task.FromException<string>(new GLInetAuthenticationException());
+            }, CancellationToken.None);
+            await AssertThrowsAsync<GLInetAuthenticationException>(() => rejected,
+                "confirmed credential rejection is surfaced");
+            Assert(attempts == 1,
+                "confirmed credential rejection does not trigger an automatic acquisition retry");
+        }
+
+        var cancelledCoordinator = new RouterSessionCoordinator();
+        Task<string> pending = cancelledCoordinator.GetOrAcquireAsync(
+            async token =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return "never";
+            },
+            CancellationToken.None);
+        cancelledCoordinator.Dispose();
+        await AssertThrowsAsync<OperationCanceledException>(() => pending,
+            "router-context disposal cancels an obsolete authentication attempt");
     }
     static void Assert(bool condition, string name) { if (!condition) throw new InvalidOperationException($"Failed: {name}"); }
     static void AssertThrows<TException>(Action action, string name) where TException : Exception

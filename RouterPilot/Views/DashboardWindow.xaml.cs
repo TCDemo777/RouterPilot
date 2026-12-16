@@ -724,7 +724,6 @@ namespace RouterPilot.Views
             _viewModel.AdGuardAvailability = state;
             _adGuardAvailabilityService.SetState(state);
             _viewModel.AdGuardRunning = false;
-            _viewModel.ClearAdGuardStatistics();
             if (state == AdGuardAvailabilityState.AuthenticationFailed && !_adGuardAuthenticationFailureLogged)
             {
                 _adGuardAuthenticationFailureLogged = true;
@@ -944,6 +943,9 @@ namespace RouterPilot.Views
 
         private static AdGuardAvailabilityState ClassifyAdGuardFailure(Exception exception)
         {
+            if (exception is AdGuardAuthenticationException or GLInetAuthenticationException)
+                return AdGuardAvailabilityState.AuthenticationFailed;
+
             string message = exception.Message;
             return message.Contains("401", StringComparison.OrdinalIgnoreCase) ||
                    message.Contains("403", StringComparison.OrdinalIgnoreCase) ||

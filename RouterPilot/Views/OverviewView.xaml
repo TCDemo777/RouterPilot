@@ -153,7 +153,10 @@
                                     <lvc:CartesianChart x:Name="AdGuardSparkline" Height="48" Background="Transparent" Series="{Binding QueryHistorySeries, Mode=OneWay}" XAxes="{Binding QueryHistoryXAxes, Mode=OneWay}" YAxes="{Binding OverviewQueryHistoryYAxes, Mode=OneWay}" LegendPosition="Hidden" TooltipPosition="Hidden" AnimationsSpeed="0:0:0"/>
                                     <TextBlock x:Name="AdGuardHistoryEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" Style="{DynamicResource Text.Muted}" Text="DNS activity history unavailable" IsHitTestVisible="False"/>
                                 </Grid>
-                                <TextBlock x:Name="AdGuardHistoryPeriodText" Grid.Row="5" Margin="0,3,0,0" HorizontalAlignment="Right" FontSize="10" Style="{DynamicResource Text.Muted}"/>
+                                <StackPanel Grid.Row="5" Margin="0,3,0,0" HorizontalAlignment="Right">
+                                    <TextBlock Text="{Binding AdGuardStatisticsFreshnessDisplay}" HorizontalAlignment="Right" FontSize="10" Style="{DynamicResource Text.Muted}"/>
+                                    <TextBlock x:Name="AdGuardHistoryPeriodText" HorizontalAlignment="Right" FontSize="10" Style="{DynamicResource Text.Muted}"/>
+                                </StackPanel>
                             </Grid>
                         </Border>
 

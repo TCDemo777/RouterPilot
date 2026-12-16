@@ -43,6 +43,14 @@ namespace RouterPilot.Services
             {
                 return AdGuardConnectionTestResult.AuthenticationFailed;
             }
+            catch (GLInetAuthenticationException)
+            {
+                return AdGuardConnectionTestResult.AuthenticationFailed;
+            }
+            catch (GLInetAuthenticationChallengeException)
+            {
+                return AdGuardConnectionTestResult.Unavailable;
+            }
             catch (HttpRequestException)
             {
                 return AdGuardConnectionTestResult.Unavailable;
@@ -1079,6 +1087,18 @@ namespace RouterPilot.Services
             catch (JsonException ex)
             {
                 LogAdGuardFailure("statistics", ex);
+            }
+            catch (AdGuardAuthenticationException)
+            {
+                throw;
+            }
+            catch (GLInetAuthenticationException)
+            {
+                throw;
+            }
+            catch (GLInetAuthenticationChallengeException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

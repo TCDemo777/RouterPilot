@@ -975,7 +975,10 @@
                     <Border Grid.Column="4" Padding="12,9" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,5,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding AdGuardAllowedQueriesDisplay, Mode=OneWay}"/><TextBlock Margin="0,1,0,0" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardAllowedPercentageDisplay, Mode=OneWay}"/></StackPanel></Border>
                     <Border Grid.Column="6" Padding="12,9" Style="{DynamicResource Card.Compact}"><StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="AVERAGE DNS PROCESSING"/><TextBlock Margin="0,5,0,0" FontSize="21" FontWeight="SemiBold" Text="{Binding AdGuardAverageProcessingMillisecondsDisplay, Mode=OneWay}"/></StackPanel></Border>
                 </Grid>
-                <TextBlock Grid.Row="1" Margin="2,3,0,0" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardStatisticsPeriodDisplay, Mode=OneWay}"/>
+                <StackPanel Grid.Row="1" Margin="2,3,0,0" Orientation="Horizontal">
+                    <TextBlock FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardStatisticsPeriodDisplay, Mode=OneWay}"/>
+                    <TextBlock Margin="10,0,0,0" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding AdGuardStatisticsFreshnessDisplay, Mode=OneWay}"/>
+                </StackPanel>
             </Grid>
 
             <!-- Stable, compact stacked query history. A single series is shown when blocked buckets are not supplied. -->

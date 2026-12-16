@@ -21,8 +21,7 @@ namespace RouterPilot.Services
         private readonly IRouterCertificateTrustService _certificateTrustService;
         private readonly IRouterPilotDevLog? _devLog;
         private bool _disposed;
-        private string? _currentSessionId;
-        private readonly SemaphoreSlim _sessionGate = new(1, 1);
+        private readonly RouterSessionCoordinator _sessionCoordinator = new();
 
     public GLInetSessionService(
         string routerIp,
@@ -121,25 +120,13 @@ namespace RouterPilot.Services
         {
             ThrowIfDisposed();
 
-            if (!string.IsNullOrWhiteSpace(_currentSessionId))
-            {
-                _devLog?.Write(RouterPilotDevLogCategory.Router,
-                    "RpcConnection.Reuse existing authenticated connection",
-                    RouterPilotDevLogLevel.Trace);
-                return _currentSessionId;
-            }
+            return await _sessionCoordinator.GetOrAcquireAsync(
+                AcquireSessionAsync,
+                cancellationToken).ConfigureAwait(false);
+        }
 
-            await _sessionGate.WaitAsync(cancellationToken);
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(_currentSessionId))
-                {
-                    _devLog?.Write(RouterPilotDevLogCategory.Router,
-                        "RpcConnection.Reuse existing authenticated connection",
-                        RouterPilotDevLogLevel.Trace);
-                    return _currentSessionId;
-                }
-
+        private async Task<string> AcquireSessionAsync(CancellationToken cancellationToken)
+        {
                 Stopwatch authenticationTiming = Stopwatch.StartNew();
                 _devLog?.Write(RouterPilotDevLogCategory.Router,
                     "RpcConnection.Acquire new authenticated connection required",
@@ -169,7 +156,6 @@ namespace RouterPilot.Services
                 string sessionId = await LoginAsync(
                     loginHash,
                     cancellationToken);
-                _currentSessionId = sessionId;
                 string connectionOperation = _devLog?.CreateOperationId("ROUTER") ?? string.Empty;
                 _devLog?.Write(RouterPilotDevLogCategory.Auth, connectionOperation,
                     "Authentication.Success",
@@ -182,19 +168,14 @@ namespace RouterPilot.Services
                     authenticationTiming.ElapsedMilliseconds,
                     "Success");
                 return sessionId;
-            }
-            finally
-            {
-                _sessionGate.Release();
-            }
         }
 
-        internal string GetCurrentSessionId() => _currentSessionId ?? throw new InvalidOperationException("No authenticated GL.iNet session is available.");
+        internal string GetCurrentSessionId() => _sessionCoordinator.GetCurrentOrThrow();
 
         internal void InvalidateSession()
         {
             ThrowIfDisposed();
-            _currentSessionId = null;
+            _sessionCoordinator.Invalidate();
         }
 
         /// <summary>Calls a documented GL.iNet SDK4 ubus RPC method using an authenticated session SID.</summary>
@@ -286,7 +267,7 @@ namespace RouterPilot.Services
             JsonElement root =
                 document.RootElement;
 
-            ThrowIfRpcError(root);
+            ThrowIfRpcError(root, RouterAuthenticationStage.Challenge);
 
             if (!root.TryGetProperty(
                     "result",
@@ -341,7 +322,7 @@ namespace RouterPilot.Services
             JsonElement root =
                 document.RootElement;
 
-            ThrowIfRpcError(root);
+            ThrowIfRpcError(root, RouterAuthenticationStage.Login);
 
             if (!root.TryGetProperty(
                     "result",
@@ -496,7 +477,8 @@ namespace RouterPilot.Services
         }
 
         private static void ThrowIfRpcError(
-            JsonElement root)
+            JsonElement root,
+            RouterAuthenticationStage authenticationStage = RouterAuthenticationStage.None)
         {
             if (!root.TryGetProperty(
                     "error",
@@ -520,6 +502,12 @@ namespace RouterPilot.Services
                     ?? "Unknown RPC error"
                 : "Unknown RPC error";
 
+            if (code == -32003 && authenticationStage == RouterAuthenticationStage.Challenge)
+                throw new GLInetAuthenticationChallengeException();
+
+            if (code == -32003 && authenticationStage == RouterAuthenticationStage.Login)
+                throw new GLInetAuthenticationException();
+
             throw new InvalidOperationException(
                 $"GL.iNet RPC error " +
                 $"{code?.ToString() ?? "unknown"}.");
@@ -540,16 +528,25 @@ namespace RouterPilot.Services
             }
 
             _disposed = true;
-            _currentSessionId = null;
+            _sessionCoordinator.Dispose();
             DisposeVpnStatusSocket();
             _httpClient.Dispose();
-            _sessionGate.Dispose();
         }
 
         private sealed record ChallengeResult(
             int Algorithm,
             string Salt,
             string Nonce);
+
+        private enum RouterAuthenticationStage { None, Challenge, Login }
     }
 
+}
+
+internal sealed class GLInetAuthenticationException : Exception
+{
+}
+
+internal sealed class GLInetAuthenticationChallengeException : Exception
+{
 }
