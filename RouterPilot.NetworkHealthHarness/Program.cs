@@ -27,41 +27,27 @@ Require(wifiDashboard.WifiNetworks.Count == 3 && wifiDashboard.ActiveWifiNetwork
 var overviewTraffic = new DashboardViewModel();
 DateTimeOffset overviewTrafficStart = DateTimeOffset.UnixEpoch.AddHours(1);
 overviewTraffic.UpdateNetworkTraffic(0.05, 0.02, 0.05, 0.02, 0.05, 0.02, "wan", overviewTrafficStart);
-Require(overviewTraffic.OverviewNetworkTrafficXAxes[0].MinLimit == -120 &&
-        overviewTraffic.OverviewNetworkTrafficXAxes[0].MaxLimit == 0 &&
-        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit >= 0.25 &&
-        overviewTraffic.OverviewNetworkTrafficSampleCount == 1 &&
-        overviewTraffic.OverviewNetworkTrafficOldestCoordinateSeconds == 0 &&
-        overviewTraffic.OverviewNetworkTrafficNewestCoordinateSeconds == 0,
-    "Overview traffic chart aligns its newest genuine sample to the timestamped Now boundary with an idle scale");
-overviewTraffic.UpdateNetworkTraffic(18, 3, 18, 3, 9, 1.5, "wan", overviewTrafficStart.AddSeconds(2));
-Require(overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit >= 20 &&
-        overviewTraffic.OverviewNetworkTrafficXAxes[0].MinLimit == -118 &&
-        overviewTraffic.OverviewNetworkTrafficXAxes[0].MaxLimit == 2 &&
-        overviewTraffic.OverviewNetworkTrafficOldestCoordinateSeconds == 0 &&
-        overviewTraffic.OverviewNetworkTrafficNewestCoordinateSeconds == 2,
-    "Overview traffic chart expands one shared rounded scale on stable elapsed-time coordinates");
-overviewTraffic.UpdateNetworkTraffic(0, 0, 18, 3, 6, 1, "wan", overviewTrafficStart.AddSeconds(10));
-Require(overviewTraffic.OverviewNetworkTrafficSampleCount >= 3 &&
-        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit >= 20,
-    "Overview traffic chart retains recent spikes and does not collapse its scale immediately after idle traffic");
-for (int second = 130; second <= 170; second += 2)
+Require(ReferenceEquals(overviewTraffic.OverviewNetworkTrafficSeries, overviewTraffic.NetworkTrafficSeries) &&
+        ReferenceEquals(overviewTraffic.OverviewNetworkTrafficXAxes, overviewTraffic.NetworkTrafficXAxes) &&
+        !ReferenceEquals(overviewTraffic.OverviewNetworkTrafficYAxes, overviewTraffic.NetworkTrafficYAxes) &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].MinLimit == overviewTraffic.NetworkTrafficYAxes[0].MinLimit &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].Labeler(0.5) == "500 Kbps" &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].Labeler(12) == "12 Mbps" &&
+        overviewTraffic.OverviewNetworkTrafficSampleCount == 1,
+    "Overview shares Analytics traffic data and horizontal coordinates while keeping independent compact throughput labels");
+for (int second = 2; second <= 170; second += 2)
 {
-    overviewTraffic.UpdateNetworkTraffic(0.05, 0.02, 0.05, 0.02, 0.05, 0.02, "wan", overviewTrafficStart.AddSeconds(second));
+    double rate = second == 160 ? 18 : 0.05;
+    overviewTraffic.UpdateNetworkTraffic(rate, 0.02, rate, 0.02, rate, 0.02, "wan", overviewTrafficStart.AddSeconds(second));
 }
-Require(overviewTraffic.OverviewNetworkTrafficSampleCount <= 22 &&
-        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit < 5 &&
-        overviewTraffic.OverviewNetworkTrafficDurationSeconds == 40 &&
-        overviewTraffic.OverviewNetworkTrafficRollingWindowSeconds == 120 &&
-        overviewTraffic.OverviewNetworkTrafficOldestCoordinateSeconds == 130 &&
-        overviewTraffic.OverviewNetworkTrafficNewestCoordinateSeconds == 170 &&
-        overviewTraffic.OverviewNetworkTrafficXAxes[0].MinLimit == 50 &&
-        overviewTraffic.OverviewNetworkTrafficXAxes[0].MaxLimit == 170,
-    "Overview traffic history expires precisely while stable X coordinates use the complete two-minute window");
+Require(overviewTraffic.OverviewNetworkTrafficSampleCount == 60 &&
+        overviewTraffic.DownloadHistory.Count == 60 && overviewTraffic.UploadHistory.Count == 60 &&
+        overviewTraffic.DownloadHistory.Contains(18) && overviewTraffic.DownloadHistory[^1] == 0.05 &&
+        overviewTraffic.NetworkTrafficXAxes[0].MaxLimit == 60,
+    "Shared traffic history survives the ten-second point, retains the newest 60 two-second samples, and spans two minutes");
 overviewTraffic.ClearNetworkTraffic();
-Require(overviewTraffic.OverviewNetworkTrafficSampleCount == 0 &&
-        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit == 0.25,
-    "Overview traffic history and scale reset with the router context");
+Require(overviewTraffic.OverviewNetworkTrafficSampleCount == 0 && overviewTraffic.DownloadHistory.Count == 0,
+    "Shared traffic history clears with the active router context");
 var unconfiguredRouter = new UnconfiguredActiveRouterContext();
 var firstRunDashboard = new DashboardViewModel(
     clientInventory: new ClientInventoryState(),

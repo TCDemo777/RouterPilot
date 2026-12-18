@@ -21,16 +21,12 @@ namespace RouterPilot.ViewModels
 {
     public partial class DashboardViewModel : ObservableObject
     {
-        private sealed record TimedTrafficPoint(DateTimeOffset TimestampUtc, double MegabitsPerSecond);
-
         private readonly IClientDisplayNameService _displayNames;
         private readonly ClientInventoryState? _clientInventory;
         private readonly IActiveRouterContext? _activeRouter;
         private const int TrafficHistoryCapacity = 60;
         private const int HealthHistoryCapacity = 60;
         private const int TrafficSampleIntervalSeconds = 2;
-        private static readonly TimeSpan OverviewTrafficWindow = TimeSpan.FromMinutes(2);
-        private const double OverviewTrafficMinimumScaleMbps = 0.25d;
         private const int QueryHistoryCapacity = 120;
         private string _queryHistoryTimeUnits = "hours";
         private readonly ObservableCollection<WifiSignalMapPoint> _wifiSignalMapPoints = new();
@@ -42,17 +38,6 @@ namespace RouterPilot.ViewModels
         private readonly PieSeries<double> _wifi5BandSeries;
         private readonly PieSeries<double> _wifi6BandSeries;
         private readonly PieSeries<double> _wifiUnknownBandSeries;
-        private readonly ObservableCollection<TimedTrafficPoint> _overviewDownloadHistory = new();
-        private readonly ObservableCollection<TimedTrafficPoint> _overviewUploadHistory = new();
-        private readonly ObservableCollection<TimedTrafficPoint> _overviewLatestDownload = new();
-        private readonly ObservableCollection<TimedTrafficPoint> _overviewLatestUpload = new();
-        // Stable chart coordinates are elapsed seconds from the first sample in
-        // the active router context. LiveCharts caches point mappings, so a
-        // mapping that subtracts a changing "now" value collapses old geometry
-        // at the right edge instead of moving it through the rolling window.
-        private DateTimeOffset? _overviewTrafficTimelineOriginUtc;
-        private double _overviewTrafficTimelineEndSeconds;
-        private double _overviewTrafficScaleMaxMbps = OverviewTrafficMinimumScaleMbps;
 
         //
         // Router
@@ -828,23 +813,12 @@ namespace RouterPilot.ViewModels
         public Axis[] NetworkTrafficYAxes { get; }
         public SolidColorPaint NetworkTrafficLegendTextPaint { get; private set; } = new(SKColor.Parse("#475569"));
 
-        // Overview has its own time-aware presentation so Analytics retains
-        // its established chart configuration and interaction.
-        public ISeries[] OverviewNetworkTrafficSeries { get; }
-        public Axis[] OverviewNetworkTrafficXAxes { get; }
+        // Overview shares Analytics data and X coordinates, with an independent
+        // Y-axis object so compact label styling cannot affect Analytics.
+        public ISeries[] OverviewNetworkTrafficSeries => NetworkTrafficSeries;
+        public Axis[] OverviewNetworkTrafficXAxes => NetworkTrafficXAxes;
         public Axis[] OverviewNetworkTrafficYAxes { get; }
-        public int OverviewNetworkTrafficSampleCount => _overviewDownloadHistory.Count;
-        public DateTimeOffset? OverviewNetworkTrafficOldestTimestampUtc => _overviewDownloadHistory.FirstOrDefault()?.TimestampUtc;
-        public DateTimeOffset? OverviewNetworkTrafficNewestTimestampUtc => _overviewDownloadHistory.LastOrDefault()?.TimestampUtc;
-        public double OverviewNetworkTrafficDurationSeconds =>
-            OverviewNetworkTrafficOldestTimestampUtc is { } oldest && OverviewNetworkTrafficNewestTimestampUtc is { } newest
-                ? (newest - oldest).TotalSeconds
-                : 0d;
-        public double OverviewNetworkTrafficOldestCoordinateSeconds =>
-            OverviewNetworkTrafficOldestTimestampUtc is { } oldest ? OverviewTrafficCoordinateSeconds(oldest) : 0d;
-        public double OverviewNetworkTrafficNewestCoordinateSeconds =>
-            OverviewNetworkTrafficNewestTimestampUtc is { } newest ? OverviewTrafficCoordinateSeconds(newest) : 0d;
-        public double OverviewNetworkTrafficRollingWindowSeconds => OverviewTrafficWindow.TotalSeconds;
+        public int OverviewNetworkTrafficSampleCount => DownloadHistory.Count;
 
         private readonly TemperatureDisplayService _temperatureDisplay;
 
@@ -987,48 +961,6 @@ namespace RouterPilot.ViewModels
                 }
             };
 
-            OverviewNetworkTrafficSeries = new ISeries[]
-            {
-                new LineSeries<TimedTrafficPoint>
-                {
-                    Name = "Download",
-                    Values = _overviewDownloadHistory,
-                    Mapping = (point, _) => new Coordinate(OverviewTrafficCoordinateSeconds(point.TimestampUtc), point.MegabitsPerSecond),
-                    GeometrySize = 0,
-                    LineSmoothness = 0.18,
-                    EnableNullSplitting = true,
-                    Stroke = new SolidColorPaint(SKColor.Parse("#2563EB")) { StrokeThickness = 2.5f },
-                    Fill = new SolidColorPaint(new SKColor(37, 99, 235, 38))
-                },
-                new LineSeries<TimedTrafficPoint>
-                {
-                    Name = "Upload",
-                    Values = _overviewUploadHistory,
-                    Mapping = (point, _) => new Coordinate(OverviewTrafficCoordinateSeconds(point.TimestampUtc), point.MegabitsPerSecond),
-                    GeometrySize = 0,
-                    LineSmoothness = 0.18,
-                    EnableNullSplitting = true,
-                    Stroke = new SolidColorPaint(SKColor.Parse("#F97316")) { StrokeThickness = 2.5f },
-                    Fill = null
-                },
-                new ScatterSeries<TimedTrafficPoint>
-                {
-                    Values = _overviewLatestDownload,
-                    Mapping = (point, _) => new Coordinate(OverviewTrafficCoordinateSeconds(point.TimestampUtc), point.MegabitsPerSecond),
-                    GeometrySize = 7,
-                    Fill = new SolidColorPaint(SKColor.Parse("#2563EB")),
-                    Stroke = new SolidColorPaint(SKColor.Parse("#EFF6FF")) { StrokeThickness = 1.5f }
-                },
-                new ScatterSeries<TimedTrafficPoint>
-                {
-                    Values = _overviewLatestUpload,
-                    Mapping = (point, _) => new Coordinate(OverviewTrafficCoordinateSeconds(point.TimestampUtc), point.MegabitsPerSecond),
-                    GeometrySize = 7,
-                    Fill = new SolidColorPaint(SKColor.Parse("#F97316")),
-                    Stroke = new SolidColorPaint(SKColor.Parse("#FFF7ED")) { StrokeThickness = 1.5f }
-                }
-            };
-
             WifiSignalMapSeries = [new ScatterSeries<WifiSignalMapPoint> { Name = "Observed devices", Values = _wifiSignalMapPoints, GeometrySize = 14, Mapping = (point, _) => new Coordinate(point.BandPosition, point.SignalDbm), XToolTipLabelFormatter = point => point.Model is WifiSignalMapPoint item ? $"{item.Name} · {item.Band} · {item.Ssid}" : "Observed device", YToolTipLabelFormatter = point => point.Model is WifiSignalMapPoint item ? $"Signal: {item.Signal} ({item.SignalQuality})" : "Signal unavailable" }];
             WifiSignalMapXAxes = [new Axis { MinLimit = 0.5, MaxLimit = 3.5, MinStep = 1, ForceStepToMin = true, Labeler = value => value switch { 1 => "2.4 GHz", 2 => "5 GHz", 3 => "6 GHz", _ => "Unknown" } }];
             WifiSignalMapYAxes = [new Axis { Name = "Observed RSSI (dBm)", MinLimit = -90, MaxLimit = -30, MinStep = 10, ForceStepToMin = true, Labeler = value => $"{value:0} dBm" }];
@@ -1057,33 +989,17 @@ namespace RouterPilot.ViewModels
                     MinLimit = 0
                 }
             };
-
-            OverviewNetworkTrafficXAxes =
-            [
-                new Axis
-                {
-                    MinLimit = -OverviewTrafficWindow.TotalSeconds,
-                    MaxLimit = 0,
-                    MinStep = 30,
-                    ForceStepToMin = true,
-                    Labeler = FormatOverviewTrafficTimeLabel,
-                    ShowSeparatorLines = false
-                }
-            ];
             OverviewNetworkTrafficYAxes =
             [
                 new Axis
                 {
-                    MinLimit = 0,
-                    MaxLimit = OverviewTrafficMinimumScaleMbps,
-                    // Three labels (minimum, midpoint, maximum) stay legible
-                    // in the fixed-height Overview dashboard card.
-                    MinStep = OverviewTrafficMinimumScaleMbps / 2d,
-                    ForceStepToMin = true,
+                    MinLimit = NetworkTrafficYAxes[0].MinLimit,
                     Labeler = FormatOverviewTrafficScaleLabel,
-                    TextSize = 10
+                    TextSize = 9,
+                    ForceStepToMin = false
                 }
             ];
+
             UpdateNetworkTrafficChartTheme();
 
             SparklineXAxes = new Axis[]
@@ -2066,7 +1982,6 @@ namespace RouterPilot.ViewModels
 
             AddTrafficPoint(DownloadHistory, downloadMbps);
             AddTrafficPoint(UploadHistory, uploadMbps);
-            UpdateOverviewNetworkTraffic(downloadMbps, uploadMbps, capturedAtUtc);
         }
 
         public void ClearNetworkTraffic()
@@ -2087,14 +2002,6 @@ namespace RouterPilot.ViewModels
             AverageUpload = "0 Mbps";
             DownloadHistory.Clear();
             UploadHistory.Clear();
-            _overviewDownloadHistory.Clear();
-            _overviewUploadHistory.Clear();
-            _overviewLatestDownload.Clear();
-            _overviewLatestUpload.Clear();
-            _overviewTrafficTimelineOriginUtc = null;
-            _overviewTrafficTimelineEndSeconds = 0;
-            _overviewTrafficScaleMaxMbps = OverviewTrafficMinimumScaleMbps;
-            UpdateOverviewTrafficAxes(DateTimeOffset.UtcNow);
         }
 
         private static void AddTrafficPoint(
@@ -2107,105 +2014,6 @@ namespace RouterPilot.ViewModels
             {
                 collection.RemoveAt(0);
             }
-        }
-
-        private void UpdateOverviewNetworkTraffic(
-            double downloadMbps,
-            double uploadMbps,
-            DateTimeOffset capturedAtUtc)
-        {
-            DateTimeOffset timestamp = capturedAtUtc.ToUniversalTime();
-            _overviewTrafficTimelineOriginUtc ??= timestamp;
-            AddOverviewTrafficPoint(_overviewDownloadHistory, _overviewLatestDownload, timestamp, downloadMbps);
-            AddOverviewTrafficPoint(_overviewUploadHistory, _overviewLatestUpload, timestamp, uploadMbps);
-            UpdateOverviewTrafficAxes(timestamp);
-        }
-
-        private void AddOverviewTrafficPoint(
-            ObservableCollection<TimedTrafficPoint> history,
-            ObservableCollection<TimedTrafficPoint> latest,
-            DateTimeOffset timestamp,
-            double megabitsPerSecond)
-        {
-            if (history.LastOrDefault() is TimedTrafficPoint previous &&
-                (timestamp - previous.TimestampUtc).TotalSeconds > TrafficSampleIntervalSeconds * 1.5d)
-            {
-                // An explicit NaN breaks the line across an observed polling
-                // gap. It is a missing-data marker, not a traffic sample.
-                history.Add(new TimedTrafficPoint(
-                    previous.TimestampUtc.AddSeconds(TrafficSampleIntervalSeconds),
-                    double.NaN));
-            }
-
-            TimedTrafficPoint point = new(timestamp, Math.Max(0, megabitsPerSecond));
-            history.Add(point);
-            latest.Clear();
-            latest.Add(point);
-
-            DateTimeOffset earliest = timestamp - OverviewTrafficWindow;
-            while (history.Count > 0 && history[0].TimestampUtc < earliest)
-            {
-                history.RemoveAt(0);
-            }
-        }
-
-        private void UpdateOverviewTrafficAxes(DateTimeOffset timestamp)
-        {
-            _overviewTrafficTimelineEndSeconds = Math.Max(
-                _overviewTrafficTimelineEndSeconds,
-                OverviewTrafficCoordinateSeconds(timestamp));
-
-            double observedMaximum = _overviewDownloadHistory
-                .Concat(_overviewUploadHistory)
-                .Where(point => double.IsFinite(point.MegabitsPerSecond))
-                .Select(point => point.MegabitsPerSecond)
-                .DefaultIfEmpty(0d)
-                .Max();
-            double target = NiceTrafficScale(Math.Max(OverviewTrafficMinimumScaleMbps, observedMaximum * 1.15d));
-            _overviewTrafficScaleMaxMbps = target > _overviewTrafficScaleMaxMbps
-                ? target
-                : Math.Max(target, _overviewTrafficScaleMaxMbps * 0.90d);
-
-            Axis yAxis = OverviewNetworkTrafficYAxes[0];
-            yAxis.MaxLimit = _overviewTrafficScaleMaxMbps;
-            yAxis.MinStep = _overviewTrafficScaleMaxMbps / 2d;
-            Axis xAxis = OverviewNetworkTrafficXAxes[0];
-            xAxis.MinLimit = _overviewTrafficTimelineEndSeconds - OverviewTrafficWindow.TotalSeconds;
-            xAxis.MaxLimit = _overviewTrafficTimelineEndSeconds;
-            OnPropertyChanged(nameof(OverviewNetworkTrafficXAxes));
-            OnPropertyChanged(nameof(OverviewNetworkTrafficYAxes));
-        }
-
-        private static double NiceTrafficScale(double value)
-        {
-            if (value <= OverviewTrafficMinimumScaleMbps)
-            {
-                return OverviewTrafficMinimumScaleMbps;
-            }
-
-            double magnitude = Math.Pow(10d, Math.Floor(Math.Log10(Math.Max(value, 0.0001d))));
-            double normalized = value / magnitude;
-            double rounded = normalized <= 1d ? 1d : normalized <= 2d ? 2d : normalized <= 5d ? 5d : 10d;
-            return rounded * magnitude;
-        }
-
-        private double OverviewTrafficCoordinateSeconds(DateTimeOffset timestampUtc) =>
-            _overviewTrafficTimelineOriginUtc is { } origin
-                ? (timestampUtc - origin).TotalSeconds
-                : 0d;
-
-        private string FormatOverviewTrafficTimeLabel(double coordinateSeconds)
-        {
-            int secondsAgo = Math.Max(0, (int)Math.Round(_overviewTrafficTimelineEndSeconds - coordinateSeconds));
-            return secondsAgo switch
-            {
-                120 => "2m ago",
-                90 => "90s ago",
-                60 => "1m ago",
-                30 => "30s ago",
-                0 => "Now",
-                _ => string.Empty
-            };
         }
 
         private static string FormatOverviewTrafficScaleLabel(double megabitsPerSecond) =>
@@ -2705,7 +2513,8 @@ namespace RouterPilot.ViewModels
             NetworkTrafficYAxes[0].SeparatorsPaint = new SolidColorPaint(grid) { StrokeThickness = 1 };
             OverviewNetworkTrafficXAxes[0].LabelsPaint = new SolidColorPaint(text);
             OverviewNetworkTrafficYAxes[0].LabelsPaint = new SolidColorPaint(text);
-            OverviewNetworkTrafficYAxes[0].SeparatorsPaint = new SolidColorPaint(grid) { StrokeThickness = 1 };
+            OverviewNetworkTrafficYAxes[0].NamePaint = new SolidColorPaint(text);
+            OverviewNetworkTrafficYAxes[0].SeparatorsPaint = new SolidColorPaint(grid) { StrokeThickness = 0.75f };
             OnPropertyChanged(nameof(NetworkTrafficLegendTextPaint));
             OnPropertyChanged(nameof(NetworkTrafficXAxes));
             OnPropertyChanged(nameof(NetworkTrafficYAxes));
