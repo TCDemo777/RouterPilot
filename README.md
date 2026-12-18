@@ -10,11 +10,26 @@
 
 RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-> **Release status:** RouterPilot v3.0.1 is the latest stable release on [GitHub Releases](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.1). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
+> **Latest stable release:** [RouterPilot v3.0.2](https://github.com/TCDemo777/RouterPilot/releases/latest). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
-[![Download RouterPilot v3.0.1](https://img.shields.io/badge/Download-RouterPilot%20v3.0.1-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.1)
+[![Download RouterPilot v3.0.2](https://img.shields.io/badge/Download-RouterPilot%20v3.0.2-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/latest)
 
 **Built with passion. Improved by the community.**
+
+## RouterPilot v3.0.2 — Reliability and Quality of Life Update
+
+RouterPilot v3.0.2 brings improved AdGuard credential handling, a shared live traffic graph on Overview and Analytics, automatic firmware and Tailscale update checks, and reliability refinements. See [v3.0.2 release notes](RELEASE-NOTES-v3.0.2.md) for details.
+
+### AdGuard Home
+
+- Improved separate-credential authentication for AdGuard Home hosted on GL.iNet routers, credential testing before saving, and secure Windows-user password persistence with show and remember controls.
+- Preserved router-login authentication, connection recovery, and retained last successful statistics during temporary failures.
+
+### Live Internet Traffic and maintenance
+
+- Overview and Analytics share the existing traffic graph and history pipeline, with compact Overview axis presentation and the approved dashboard layout.
+- Added automatic read-only firmware and Tailscale release checks after router connection and periodically while RouterPilot runs; manual checks remain available and updates are never installed automatically.
+- Improved Overview stale-data warning debounce and About page navigation to the latest published release.
 
 ## What RouterPilot provides
 
@@ -91,20 +106,20 @@ No sanitized v3.0 runtime screenshot files are currently available in this check
 
 ## Downloads
 
-RouterPilot v3.0.1 is available from the [latest stable release](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.1). Verify the downloaded MSI or ZIP with the checksum file before installing or extracting it.
+RouterPilot v3.0.2 is available from the [latest stable release](https://github.com/TCDemo777/RouterPilot/releases/latest). Verify the downloaded MSI or ZIP with the checksum file before installing or extracting it.
 
 Direct downloads:
 
-- [RouterPilot-3.0.1-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.1/RouterPilot-3.0.1-x64.msi) — Windows Installer package.
-- [RouterPilot-v3.0.1-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.1/RouterPilot-v3.0.1-win-x64.zip) — self-contained portable application.
-- [RouterPilot-3.0.1-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.1/RouterPilot-3.0.1-SHA256.txt) — SHA-256 checksums for both binaries.
+- [RouterPilot-3.0.2-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-3.0.2-x64.msi) — Windows Installer package.
+- [RouterPilot-v3.0.2-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-v3.0.2-win-x64.zip) — self-contained portable application.
+- [RouterPilot-3.0.2-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-3.0.2-SHA256.txt) — SHA-256 checksums for both binaries.
 
 See the [v3.0.0 release notes](release-notes-v3.0.0.md) for feature details and the testing scope.
 
 ## Install and get started
 
-1. Download the [MSI installer](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.1/RouterPilot-3.0.1-x64.msi) or [portable ZIP](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.1/RouterPilot-v3.0.1-win-x64.zip).
-2. Verify the download against [RouterPilot-3.0.1-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.1/RouterPilot-3.0.1-SHA256.txt).
+1. Download the [MSI installer](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-3.0.2-x64.msi) or [portable ZIP](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-v3.0.2-win-x64.zip).
+2. Verify the download against [RouterPilot-3.0.2-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-3.0.2-SHA256.txt).
 3. Install the MSI, or extract the complete portable ZIP to a user-writable folder.
 4. Start RouterPilot and add a router using its address, SSH username and password.
 5. Enable secure password remembering if you want RouterPilot to reconnect on startup.

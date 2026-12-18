@@ -13,8 +13,8 @@ Before building the MSI, publish the application from the solution directory:
 
 Then rebuild RouterPilot.Installer in Visual Studio.
 
-Expected v3.0.0 MSI output name:
+Expected v3.0.2 MSI output name:
 
-  RouterPilot-3.0.0-x64.msi
+  RouterPilot-3.0.2-x64.msi
 
 Do not commit bin, obj, or publish output folders.

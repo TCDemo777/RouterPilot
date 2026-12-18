@@ -1,5 +1,15 @@
 # RouterPilot Changelog
 
+## 3.0.2 — Reliability and quality of life update
+
+- Improves separate AdGuard Home credential handling for router-hosted installations, connection testing, secure password remembering for the current Windows user, password reveal controls and credential presentation while preserving router-login authentication and recovery.
+- Shares the existing live traffic graph and history between Overview and Analytics; adds compact Overview axis presentation while retaining the approved dashboard layout.
+- Checks for firmware and Tailscale releases after a successful router connection and periodically while RouterPilot is running. Manual checks remain available; updates are never installed automatically. Official and Admon community Tailscale channels remain distinct.
+- Reduces transient Overview stale-data warnings with a presentation debounce, improves latest-release navigation, and corrects the ActivityLogHarness dependency configuration.
+- Regression coverage includes authentication recovery, data statistics, Network Health, Port Forwarding, activity filters, client navigation, plugin actions, VPN local coordination and maintenance behavior.
+
+See [`RELEASE-NOTES-v3.0.2.md`](../RELEASE-NOTES-v3.0.2.md) for release preparation details and validation limitations.
+
 ## 3.0.1 — AdGuard connection reliability update
 
 - Coordinates GL.iNet RPC session acquisition so concurrent AdGuard consumers await one authentication attempt and safely reuse a valid router session.
