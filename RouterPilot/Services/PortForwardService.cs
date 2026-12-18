@@ -14,13 +14,15 @@ public sealed class PortForwardService : IPortForwardService
     private readonly IRouterManagerProvider _provider;
     private readonly TimelineService _timeline;
     private readonly IActiveRouterContext _activeRouter;
+    private readonly PassLockService _passLock;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
-    public PortForwardService(IRouterManagerProvider provider, TimelineService timeline, IActiveRouterContext activeRouter)
+    public PortForwardService(IRouterManagerProvider provider, TimelineService timeline, IActiveRouterContext activeRouter, PassLockService passLock)
     {
         _provider = provider;
         _timeline = timeline;
         _activeRouter = activeRouter;
+        _passLock = passLock;
     }
 
     public async Task<IReadOnlyList<PortForwardRuleInfo>> GetRulesAsync(CancellationToken token) =>
@@ -31,6 +33,7 @@ public sealed class PortForwardService : IPortForwardService
 
     public async Task<PortForwardOperationResult> AddAsync(PortForwardRuleRequest request, CancellationToken token)
     {
+        if (_passLock.RequiresUnlock(PassLockArea.PortForwarding)) return Failure("PassLockRequired", "Unlock PassLock before changing port forwarding.");
         await _operationGate.WaitAsync(token);
         try
         {
@@ -38,6 +41,7 @@ public sealed class PortForwardService : IPortForwardService
             IReadOnlyList<PortForwardRuleInfo> before = (await manager.GetPortForwardDiscoveryAsync(token)).Rules;
             string? validation = await ValidateAsync(manager, request, before, null, token);
             if (validation is not null) return await CompleteAsync(Failure(validation), "Add", request.Name, token);
+            if (_passLock.RequiresUnlock(PassLockArea.PortForwarding)) return await CompleteAsync(Failure("PassLockRequired", "Unlock PassLock before changing port forwarding."), "Add", request.Name, token);
 
             PortForwardOperationResult applied = await manager.MutatePortForwardAsync(PortForwardRpcOperation.Add, null, request, token);
             IReadOnlyList<PortForwardRuleInfo> after = await manager.GetPortForwardRulesAsync(token);
@@ -68,6 +72,7 @@ public sealed class PortForwardService : IPortForwardService
     public async Task<PortForwardOperationResult> UpdateAsync(string id, PortForwardRuleRequest request, CancellationToken token,
         PortForwardRuleInfo? expectedCurrent = null)
     {
+        if (_passLock.RequiresUnlock(PassLockArea.PortForwarding)) return Failure("PassLockRequired", "Unlock PassLock before changing port forwarding.");
         await _operationGate.WaitAsync(token);
         try
         {
@@ -84,6 +89,7 @@ public sealed class PortForwardService : IPortForwardService
             string? validation = await ValidateAsync(manager, request, before, id, token);
             if (validation is not null) return await CompleteAsync(Failure(validation), "Update", request.Name, token);
             if (!IsCurrentContext()) return await CompleteAsync(Failure("ContextChanged"), "Update", request.Name, token);
+            if (_passLock.RequiresUnlock(PassLockArea.PortForwarding)) return await CompleteAsync(Failure("PassLockRequired", "Unlock PassLock before changing port forwarding."), "Update", request.Name, token);
 
             PortForwardOperationResult applied = await manager.MutatePortForwardAsync(PortForwardRpcOperation.Update, id, request, token);
             PortForwardRuleInfo? updated = (await manager.GetPortForwardRulesAsync(token)).SingleOrDefault(rule => rule.Id == id);
@@ -115,12 +121,14 @@ public sealed class PortForwardService : IPortForwardService
 
     public async Task<PortForwardOperationResult> DeleteAsync(string id, CancellationToken token)
     {
+        if (_passLock.RequiresUnlock(PassLockArea.PortForwarding)) return Failure("PassLockRequired", "Unlock PassLock before changing port forwarding.");
         await _operationGate.WaitAsync(token);
         try
         {
             RouterManager manager = await _provider.GetRouterManagerAsync(token);
             PortForwardRuleInfo? original = (await manager.GetPortForwardRulesAsync(token)).SingleOrDefault(rule => rule.Id == id);
             if (original is null) return await CompleteAsync(Failure("RuleNotFound"), "Delete", null, token);
+            if (_passLock.RequiresUnlock(PassLockArea.PortForwarding)) return await CompleteAsync(Failure("PassLockRequired", "Unlock PassLock before changing port forwarding."), "Delete", original.Name, token);
             PortForwardOperationResult applied = await manager.MutatePortForwardAsync(PortForwardRpcOperation.Delete, id, null, token);
             bool absent = !(await manager.GetPortForwardRulesAsync(token)).Any(rule => rule.Id == id);
             if (applied.Success && absent)

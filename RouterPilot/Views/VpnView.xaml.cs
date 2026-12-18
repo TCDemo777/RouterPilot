@@ -34,6 +34,9 @@ public partial class VpnView : UserControl
     private readonly ClientInventoryState _clientInventory;
     private readonly ClientInventoryCoordinator _clientInventoryCoordinator;
     private readonly IClientDisplayNameService _clientNames;
+    private readonly PassLockService _passLock;
+    private readonly PassLockLifecycleService _passLockLifecycle;
+    private IDisposable? _vpnDeviceEditorRegistration;
     private readonly SemaphoreSlim _tailscaleRefreshGate = new(1, 1);
     private readonly object _refreshSync = new();
     private readonly object _operationSync = new();
@@ -71,6 +74,8 @@ public partial class VpnView : UserControl
         _clientInventory = ((App)Application.Current).Services.GetRequiredService<ClientInventoryState>();
         _clientInventoryCoordinator = ((App)Application.Current).Services.GetRequiredService<ClientInventoryCoordinator>();
         _clientNames = ((App)Application.Current).Services.GetRequiredService<IClientDisplayNameService>();
+        _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
+        _passLockLifecycle = ((App)Application.Current).Services.GetRequiredService<PassLockLifecycleService>();
         DataContext = _viewModel;
         _viewModel.SetMakePrimaryAction(MakePrimaryAsync);
         _viewModel.SetRefreshExistingServersAction(RefreshExistingRouterServersAsync);
@@ -165,6 +170,8 @@ public partial class VpnView : UserControl
                 VpnLiveStatusDiagnostics.SetSocketStartupException(exception, "Awaiting VPN socket startup");
             }
             _dataFreshnessService.MarkSuccess(VpnFreshnessSource);
+            _viewModel.SetVpnInventoryFreshness(_dataFreshnessService.Get(VpnFreshnessSource).LastSuccessUtc is DateTimeOffset refreshedAt
+                ? $"Fresh · {refreshedAt.ToLocalTime():t}" : "Fresh");
             _viewModel.ApplyLiveStatuses(_liveStatus.Current, vpnInventoryAuthoritative: true);
             _ = EnrichRoutingPolicyAsync(linkedTunnels, IsCurrent, token);
             _viewModel.VpnSupported = true;
@@ -183,6 +190,9 @@ public partial class VpnView : UserControl
         {
             if (!IsCurrent()) return;
             _dataFreshnessService.MarkUnavailable(VpnFreshnessSource);
+            DataFreshnessInfo freshness = _dataFreshnessService.Get(VpnFreshnessSource);
+            _viewModel.SetVpnInventoryFreshness(freshness.LastSuccessUtc is DateTimeOffset lastSuccess
+                ? $"Unavailable · last successful refresh {lastSuccess.ToLocalTime():g}" : "Unavailable · no successful refresh yet");
             _viewModel.MarkVpnProfileInventoryUnavailable();
             _viewModel.ApplyLiveStatuses(_liveStatus.Current, vpnInventoryAuthoritative: false);
             _viewModel.VpnSupported = false;
@@ -291,6 +301,7 @@ public partial class VpnView : UserControl
 
     private async void TailscaleAccess_Click(object sender, RoutedEventArgs e)
     {
+        if (!EnsureVpnPassLock()) return;
         if (_updatingTailscaleControls || sender is not Button button || !button.IsEnabled || button.Tag is not string tag) return;
         TailscaleAccessField field = tag switch { "enabled" => TailscaleAccessField.Enabled, "wan" => TailscaleAccessField.Wan, _ => TailscaleAccessField.Lan };
         bool? current = tag switch { "enabled" => _viewModel.TailscaleConfiguration.Enabled, "wan" => _viewModel.TailscaleConfiguration.WanEnabled, _ => _viewModel.TailscaleConfiguration.LanEnabled };
@@ -419,19 +430,22 @@ public partial class VpnView : UserControl
     private void UpdateVpnScheduleEmptyState() =>
         VpnScheduleEmptyText.Visibility = _vpnScheduleService.Schedules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    private void AddVpnSchedule_Click(object sender, RoutedEventArgs e) =>
-        VpnScheduleEditorDialog.Show(Window.GetWindow(this), null, SaveVpnScheduleAsync);
+    private void AddVpnSchedule_Click(object sender, RoutedEventArgs e)
+    {
+        if (EnsureVpnPassLock()) VpnScheduleEditorDialog.Show(Window.GetWindow(this), null, SaveVpnScheduleAsync);
+    }
 
     private void EditVpnSchedule_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: VpnSchedule schedule })
+        if (EnsureVpnPassLock() && sender is FrameworkElement { Tag: VpnSchedule schedule })
             VpnScheduleEditorDialog.Show(Window.GetWindow(this), schedule, SaveVpnScheduleAsync);
     }
 
-    private async Task<string?> SaveVpnScheduleAsync(VpnSchedule schedule) => await _vpnScheduleService.SaveAsync(schedule);
+    private async Task<string?> SaveVpnScheduleAsync(VpnSchedule schedule) => EnsureVpnPassLock() ? await _vpnScheduleService.SaveAsync(schedule) : "Unlock PassLock before changing VPN schedules.";
 
     private async void DeleteVpnSchedule_Click(object sender, RoutedEventArgs e)
     {
+        if (!EnsureVpnPassLock()) return;
         if (sender is not FrameworkElement { Tag: VpnSchedule schedule }) return;
         if (MessageBox.Show($"Delete VPN schedule '{schedule.Name}'?", "VPN Schedule", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         await _vpnScheduleService.DeleteAsync(schedule.Id);
@@ -766,6 +780,7 @@ public partial class VpnView : UserControl
     // Connect/Disconnect contracts.
     private async Task<bool> RunTunnelOperationAsync(VpnTunnelInfo tunnel, bool target, Button? button)
     {
+        if (!EnsureVpnPassLock()) return false;
         if (!target) InvalidateConnectAttemptForDisconnect(tunnel.TunnelId);
         long operationGeneration = _operationIntent.Begin(tunnel.TunnelId, target);
         _viewModel.ApplyTransitionIntent();
@@ -912,6 +927,10 @@ public partial class VpnView : UserControl
     private async void ManageVpnDevices_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: VpnTunnelInfo requestedTunnel } || !requestedTunnel.CanManageRoutingDevices || _viewModel.VpnIsLoading || _openingVpnDeviceEditor) return;
+        // Opening the editor exposes the assigned-device inventory.  The service
+        // repeats the check immediately before its router write so this prompt
+        // does not become a long-lived mutation authorisation.
+        if (!EnsureVpnPassLock()) return;
         _openingVpnDeviceEditor = true;
         string profileId = _activeRouter.CurrentProfileId;
         long contextVersion = _activeRouter.Version;
@@ -929,9 +948,13 @@ public partial class VpnView : UserControl
         IReadOnlyList<VpnDeviceEditorItem> editorItems = VpnDeviceEditorProjection.Build(
             _clientInventory.Snapshot, _clientInventory.PresenceSnapshot, _clientNames, tunnel.RoutingDeviceIdentities);
         foreach (VpnDeviceEditorItem item in editorItems) _viewModel.VpnDeviceEditorItems.Add(item);
+        _viewModel.VpnDeviceEditorSearchText = string.Empty;
+        _viewModel.ApplyVpnDeviceEditorFilter();
+        _viewModel.NotifyVpnDeviceEditorSelectionChanged();
         _viewModel.VpnDeviceEditorTunnelId = tunnel.TunnelId;
         _viewModel.VpnDeviceEditorStatus = string.Empty;
         _viewModel.VpnDeviceEditorOpen = true;
+        _vpnDeviceEditorRegistration = _passLockLifecycle.RegisterProtectedDialog(() => Dispatcher.BeginInvoke(CloseVpnDeviceEditorForPassLock));
         int online = _viewModel.VpnDeviceEditorItems.Count(item => item.CanEdit && item.StatusDisplay == "Online");
         int unknown = _viewModel.VpnDeviceEditorItems.Count(item => item.IsUnknownExistingAssignment);
         _devLog.Write(RouterPilotDevLogCategory.VPN, $"DeviceInventory.EditorOpen inventory={_clientInventory.Snapshot.Count} online={online} assigned={tunnel.RoutingDeviceIdentities.Count} unknownAssigned={unknown}", RouterPilotDevLogLevel.Info);
@@ -941,19 +964,36 @@ public partial class VpnView : UserControl
 
     private void CancelVpnDevices_Click(object sender, RoutedEventArgs e)
     {
-        _viewModel.VpnDeviceEditorOpen = false;
-        _viewModel.VpnDeviceEditorItems.Clear();
+        CloseVpnDeviceEditorForPassLock();
         _devLog.Write(RouterPilotDevLogCategory.VPN, "AssignedDevices.ApplyCancelled reason=UserCancelled", RouterPilotDevLogLevel.Debug);
     }
 
+    private void ClearVpnDeviceSearch_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.VpnDeviceEditorSearchText = string.Empty;
+        VpnDeviceSearchBox.Focus();
+    }
+
+    private void VpnDeviceSelection_Click(object sender, RoutedEventArgs e) =>
+        _viewModel.NotifyVpnDeviceEditorSelectionChanged();
+
     private async void ApplyVpnDevices_Click(object sender, RoutedEventArgs e)
     {
+        // The editor may have remained open while PassLock was activated.
+        // Re-authenticate here and let VpnService make the final pre-dispatch
+        // decision after it has acquired its mutation gate.
+        if (!EnsureVpnPassLock())
+        {
+            _viewModel.VpnDeviceEditorStatus = "Unlock PassLock before applying VPN device assignments.";
+            return;
+        }
         int tunnelId = _viewModel.VpnDeviceEditorTunnelId;
         long generation = Interlocked.Read(ref _refreshGeneration);
         string profileId = _activeRouter.CurrentProfileId; long contextVersion = _activeRouter.Version;
         bool IsCurrent() => generation == Interlocked.Read(ref _refreshGeneration) && profileId == _activeRouter.CurrentProfileId && contextVersion == _activeRouter.Version;
         VpnTunnelInfo? tunnel = _viewModel.VpnTunnels.SingleOrDefault(item => item.TunnelId == tunnelId);
         if (tunnel is null || !tunnel.CanManageRoutingDevices || _viewModel.VpnIsLoading) { _viewModel.VpnDeviceEditorStatus = "The VPN configuration changed. Refresh and review device assignments again."; return; }
+        // Construct from the full working copy, never the filtered visible projection.
         IReadOnlyList<string> selected = _viewModel.VpnDeviceEditorItems.Where(item => item.CanEdit && item.IsSelected).Select(item => item.Identity).ToList();
         IReadOnlyList<string> knownEditable = _viewModel.VpnDeviceEditorItems.Where(item => item.CanEdit).Select(item => item.Identity).ToList();
         _viewModel.VpnIsLoading = true;
@@ -967,7 +1007,10 @@ public partial class VpnView : UserControl
                 return;
             }
             await RefreshAsync(force: true, refreshTailscale: false);
-            if (result.Success) { _viewModel.VpnDeviceEditorOpen = false; _viewModel.VpnDeviceEditorItems.Clear(); }
+            if (result.Success)
+            {
+                CloseVpnDeviceEditorForPassLock();
+            }
             else _viewModel.VpnDeviceEditorStatus = result.Message;
         }
         catch { _viewModel.VpnDeviceEditorStatus = "VPN device assignment is unavailable."; }
@@ -1027,6 +1070,7 @@ public partial class VpnView : UserControl
 
     private async Task RunPiaProviderConfigAsync(bool explicitRecovery, bool applyAndConnect = false, bool useExistingCandidate = false)
     {
+        if (!EnsureVpnPassLock()) return;
 #if DEBUG
         Debug.WriteLine("PIA_APPLY_UI_ENTRY=YES");
 #endif
@@ -1118,6 +1162,19 @@ public partial class VpnView : UserControl
                 _devLog.Write(RouterPilotDevLogCategory.PIA, combinedOperation!, "ApplyAndConnect.Failed stage=Apply reason=Unavailable", RouterPilotDevLogLevel.Warn, combinedTiming!.ElapsedMilliseconds, "Failed");
         }
         finally { if (IsCurrent()) _viewModel.PiaProviderOperationRunning = false; }
+    }
+
+    private bool EnsureVpnPassLock() => !_passLock.RequiresUnlock(PassLockArea.Vpn) ||
+        new PassLockUnlockWindow(_passLock, "VPN") { Owner = Window.GetWindow(this) }.ShowDialog() == true;
+
+    private void CloseVpnDeviceEditorForPassLock()
+    {
+        _vpnDeviceEditorRegistration?.Dispose();
+        _vpnDeviceEditorRegistration = null;
+        _viewModel.VpnDeviceEditorOpen = false;
+        _viewModel.VpnDeviceEditorItems.Clear();
+        _viewModel.VpnDeviceEditorVisibleItems.Clear();
+        _viewModel.NotifyVpnDeviceEditorSelectionChanged();
     }
 
     private async Task<bool> WaitForTunnelRuntimeAsync(int tunnelId, bool enabled, CancellationToken token)

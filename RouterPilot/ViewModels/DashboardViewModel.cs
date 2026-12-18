@@ -56,6 +56,9 @@ namespace RouterPilot.ViewModels
         private RouterAdvancedSnapshot advancedRouterSnapshot = RouterAdvancedSnapshot.Unknown;
 
         [ObservableProperty]
+        private WifiConfigurationSnapshot? wifiConfigurationSnapshot;
+
+        [ObservableProperty]
         private NetworkHealthViewSnapshot networkHealthView = new(
             "Initializing",
             RouterPilotStatus.Pending,
@@ -217,6 +220,9 @@ namespace RouterPilot.ViewModels
 
         [ObservableProperty]
         private bool cpuUtilisationPending;
+
+        [ObservableProperty]
+        private bool cpuUtilisationStale;
 
         [ObservableProperty]
         private string memoryUsage = "-";
@@ -401,7 +407,9 @@ namespace RouterPilot.ViewModels
         }
 
         public string CpuHealthText =>
-            CpuPercentage >= 90
+            CpuUtilisationStale
+                ? "Stale"
+                : CpuPercentage >= 90
                 ? "High usage"
                 : CpuPercentage >= 70
                     ? "Elevated"
@@ -412,7 +420,9 @@ namespace RouterPilot.ViewModels
                             : RouterPilotStatusPresentation.NotAvailable;
 
         public string CpuHealthColour =>
-            CpuPercentage >= 90
+            CpuUtilisationStale
+                ? RouterPilotStatusPresentation.Colour(RouterPilotStatus.NotAvailable)
+                : CpuPercentage >= 90
                 ? RouterPilotStatusPresentation.Colour(RouterPilotStatus.Error)
                 : CpuPercentage >= 70
                     ? RouterPilotStatusPresentation.Colour(RouterPilotStatus.Pending)
@@ -426,7 +436,7 @@ namespace RouterPilot.ViewModels
         public string CpuUsageDisplay => CpuUtilisationPending
             ? RouterPilotStatusPresentation.Pending
             : CpuPercentage >= 0 && CpuUsage != "-"
-                ? CpuUsage
+                ? CpuUtilisationStale ? $"{CpuUsage} (stale)" : CpuUsage
                 : RouterPilotStatusPresentation.NotAvailable;
 
         public string MemoryHealthText =>
@@ -3116,6 +3126,19 @@ namespace RouterPilot.ViewModels
         {
             NotifyResourceHealthChanged();
             OnPropertyChanged(nameof(CpuUsageDisplay));
+        }
+
+        partial void OnCpuUtilisationStaleChanged(bool value)
+        {
+            OnPropertyChanged(nameof(CpuUsageDisplay));
+            OnPropertyChanged(nameof(CpuHealthText));
+            OnPropertyChanged(nameof(CpuHealthColour));
+        }
+
+        public void ResolvePendingCpuTelemetryAfterRefreshFailure()
+        {
+            CpuUtilisationPending = false;
+            CpuUtilisationStale = CpuUsage != "-";
         }
 
         partial void OnMemoryPercentageChanged(double value)

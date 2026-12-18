@@ -67,7 +67,8 @@ public sealed class NetworkHealthService : INetworkHealthService
                 rules.AddRange(_monitoredDeviceIssues.Select(issue => new Definition(issue.Id, issue.Severity, issue.Subsystem, issue.Title, issue.Description, issue.NavigationTarget, issue.TimelineEpisodeKey)));
             }
             var next = new Dictionary<string, NetworkHealthIssue>(StringComparer.Ordinal);
-            foreach (Definition rule in rules)
+            foreach (Definition rule in rules.Where(rule => !NetworkHealthWarningClassification.IsWeakWifiSignalOnly(
+                         rule.Id, rule.Subsystem, rule.Title, rule.Description)))
             {
                 DateTimeOffset first = _active.TryGetValue(rule.Id, out NetworkHealthIssue? old) ? old.FirstDetectedAt : now;
                 var issue = new NetworkHealthIssue(rule.Id, rule.Severity, rule.Subsystem, rule.Title, rule.Description, rule.NavigationTarget, first, now, rule.TimelineEpisodeKey);
@@ -135,5 +136,6 @@ public sealed class NetworkHealthService : INetworkHealthService
         if (duration >= TimeSpan.FromMinutes(1)) return $"in the last {(int)Math.Floor(duration.TotalMinutes)} minutes";
         return "recently";
     }
+
     private sealed record Definition(string Id, NetworkHealthSeverity Severity, string Subsystem, string Title, string Description, string NavigationTarget, string? TimelineEpisodeKey = null);
 }

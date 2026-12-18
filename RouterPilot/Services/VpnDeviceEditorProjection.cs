@@ -30,6 +30,11 @@ internal static class VpnDeviceEditorProjection
                 {
                     Identity = identity,
                     DisplayName = DisplayName(pair.Value, names),
+                    IpAddress = Useful(pair.Value.IpAddress) ? pair.Value.IpAddress : "—",
+                    MacAddress = Useful(pair.Value.MacAddress) ? pair.Value.MacAddress : "—",
+                    SearchTerms = string.Join(' ', pair.Value.Name, pair.Value.RouterName, pair.Value.AutomaticName,
+                        pair.Value.RouterConfiguredName, pair.Value.AdGuardConfiguredName, pair.Value.AdGuardName,
+                        pair.Value.MdnsName, pair.Value.Notes, pair.Value.CustomCategory, pair.Value.MacAddress),
                     StatusDisplay = status,
                     IsSelected = assigned.Remove(identity)
                 };
@@ -42,6 +47,8 @@ internal static class VpnDeviceEditorProjection
             {
                 Identity = identity,
                 DisplayName = $"Unknown device {++unknown}",
+                IpAddress = "Unavailable",
+                MacAddress = "Unresolved assignment",
                 StatusDisplay = "Preserved",
                 IsUnknownExistingAssignment = true,
                 IsSelected = true
@@ -53,6 +60,8 @@ internal static class VpnDeviceEditorProjection
     private static string DisplayName(ClientInfo client, IClientDisplayNameService names)
     {
         string displayName = names.Resolve(client);
-        return string.IsNullOrWhiteSpace(displayName) || displayName is "-" or "â€”" ? "Unknown device" : displayName;
+        return string.IsNullOrWhiteSpace(displayName) || displayName is "-" or "—" ? "Unknown device" : displayName;
     }
+
+    private static bool Useful(string? value) => !string.IsNullOrWhiteSpace(value) && value is not "-" and not "—";
 }

@@ -201,6 +201,9 @@ public sealed class VpnDeviceEditorItem
     // Internal normalized identity; never displayed or logged.
     internal string Identity { get; init; } = string.Empty;
     public string DisplayName { get; init; } = string.Empty;
+    public string IpAddress { get; init; } = string.Empty;
+    public string MacAddress { get; init; } = string.Empty;
+    public string SearchTerms { get; init; } = string.Empty;
     public string StatusDisplay { get; init; } = string.Empty;
     public bool IsUnknownExistingAssignment { get; init; }
     public bool CanEdit => !IsUnknownExistingAssignment;
@@ -226,7 +229,7 @@ public sealed class VpnTunnelInfo
     public bool Enabled { get; init; }
     public bool KillSwitch { get; init; }
     public string StateDisplay => Enabled ? "Enabled" : "Disabled";
-    public string KillSwitchDisplay => KillSwitch ? "Kill Switch: On" : "Kill Switch: Off";
+    public string KillSwitchDisplay => KillSwitch ? "Kill switch configured: On" : "Kill switch configured: Off";
     public string Protocol { get; init; } = "Unknown";
     public string InterfaceName { get; init; } = string.Empty;
     public IReadOnlyList<int> ProfileGroupIds { get; init; } = [];
@@ -261,6 +264,13 @@ public sealed class VpnTunnelInfo
     public string RoutingDevicesHeading => RoutingDevices.Count == 0 ? string.Empty : RoutingDevices.Count == 1 ? "Devices assigned to VPN" : $"Devices assigned to VPN ({RoutingDevices.Count})";
     public string RoutingEmptyDisplay => InternetRoutingScope == VpnInternetRoutingScope.SelectedDevices && RoutingDevices.Count == 0 ? "No devices currently assigned" : string.Empty;
     public bool HasRoutingDevices => RoutingDevices.Count > 0;
+    public string AssignedDeviceCountDisplay => InternetRoutingScope switch
+    {
+        VpnInternetRoutingScope.DefaultInternet => "Routing applies to all devices",
+        VpnInternetRoutingScope.SelectedDevices => RoutingDeviceIdentities.Count == 1 ? "1 device assigned" : $"{RoutingDeviceIdentities.Count} devices assigned",
+        VpnInternetRoutingScope.BypassOrExclusion => "Bypass or exclusion policy",
+        _ => "Routing policy unavailable"
+    };
     public bool HasRoutingEmptyDisplay => !string.IsNullOrEmpty(RoutingEmptyDisplay);
     public bool CanManageRoutingDevices => !Enabled && LiveStatus?.Enabled is not true && TransitionIntent == VpnTransitionIntent.None &&
         string.Equals(Protocol, "WireGuard", StringComparison.OrdinalIgnoreCase) &&

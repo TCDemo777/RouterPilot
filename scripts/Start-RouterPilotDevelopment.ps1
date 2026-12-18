@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([string]$IsolatedProfilePath)
 
 $ErrorActionPreference = 'Stop'
 
@@ -8,12 +8,33 @@ $projectPath = Join-Path $repoRoot 'RouterPilot\RouterPilot.csproj'
 $developmentOutput = Join-Path $repoRoot 'RouterPilot\bin\DevelopmentValidation'
 $developmentExe = Join-Path $developmentOutput 'RouterPilot.exe'
 
+if (-not [string]::IsNullOrWhiteSpace($IsolatedProfilePath)) {
+    $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $resolvedProfilePath = [IO.Path]::GetFullPath($IsolatedProfilePath)
+    if (-not $resolvedProfilePath.StartsWith($temporaryRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Isolated development profiles must be inside the system temporary directory.'
+    }
+    $env:ROUTERPILOT_DEBUG_PROFILE = $resolvedProfilePath
+}
+
 if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
     throw "RouterPilot project was not found at '$projectPath'."
 }
 
 function Get-RouterPilotProcesses {
-    @(Get-CimInstance Win32_Process -Filter "name = 'RouterPilot.exe'" -ErrorAction SilentlyContinue)
+    $processes = @(Get-Process -Name 'RouterPilot' -ErrorAction SilentlyContinue)
+    foreach ($process in $processes) {
+        $path = $process.Path
+        if ([string]::IsNullOrWhiteSpace($path)) {
+            $processInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.Id)" -ErrorAction SilentlyContinue
+            $path = $processInfo.ExecutablePath
+        }
+
+        [pscustomobject]@{
+            ProcessId = $process.Id
+            ExecutablePath = $path
+        }
+    }
 }
 
 function Show-RouterPilotProcesses {
@@ -93,18 +114,21 @@ $actualPath = $null
 $windowTitle = $null
 $deadline = [DateTime]::UtcNow.AddSeconds(30)
 while ([DateTime]::UtcNow -lt $deadline) {
-    $processInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $($launched.Id)" -ErrorAction SilentlyContinue
-    if ($null -eq $processInfo) {
+    $process = Get-Process -Id $launched.Id -ErrorAction SilentlyContinue
+    if ($null -eq $process) {
         Start-Sleep -Milliseconds 500
         continue
     }
 
-    $actualPath = $processInfo.ExecutablePath
-    $process = Get-Process -Id $launched.Id -ErrorAction SilentlyContinue
+    $actualPath = $process.Path
     if ($null -ne $process -and $process.MainWindowHandle -ne [IntPtr]::Zero) {
         $windowTitle = $process.MainWindowTitle
         $windowVisible = [RouterPilotDevelopmentWindowCheck]::IsWindowVisible($process.MainWindowHandle)
-        if ($actualPath -eq $developmentExe -and $windowVisible -and $windowTitle -like '*RouterPilot*DEVELOPMENT*') {
+        $isDevelopmentWindow = $windowTitle -like '*RouterPilot*DEVELOPMENT*'
+        # First-run setup uses its own title rather than the dashboard's
+        # DEVELOPMENT suffix, but it is still the verified Debug executable.
+        $isDevelopmentSetupWindow = $windowTitle -eq 'RouterPilot Setup'
+        if ($actualPath -eq $developmentExe -and $windowVisible -and ($isDevelopmentWindow -or $isDevelopmentSetupWindow)) {
             $verified = $true
             break
         }
@@ -117,8 +141,29 @@ if (-not $verified) {
     Write-Host "Expected path: $developmentExe"
     Write-Host "Actual PID path: $actualPath"
     Write-Host "Window title: $windowTitle"
-    if ($null -eq (Get-CimInstance Win32_Process -Filter "ProcessId = $($launched.Id)" -ErrorAction SilentlyContinue)) {
+    if ($null -eq (Get-Process -Id $launched.Id -ErrorAction SilentlyContinue)) {
         Write-Host 'The launched process exited before a visible development window could be verified.'
+        $profileRoot = if ([string]::IsNullOrWhiteSpace($IsolatedProfilePath)) {
+            Join-Path $env:LOCALAPPDATA 'RouterPilot'
+        } else {
+            [IO.Path]::GetFullPath($IsolatedProfilePath)
+        }
+        $diagnosticsPath = Join-Path $profileRoot 'startup-diagnostics.log'
+        if (Test-Path -LiteralPath $diagnosticsPath) {
+            $conflict = Get-Content -LiteralPath $diagnosticsPath -Tail 20 |
+                Where-Object { $_ -match 'Startup exited intentionally: another RouterPilot executable owns the single-instance mutex' } |
+                Select-Object -Last 1
+            if ($null -ne $conflict) {
+                Write-Host 'Startup was suppressed by the shared single-instance mutex. Close the other RouterPilot process and retry.' -ForegroundColor Yellow
+            }
+        }
+    } else {
+        Write-Host 'The launched process is still alive but has no visible main window.'
+        $otherProcesses = @(Get-RouterPilotProcesses | Where-Object { $_.ProcessId -ne $launched.Id })
+        if ($otherProcesses.Count -gt 0) {
+            Write-Host 'Another RouterPilot executable may own the shared single-instance mutex:' -ForegroundColor Yellow
+            Show-RouterPilotProcesses -Processes $otherProcesses
+        }
     }
     Write-Host 'Do not perform visual or functional validation against this process.' -ForegroundColor Red
     exit 4

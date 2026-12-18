@@ -14,6 +14,7 @@ namespace RouterPilot.ViewModels
     {
         private const int ResultLimit = 12;
         private readonly IRouterManagerProvider _routerManagerProvider;
+        private readonly PassLockService _passLock;
         private readonly List<ClientInfo> _clients = new();
         private readonly List<QueryLogEntry> _logs = new();
         private readonly ClientProfileService _clientProfiles = new();
@@ -31,10 +32,11 @@ namespace RouterPilot.ViewModels
         [ObservableProperty]
         private bool isLoading;
 
-        public GlobalSearchViewModel(
-            IRouterManagerProvider routerManagerProvider)
+        public GlobalSearchViewModel(IRouterManagerProvider routerManagerProvider, PassLockService passLock)
         {
             _routerManagerProvider = routerManagerProvider;
+            _passLock = passLock;
+            _passLock.Locked += (_, _) => RebuildFromCurrentState();
         }
 
         public void Attach(DashboardViewModel dashboard)
@@ -136,13 +138,17 @@ namespace RouterPilot.ViewModels
             candidates.AddRange(_dashboard.WifiNetworks.Select(item => Result("Wi-Fi Network", item.Ssid, $"Wi-Fi Network • {item.Band}", $"{item.Ssid} {item.Band} {item.Interface} {item.GuestClassificationDisplay}", "wifi", $"{item.Radio}:{item.Interface}:{item.Ssid}", "#6A4FB3")));
             candidates.AddRange(Pages.Select(item => Result("Page", item.Title, item.Subtitle, item.Terms, item.Target, item.Target, "#687386")));
             candidates.AddRange(Commands.Select(item => Result("Command", item.Title, item.Subtitle, item.Terms, item.Target, item.Target, "#3367D6")));
+            if (!PassLockSearchPolicy.CanExpose(_passLock, PassLockArea.WirelessNetworks))
+                candidates.RemoveAll(item => item.Category == "Wi-Fi Network");
+            if (!PassLockSearchPolicy.CanExpose(_passLock, PassLockArea.PortForwarding))
+                candidates.RemoveAll(item => item.Category == "Port Forward");
             List<GlobalSearchResult> matches = candidates.Where(item => Match(item.SearchTerms, search, mac)).GroupBy(item => item.Category + ":" + item.EntityId, StringComparer.OrdinalIgnoreCase).Select(item => item.First()).OrderByDescending(item => Rank(item, search, mac)).ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToList();
             foreach (GlobalSearchResult result in matches.Take(ResultLimit)) Results.Add(result);
             StatusMessage = Results.Count == 0 ? "No results." : $"{Results.Count} results found.";
         }
 
         private static GlobalSearchResult Result(string type, string title, string subtitle, string terms, string target, string id, string colour) => new() { Category = type, Title = title, Subtitle = subtitle, Detail = string.Empty, BadgeText = type, BadgeColour = colour, SearchTerms = terms, NavigationTarget = target, EntityId = id };
-        private static bool Match(string terms, string search, string mac) => terms.Contains(search, StringComparison.OrdinalIgnoreCase) || terms.Contains(NormalisePortToken(search), StringComparison.OrdinalIgnoreCase) || (mac.Length >= 2 && terms.Contains(mac, StringComparison.OrdinalIgnoreCase));
+        private static bool Match(string terms, string search, string mac) => DeviceSearchMatcher.MatchesFields(search, terms) || terms.Contains(NormalisePortToken(search), StringComparison.OrdinalIgnoreCase) || (mac.Length >= 2 && terms.Contains(mac, StringComparison.OrdinalIgnoreCase));
         private static int Rank(GlobalSearchResult item, string search, string mac) => item.Category == "Port Forward" && item.SearchTerms.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("port:" + NormalisePortToken(search), StringComparer.OrdinalIgnoreCase) ? 6 : string.Equals(item.Title, search, StringComparison.OrdinalIgnoreCase) ? 5 : item.Title.StartsWith(search, StringComparison.OrdinalIgnoreCase) ? 4 : item.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ? 3 : item.SearchTerms.Contains(mac, StringComparison.OrdinalIgnoreCase) ? 2 : 1;
         private static string Name(params string?[] values) => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value) && value != "-" && !string.Equals(value, "Unknown device", StringComparison.OrdinalIgnoreCase)) ?? "Device";
         private static string PortForwardTerms(PortForwardRuleInfo rule) => string.Join(' ', new[] { rule.Name, rule.Protocol, rule.DestinationIp }.Concat(PortTokens(rule.ExternalPort)).Concat(PortTokens(rule.InternalPort)));

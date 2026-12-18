@@ -400,8 +400,46 @@
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel><TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wireless networks"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="Operational networks are shown first; configured but non-operational networks stay available below."/></StackPanel>
-                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Configuration editing unavailable on this router connection"/>
+                                <TextBlock Grid.Column="1" MaxWidth="370" VerticalAlignment="Center" TextWrapping="Wrap" Style="{DynamicResource Text.Muted}" Text="{Binding WifiConfigurationSnapshot.NetworkEditingUserMessage, TargetNullValue=Wi-Fi editing availability is being checked}"/>
                             </Grid>
+
+                            <Border Margin="0,0,0,12" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}"
+                                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                                <StackPanel>
+                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock FontWeight="SemiBold" Text="Configured wireless networks"/>
+                                        <TextBlock Grid.Column="1" Style="{DynamicResource Text.Muted}" Text="{Binding WifiConfigurationSnapshot.Availability, TargetNullValue=Waiting for Wi-Fi page discovery}"/>
+                                    </Grid>
+                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding WifiConfigurationSnapshot.Interfaces}">
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <StackPanel><TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding Ssid, TargetNullValue=(unknown)}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding NetworkType}"/></StackPanel>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding BandDisplay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding SecurityDisplay}"/></StackPanel>
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                    <TextBlock FontWeight="SemiBold" Text="{Binding OperationalStatus}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}"><Setter Property="FontWeight" Value="SemiBold"/><Style.Triggers><DataTrigger Binding="{Binding OperationalStatus}" Value="Active"><Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                    <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding ConfiguredStatusDisplay}"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="3" VerticalAlignment="Center"><TextBlock Text="{Binding ConnectedDeviceDisplay}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding VisibilityDisplay}"/></StackPanel>
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="8,0,0,0">
+                                                    <Button Padding="12,6" Tag="{Binding}" Click="ShareWifiNetwork_Click" Content="Share Network">
+                                                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasPassword}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                        </Style.Triggers></Style></Button.Style>
+                                                    </Button>
+                                                    <Button Margin="8,0,0,0" Padding="12,6" Tag="{Binding}" Click="EditWifiNetwork_Click" Content="Edit">
+                                                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                                                            <DataTrigger Binding="{Binding DataContext.WifiConfigurationSnapshot.CanEditNetworks, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                        </Style.Triggers></Style></Button.Style>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding WifiConfigurationSnapshot.Subnets}">
+                                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Name, StringFormat=Subnet: {0}}"/></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
 
                             <ItemsControl ItemsSource="{Binding ActiveWifiNetworks, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
@@ -532,6 +570,29 @@
                                                Text="Observed radios, current station signal and band distribution. Unknown values are not inferred."/>
                                 </StackPanel>
                             </Grid>
+
+                            <Border Margin="0,0,0,12" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}"
+                                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold" Text="Configured radio capabilities"/>
+                                    <TextBlock Margin="0,4,0,8" Style="{DynamicResource Text.Muted}" Text="Configured values and live operational status are reported separately. Read access does not confirm that a setting can be changed."/>
+                                    <ItemsControl ItemsSource="{Binding WifiConfigurationSnapshot.Radios}">
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <StackPanel Margin="0,3"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <StackPanel><TextBlock FontWeight="SemiBold" Text="{Binding Band, TargetNullValue=Unknown band}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Device}"/></StackPanel>
+                                                <StackPanel Grid.Column="1"><TextBlock Text="{Binding Channel, StringFormat=Configured channel: {0}}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding OperationalChannel, StringFormat=Operational channel: {0}}"/></StackPanel>
+                                                <StackPanel Grid.Column="2"><TextBlock Text="{Binding ChannelWidth, StringFormat=Width: {0}}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding OperationalState, StringFormat=Runtime: {0}}"/></StackPanel>
+                                            </Grid>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding SupportedOptionsDisplay}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding WifiConfigurationSnapshot.DiagnosticEvidence}">
+                                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Display}"/></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Muted}" Text="Channel/mode options, MLO and subnet support are recorded only when the router API returns them. No write capability is inferred."/>
+                                </StackPanel>
+                            </Border>
 
                             <Grid>
                                 <ItemsControl x:Name="WifiRadioCards">

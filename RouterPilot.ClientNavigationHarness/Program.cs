@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Drawing;
+using ZXing.Windows.Compatibility;
 using RouterPilot.Models;
 using RouterPilot.Presentation;
 using RouterPilot.Services;
@@ -16,6 +19,236 @@ static void Require(bool condition, string message)
 {
     if (!condition)
         throw new InvalidOperationException(message);
+}
+
+using (JsonDocument configFixture = JsonDocument.Parse("""
+    {"result":{"res":[{"device":"radio0","band":"2.4GHz","channel":"auto","htmode":"HE20","txpower":"20","hwmode":"11ax","channels":[{"channel":1},{"channel":6}],"htmodes":["HE20","HE40"],"hwmodes":["11ax"],"ifaces":[{"name":"default_radio0","ssid":"Fixture WiFi","enabled":true,"guest":false,"iot":false,"encryption":"psk2","hidden":false,"key":"fixture-secret-that-must-not-escape","random_bssid":true,"init":true}]}]}}
+    """))
+using (JsonDocument statusFixture = JsonDocument.Parse("""{"result":{"res":[{"band":"2.4GHz","channel":6,"state":"up"}]}}"""))
+using (JsonDocument mloFixture = JsonDocument.Parse("""{"result":{"mlo_bandsupport":false,"ifaces":[]}}"""))
+using (JsonDocument subnetFixture = JsonDocument.Parse("""{"result":{"subnets":[{"display_name":"Guest","enabled":true,"isolate":true,"wan_access_mode":"allow","ip":"192.0.2.1","netmask":"255.255.255.0"}]}}"""))
+{
+    WifiConfigurationSnapshot wifiConfig = WifiConfigurationParser.Parse("fixture-router", 7, DateTimeOffset.UtcNow,
+        configFixture.RootElement, statusFixture.RootElement, mloFixture.RootElement, subnetFixture.RootElement);
+    Require(wifiConfig.Radios.Count == 1 && wifiConfig.Radios[0].SupportedChannels.SequenceEqual([1, 6]) &&
+        wifiConfig.Radios[0].SupportedWidths.SequenceEqual(["HE20", "HE40"]),
+        "Wi-Fi discovery retains the router-advertised channels and widths without model assumptions");
+    Require(wifiConfig.Radios[0].Channel == "auto" && wifiConfig.Radios[0].OperationalChannel == "6" &&
+        wifiConfig.Radios[0].OperationalState == "up", "configured and operational Wi-Fi values remain distinct");
+    Require(wifiConfig.Interfaces.Single().HasPassword && wifiConfig.Interfaces.Single().Ssid == "Fixture WiFi" &&
+        !System.Text.Json.JsonSerializer.Serialize(wifiConfig).Contains("fixture-secret-that-must-not-escape", StringComparison.Ordinal),
+        "Wi-Fi configuration snapshots retain only password presence and never the credential value");
+    Require(WifiConfigurationParser.ParseInterfacePassword(configFixture.RootElement, "default_radio0") == "fixture-secret-that-must-not-escape" &&
+        WifiConfigurationParser.ParseInterfacePassword(configFixture.RootElement, "unknown-interface") is null,
+        "on-demand password retrieval reads only the selected authenticated interface and does not alter snapshots");
+    WifiConfiguredInterface configuredDisplay = wifiConfig.Interfaces.Single();
+    Require(configuredDisplay.RadioDevice == "radio0" && configuredDisplay.NetworkType == "Main" &&
+        configuredDisplay.BandDisplay == "2.4 GHz" && configuredDisplay.SecurityDisplay == "WPA2 Personal" &&
+        configuredDisplay.VisibilityDisplay == "Visibility: Visible" &&
+        WifiConfigurationDisplay.Security("sae-mixed") == "WPA2/WPA3 Personal" &&
+        WifiConfigurationDisplay.Security("future-suite") == "future-suite",
+        "Wi-Fi friendly labels map known band/security values, derive Main only from explicit role flags, and preserve unknown suites");
+    WifiRadioInfo matchedTelemetry = new() { Radio = "radio0", Interface = "phy0-ap0", Ssid = "Fixture WiFi", Band = "2.4 GHz", Status = "Online" };
+    matchedTelemetry.Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:01" });
+    matchedTelemetry.Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:02" });
+    WifiConfigurationSnapshot correlated = WifiConfigurationTelemetryProjection.Apply(wifiConfig, [matchedTelemetry]);
+    Require(correlated.Interfaces.Single().ConnectedDeviceCount == 2 &&
+        correlated.Interfaces.Single().OperationalStatus == RouterPilotStatusPresentation.Active,
+        "Wi-Fi config correlation uses verified radio, band and SSID identity to present current existing telemetry");
+    WifiConfigurationSnapshot wrongRadio = WifiConfigurationTelemetryProjection.Apply(wifiConfig,
+        [new WifiRadioInfo { Radio = "radio9", Interface = "phy0-ap0", Ssid = "Fixture WiFi", Band = "2.4 GHz", Status = "Online" }]);
+    Require(wrongRadio.Interfaces.Single().ConnectedDeviceCount is null && wrongRadio.Interfaces.Single().OperationalStatus == "Unknown",
+        "Wi-Fi configuration never borrows counts from an SSID match on a different radio");
+    WifiConfigurationSnapshot ambiguousConfig = wifiConfig with
+    {
+        Interfaces = [configuredDisplay, configuredDisplay with { Name = "duplicate-interface" }]
+    };
+    WifiConfigurationSnapshot ambiguousCorrelation = WifiConfigurationTelemetryProjection.Apply(ambiguousConfig, [matchedTelemetry]);
+    Require(ambiguousCorrelation.Interfaces.All(item => item.ConnectedDeviceCount is null && item.OperationalStatus == "Unknown"),
+        "Wi-Fi telemetry remains Unknown when radio-and-SSID identity is ambiguous");
+    string wifiEditorXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "WifiNetworkEditorWindow.xaml"));
+    string wifiEditorCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "WifiNetworkEditorWindow.xaml.cs"));
+    Require(wifiEditorXaml.Contains("RouterPilot.CompactToggleSwitch", StringComparison.Ordinal) &&
+        wifiEditorXaml.Contains("presentation:ToggleSwitchVisual.IsOn", StringComparison.Ordinal) &&
+        !wifiEditorXaml.Contains("<CheckBox", StringComparison.Ordinal) &&
+        wifiEditorCode.Contains("SecurityComboBox.SelectedValue as string", StringComparison.Ordinal) &&
+        wifiEditorXaml.Contains("DisplayMemberPath=\"Display\"", StringComparison.Ordinal) &&
+        wifiEditorXaml.Contains("SelectedValuePath=\"Value\"", StringComparison.Ordinal) &&
+        wifiEditorXaml.Contains("Current password", StringComparison.Ordinal) &&
+        wifiEditorCode.Contains("NoChangesText.Visibility", StringComparison.Ordinal) &&
+        wifiEditorCode.Contains("RetrieveCurrentPassword_Click", StringComparison.Ordinal) &&
+        wifiEditorCode.Contains("private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false", StringComparison.Ordinal),
+        "Wi-Fi editor uses theme-aware switch controls, preserves RPC security values, distinguishes neutral no-change state, and cancels without applying");
+    WifiConfiguredInterface sharingNetwork = configuredDisplay with { Ssid = "Test;SSID: \\\\", Hidden = "Enabled", Security = "sae-mixed" };
+    string? sharingPayload = WifiNetworkSharing.BuildPayload(sharingNetwork, "p;ass:word,\\\"");
+    Require(sharingPayload == "WIFI:T:WPA;S:Test\\;SSID\\: \\\\\\\\;P:p\\;ass\\:word\\,\\\\\\\";H:true;;" &&
+        WifiNetworkSharing.BuildPayload(sharingNetwork with { Security = "future-suite" }, "password") is null &&
+        WifiNetworkSharing.BuildPayload(sharingNetwork with { Security = "open" }, string.Empty)?.Contains("T:nopass", StringComparison.Ordinal) == true,
+        "Wi-Fi sharing escapes special characters, represents hidden networks, and rejects unsupported security suites");
+    byte[]? qrPng = sharingPayload is null ? null : WifiNetworkSharing.CreatePng(sharingPayload);
+    Require(qrPng is { Length: > 256 }, "Wi-Fi sharing generates a readable PNG with a QR quiet zone");
+    using (var qrStream = new MemoryStream(qrPng!))
+    using (var qrBitmap = new Bitmap(qrStream))
+    {
+        var decoder = new BarcodeReader();
+        Require(decoder.Decode(qrBitmap)?.Text == sharingPayload, "synthetic Wi-Fi QR image decodes to the escaped payload");
+    }
+    string shareWindowXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "WifiNetworkShareWindow.xaml"));
+    string shareWindowCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "WifiNetworkShareWindow.xaml.cs"));
+    Require(shareWindowXaml.Contains("Anyone with this QR code", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("Width=\"240\" Height=\"240\" Margin=\"12\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("StretchDirection=\"DownOnly\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("ClipToBounds=\"True\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("RenderOptions.BitmapScalingMode=\"NearestNeighbor\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("TextTrimming=\"CharacterEllipsis\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("ShowPasswordButton\" Width=\"62\"", StringComparison.Ordinal) &&
+        wifiEditorXaml.Contains("x:Name=\"ShowPasswordLabel\"", StringComparison.Ordinal) &&
+        wifiEditorCode.Contains("ShowPasswordLabel.Text = _showPassword ? \"Hide\" : \"Show\"", StringComparison.Ordinal) &&
+        shareWindowCode.Contains("ShowPasswordButton.Content = _shown ? \"Hide\" : \"Show\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("CopyPasswordButton\" Width=\"112\"", StringComparison.Ordinal) &&
+        shareWindowCode.Contains("Clipboard.SetText", StringComparison.Ordinal) && shareWindowCode.Contains("SaveFileDialog", StringComparison.Ordinal) &&
+        shareWindowCode.Contains("ClearSensitiveState", StringComparison.Ordinal),
+        "Wi-Fi sharing requires explicit copy/export actions and clears temporary credential state on close");
+    Require(wifiConfig.Subnets.Single().ClientIsolation == "Enabled" && wifiConfig.IsForContext("fixture-router", 7) &&
+        !wifiConfig.IsForContext("other-router", 7), "subnet data and router context association are preserved");
+    WifiConfigurationDraft draft = new("fixture-router", 7, wifiConfig.ObservedAt,
+        [new WifiDraftChange("SSID", "default_radio0", "Updated fixture")]);
+    WifiApplyPlan plan = WifiConfigurationPlanner.CreatePlan(wifiConfig, draft);
+    Require(plan.IsLocallyValid && plan.Changes.Single().BaselineValue == "Fixture WiFi" &&
+        plan.Summary.Contains("no write support", StringComparison.OrdinalIgnoreCase),
+        "Wi-Fi edit planning is local and explicitly does not establish or dispatch write support");
+    WifiConfigurationDraft staleDraft = draft with { RouterProfileId = "other-router" };
+    Require(!WifiConfigurationPlanner.CreatePlan(wifiConfig, staleDraft).IsLocallyValid,
+        "Wi-Fi plans fail closed after a router context change");
+    WifiConfiguredInterface configured = wifiConfig.Interfaces.Single();
+    WifiNetworkEditDraft noChange = new()
+    {
+        RouterProfileId = wifiConfig.RouterProfileId, ContextVersion = wifiConfig.ContextVersion,
+        BaselineObservedAt = wifiConfig.ObservedAt, InterfaceName = configured.Name,
+        BaselineSsid = configured.Ssid, BaselineSecurity = configured.Security,
+        BaselineHidden = configured.Hidden, BaselineEnabled = configured.Enabled
+    };
+    WifiNetworkEditValidation noChangeValidation = WifiNetworkEditPlanner.Validate(wifiConfig, noChange);
+    Require(!noChangeValidation.HasChanges && !noChangeValidation.CanApply && noChangeValidation.Errors.Count > 0,
+        "Wi-Fi editor rejects empty drafts and does not enable apply without verified write support");
+    WifiNetworkEditDraft changed = new()
+    {
+        RouterProfileId = wifiConfig.RouterProfileId, ContextVersion = wifiConfig.ContextVersion,
+        BaselineObservedAt = wifiConfig.ObservedAt, InterfaceName = configured.Name,
+        BaselineSsid = configured.Ssid, BaselineSecurity = configured.Security,
+        BaselineHidden = configured.Hidden, BaselineEnabled = configured.Enabled,
+        ProposedSsid = "Updated fixture", ProposedPassword = "new-fixture-passphrase"
+    };
+    WifiNetworkEditValidation blockedWrite = WifiNetworkEditPlanner.Validate(wifiConfig, changed);
+    Require(blockedWrite.IsValid && blockedWrite.HasChanges && !blockedWrite.CanApply &&
+        blockedWrite.ReviewSummary.Contains("Password will change", StringComparison.Ordinal) &&
+        !blockedWrite.ReviewSummary.Contains("new-fixture-passphrase", StringComparison.Ordinal),
+        "Wi-Fi review summarizes password changes without exposing the password and blocks unverified router writes");
+    Require(WifiNetworkEditPlanner.ValidPassword("abcdefgh") && WifiNetworkEditPlanner.ValidPassword(new string('a', 64)) &&
+        !WifiNetworkEditPlanner.ValidPassword("short") && !WifiNetworkEditPlanner.ValidPassword(new string('g', 64)),
+        "Wi-Fi password validation accepts supported lengths and 64-digit hexadecimal keys only");
+    WifiNetworkEditDraft invalidSsid = new()
+    {
+        RouterProfileId = wifiConfig.RouterProfileId, ContextVersion = wifiConfig.ContextVersion,
+        BaselineObservedAt = wifiConfig.ObservedAt, InterfaceName = configured.Name,
+        BaselineSsid = configured.Ssid, BaselineSecurity = configured.Security,
+        BaselineHidden = configured.Hidden, BaselineEnabled = configured.Enabled,
+        ProposedSsid = new string('x', 33)
+    };
+    Require(!WifiNetworkEditPlanner.Validate(wifiConfig, invalidSsid).IsValid,
+        "Wi-Fi editor rejects SSIDs beyond the supported 32-byte limit");
+    WifiNetworkEditDraft unsupportedSecurity = new()
+    {
+        RouterProfileId = wifiConfig.RouterProfileId, ContextVersion = wifiConfig.ContextVersion,
+        BaselineObservedAt = wifiConfig.ObservedAt, InterfaceName = configured.Name,
+        BaselineSsid = configured.Ssid, BaselineSecurity = configured.Security,
+        BaselineHidden = configured.Hidden, BaselineEnabled = configured.Enabled,
+        ProposedSecurity = "future-security-mode"
+    };
+    Require(!WifiNetworkEditPlanner.Validate(wifiConfig, unsupportedSecurity).IsValid,
+        "Wi-Fi editor does not offer or accept security modes absent from router-advertised options");
+    WifiConfigurationSnapshot simulatedWritable = wifiConfig with { SetConfigWriteSupport = WifiDiscoveryState.Supported };
+    WifiSetConfigPayload? payload = WifiNetworkEditPlanner.BuildPayload(simulatedWritable, changed,
+        "retained-fixture-password", currentRandomBssid: true, currentInitialized: true);
+    Require(payload is { InterfaceName: "default_radio0", Ssid: "Updated fixture", Encryption: "psk2",
+        Key: "new-fixture-passphrase", Hidden: false, Enabled: true, RandomBssid: true, Initialized: true } &&
+        payload.ToRpcParameters().Count == 8 && payload.ToRpcParameters().ContainsKey("enabled") &&
+        !payload.ToString().Contains(payload.Key, StringComparison.Ordinal),
+        "simulated exact wifi.set_config payload preserves complete required fields including enablement and redacts the key diagnostic representation");
+
+    string writerEvidence = string.Join('\n', new[] { "set_config", "iface_name", "ssid", "key", "encryption", "hidden", "enabled", "init", "random_bssid",
+        "invalid iface_name", "invalid ssid", "invalid key", "invalid encryption", "invalid hidden", "invalid enabled", "invalid random_bssid", "err_code" }
+        .Select(value => $"RPW_HAS:{value}"));
+    Require(WifiConfigurationParser.ParseInstalledWriterEvidence(writerEvidence).State == WifiDiscoveryState.Supported &&
+        WifiConfigurationParser.ParseInstalledWriterEvidence("RPW_HAS:set_config\nRPW_HAS:ssid").State == WifiDiscoveryState.TemporarilyUnavailable,
+        "Wi-Fi editing remains unavailable unless installed handler evidence includes set_config field validation");
+
+    var mutationContext = new HarnessActiveRouterContext("fixture-router", 7);
+    var fakeWifiTransport = new HarnessWifiMutationTransport(configured, "fixture-secret-that-must-not-escape");
+    var mutationService = new WifiNetworkMutationService(fakeWifiTransport, mutationContext);
+    WifiNetworkMutationResult applied = await mutationService.ApplyAsync(simulatedWritable, changed, true);
+    Require(applied.Outcome == WifiNetworkMutationOutcome.AppliedAndVerified && applied.Dispatched &&
+        fakeWifiTransport.SendCount == 1 && fakeWifiTransport.Current!.SafeState.Ssid == "Updated fixture" &&
+        fakeWifiTransport.Current.Key == "new-fixture-passphrase",
+        "Mocked staged Wi-Fi apply uses one exact dispatch and requires readback verification");
+
+    var concurrentTransport = new HarnessWifiMutationTransport(configured, "fixture-secret-that-must-not-escape");
+    var concurrentService = new WifiNetworkMutationService(concurrentTransport, new HarnessActiveRouterContext("fixture-router", 7));
+    WifiNetworkMutationResult[] concurrentApply = await Task.WhenAll(
+        concurrentService.ApplyAsync(simulatedWritable, changed, true),
+        concurrentService.ApplyAsync(simulatedWritable, changed, true));
+    Require(concurrentTransport.SendCount == 1 && concurrentApply.Count(result => result.Dispatched) == 1,
+        "Concurrent Wi-Fi apply attempts are serialized so only one mutation is dispatched");
+
+    var changedContext = new HarnessActiveRouterContext("fixture-router", 7);
+    var contextTransport = new HarnessWifiMutationTransport(configured, "fixture-secret-that-must-not-escape");
+    var contextService = new WifiNetworkMutationService(contextTransport, changedContext);
+    changedContext.SwitchTo("other-router", 8);
+    WifiNetworkMutationResult contextBlocked = await contextService.ApplyAsync(simulatedWritable, changed, true);
+    Require(contextBlocked.Outcome == WifiNetworkMutationOutcome.ConfigurationConflict && contextTransport.SendCount == 0,
+        "Wi-Fi apply is blocked without dispatch when active router context changes");
+
+    var conflictTransport = new HarnessWifiMutationTransport(configured, "fixture-secret-that-must-not-escape");
+    conflictTransport.ReplaceState(new WifiNetworkCurrentState
+    {
+        SafeState = conflictTransport.Current!.SafeState with { Ssid = "Changed by another administrator" },
+        Key = conflictTransport.Current.Key,
+        RandomBssid = true,
+        Initialized = true
+    });
+    var conflictService = new WifiNetworkMutationService(conflictTransport, new HarnessActiveRouterContext("fixture-router", 7));
+    WifiNetworkMutationResult conflict = await conflictService.ApplyAsync(simulatedWritable, changed, true);
+    WifiNetworkMutationResult notConfirmed = await conflictService.ApplyAsync(simulatedWritable, changed, false);
+    Require(conflict.Outcome == WifiNetworkMutationOutcome.ConfigurationConflict && conflictTransport.SendCount == 0 &&
+        notConfirmed.Outcome == WifiNetworkMutationOutcome.NotConfirmed && conflictTransport.SendCount == 0,
+        "Wi-Fi apply detects pre-write configuration conflicts and requires explicit confirmation before dispatch");
+
+    var lostReplyTransport = new HarnessWifiMutationTransport(configured, "fixture-secret-that-must-not-escape") { LoseReplyAfterApplying = true };
+    var lostReplyService = new WifiNetworkMutationService(lostReplyTransport, new HarnessActiveRouterContext("fixture-router", 7));
+    WifiNetworkMutationResult lostReply = await lostReplyService.ApplyAsync(simulatedWritable, changed, true);
+    WifiNetworkMutationResult readOnlyVerify = await lostReplyService.VerifyReadOnlyAsync(simulatedWritable, changed);
+    Require(lostReply.Outcome == WifiNetworkMutationOutcome.AppliedAndVerified &&
+        readOnlyVerify.Outcome == WifiNetworkMutationOutcome.AppliedAndVerified && lostReplyTransport.SendCount == 1,
+        "A lost Wi-Fi write response is resolved by readback without repeating the dispatch");
+}
+
+using (JsonDocument partialConfig = JsonDocument.Parse("""{"result":{"res":[{"band":"future-band","ifaces":[{"ssid":"Open test","encryption":"future-security"}]}]}}"""))
+{
+    WifiConfigurationSnapshot partial = WifiConfigurationParser.Parse("fixture-router", 8, DateTimeOffset.UtcNow,
+        partialConfig.RootElement, null, null, null);
+    Require(partial.Radios.Single().Band == "future-band" && partial.Radios.Single().Channel == string.Empty &&
+        partial.Interfaces.Single().Security == "future-security" && !partial.Interfaces.Single().HasPassword &&
+        partial.Evidence.Any(item => item.Method == "wifi.get_mlo_config" && item.State == WifiDiscoveryState.TemporarilyUnavailable),
+        "incomplete responses preserve unknown values, future bands, unknown security strings and unavailable method evidence");
+}
+
+using (JsonDocument unsupportedMlo = JsonDocument.Parse("""{"result":[-32601,{}]}"""))
+{
+    WifiConfigurationSnapshot unsupported = WifiConfigurationParser.Parse("fixture-router", 9, DateTimeOffset.UtcNow,
+        null, null, unsupportedMlo.RootElement, null);
+    Require(unsupported.Evidence.Single(item => item.Method == "wifi.get_mlo_config").State == WifiDiscoveryState.Unsupported,
+        "router-reported unavailable MLO method is distinct from an incomplete or unavailable read");
 }
 
 string installed591Fixture = string.Join("\n\n", Enumerable.Range(1, 591).Select(index => $"Package: fixture-{index:D3}\nVersion: 1.0\nStatus: install user installed"));
@@ -1278,7 +1511,86 @@ Require(mapNavigation.Contains("SelectDeviceAndOpenDetailsAsync(macKey", StringC
     !mapNavigation.Contains("ClientDetailsNavigationPreparation.ResolveAsync", StringComparison.Ordinal),
     "Map details navigation delegates identity matching to the refreshed Clients inventory instead of a stale shared projection");
 
-Console.WriteLine("Client Details deep-link regression fixtures passed, including DHCP configured-name fixtures.");
+ClientInfo searchableDevice = new()
+{
+    Name = "Living Room Speaker", RouterName = "speaker-host", AutomaticName = "livingroom.local",
+    MdnsName = "LivingRoom.local", IpAddress = "2001:db8:1::42", MacAddress = "02:11:22:33:44:55"
+};
+Require(DeviceSearchMatcher.Matches(searchableDevice, "living room") &&
+    DeviceSearchMatcher.Matches(searchableDevice, "speaker-host") &&
+    DeviceSearchMatcher.Matches(searchableDevice, "livingroom.local"),
+    "Shared device search matches friendly names, router hostnames and mDNS aliases");
+Require(DeviceSearchMatcher.Matches(searchableDevice, "2001:db8:1::") &&
+    DeviceSearchMatcher.Matches(searchableDevice, "0211-2233-4455") &&
+    DeviceSearchMatcher.Matches(searchableDevice, "11:22:33"),
+    "Shared device search matches partial IPv6 and full/partial MAC values across separator formats");
+Require(DeviceSearchMatcher.MatchesFields("speaker-host", "Living Room Speaker", "speaker-host"),
+    "The assignment search can include a hostname alias alongside the friendly display name");
+Require(DeviceSearchMatcher.MatchesFields("192.0.2", "192.0.2.42") &&
+    DeviceSearchMatcher.MatchesFields("AA-BB-CC", "aa:bb:cc:dd:ee:ff"),
+    "Shared field matcher handles partial IPv4 and case-insensitive MAC normalization");
+Require(ClientFilterService.Apply([searchableDevice], new ClientFilterOptions("021122334455", false, false, false, false), _ => false).Count == 1,
+    "Clients & Devices uses the shared matcher for separator-free MAC search");
+
+VpnViewModel deviceSearchViewModel = new();
+VpnDeviceEditorItem selectedDevice = new()
+{
+    Identity = "021122334455", DisplayName = "Living Room Speaker", IpAddress = "192.0.2.42",
+    MacAddress = "02:11:22:33:44:55", SearchTerms = "speaker-host livingroom.local", StatusDisplay = "Offline", IsSelected = true
+};
+VpnDeviceEditorItem unresolvedDevice = new()
+{
+    Identity = "02AABBCCDDEE", DisplayName = "Unknown device 1", IpAddress = "Unavailable",
+    MacAddress = "Unresolved assignment", StatusDisplay = "Preserved", IsUnknownExistingAssignment = true, IsSelected = true
+};
+deviceSearchViewModel.VpnDeviceEditorItems.Add(selectedDevice);
+deviceSearchViewModel.VpnDeviceEditorItems.Add(unresolvedDevice);
+deviceSearchViewModel.VpnDeviceEditorSearchText = "speaker-host";
+Require(deviceSearchViewModel.VpnDeviceEditorVisibleItems.Count == 2 &&
+    deviceSearchViewModel.VpnDeviceEditorVisibleItems.Contains(selectedDevice) &&
+    deviceSearchViewModel.VpnDeviceEditorVisibleItems.Contains(unresolvedDevice),
+    "VPN device filtering matches hostname aliases and keeps unresolved assignments pinned in view");
+deviceSearchViewModel.VpnDeviceEditorSearchText = "no matching device";
+deviceSearchViewModel.NotifyVpnDeviceEditorSelectionChanged();
+Require(deviceSearchViewModel.VpnDeviceEditorVisibleItems.Count == 1 &&
+    deviceSearchViewModel.VpnDeviceEditorVisibleItems[0].IsUnknownExistingAssignment &&
+    selectedDevice.IsSelected && unresolvedDevice.IsSelected && deviceSearchViewModel.SelectedVpnDeviceCount == 2,
+    "Filtering keeps unresolved assignments visible and does not change the complete selection state");
+deviceSearchViewModel.VpnDeviceEditorSearchText = string.Empty;
+deviceSearchViewModel.NotifyVpnDeviceEditorSelectionChanged();
+Require(deviceSearchViewModel.VpnDeviceEditorVisibleItems.Count == 2 &&
+    deviceSearchViewModel.SelectedVpnDeviceCount == 2,
+    "Clearing assignment search restores visible devices without losing selections");
+
+VpnTunnelInfo transitioningTunnel = new() { TunnelId = 1, Enabled = true, Protocol = "WireGuard" };
+VpnTunnelInfo liveConnectedTunnel = new()
+{
+    TunnelId = 2, Enabled = true, Protocol = "OpenVPN",
+    LiveStatus = new VpnLiveStatusInfo { TunnelId = 2, Enabled = true, Status = 1 }
+};
+VpnTunnelInfo disconnectedTunnel = new() { TunnelId = 3, Enabled = false, Protocol = "WireGuard" };
+VpnViewModel vpnSummary = new();
+vpnSummary.Replace([transitioningTunnel, liveConnectedTunnel, disconnectedTunnel], []);
+Require(vpnSummary.ConnectedTunnelCount == 1 && vpnSummary.TransitioningTunnelCount == 1 && vpnSummary.DisconnectedTunnelCount == 1,
+    "VPN summary separates verified live connection from configured enabled state and disconnected state");
+vpnSummary.VpnInventoryLoadCompleted = true;
+vpnSummary.VpnSupported = false;
+Require(vpnSummary.VpnInventoryAvailabilityDisplay == "VPN inventory unavailable",
+    "VPN summary distinguishes unavailable inventory from an empty inventory");
+vpnSummary.VpnSupported = true;
+vpnSummary.SetVpnInventoryFreshness("Stale");
+Require(vpnSummary.VpnInventoryAvailabilityDisplay.Contains("Stale", StringComparison.Ordinal),
+    "VPN summary exposes stale inventory freshness without replacing live connection state");
+string vpnViewSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "VpnView.xaml.cs"));
+int vpnApplyStart = vpnViewSource.IndexOf("private async void ApplyVpnDevices_Click", StringComparison.Ordinal);
+int vpnApplyEnd = vpnViewSource.IndexOf("private async void RefreshPiaProviderServers_Click", vpnApplyStart, StringComparison.Ordinal);
+string vpnApplySource = vpnApplyStart >= 0 && vpnApplyEnd > vpnApplyStart ? vpnViewSource[vpnApplyStart..vpnApplyEnd] : string.Empty;
+Require(vpnApplySource.Contains("profileId == _activeRouter.CurrentProfileId", StringComparison.Ordinal) &&
+    vpnApplySource.Contains("contextVersion == _activeRouter.Version", StringComparison.Ordinal) &&
+    vpnApplySource.Contains("VpnDeviceEditorItems.Where(item => item.CanEdit && item.IsSelected)", StringComparison.Ordinal),
+    "VPN assignment apply retains router-context guards and reads selection from the complete unfiltered editor state");
+
+Console.WriteLine("Wi-Fi capability discovery and staged edit validation, client navigation, shared device search, VPN assignment preservation, and status-summary fixtures passed.");
 
 sealed class StubMacLookupHandler : HttpMessageHandler
 {
@@ -1320,6 +1632,50 @@ sealed class HarnessActiveRouterContext : IActiveRouterContext
         _profile = new RouterProfile { Id = profileId };
         Version = version;
     }
+}
+
+sealed class HarnessWifiMutationTransport : IWifiNetworkMutationTransport
+{
+    public WifiNetworkCurrentState? Current { get; private set; }
+    public int SendCount { get; private set; }
+    public bool LoseReplyAfterApplying { get; init; }
+    public void ReplaceState(WifiNetworkCurrentState state) => Current = state;
+
+    public HarnessWifiMutationTransport(WifiConfiguredInterface initial, string key) => Current = new WifiNetworkCurrentState
+    {
+        SafeState = initial,
+        Key = key,
+        RandomBssid = true,
+        Initialized = true
+    };
+
+    public Task<WifiNetworkCurrentState?> ReadAsync(string interfaceName, string profileId, long contextVersion, CancellationToken cancellationToken) =>
+        Task.FromResult(Current?.SafeState.Name == interfaceName ? Current : null);
+
+    public Task<int> SendAsync(WifiSetConfigPayload payload, CancellationToken cancellationToken)
+    {
+        SendCount++;
+        WifiNetworkCurrentState prior = Current!;
+        Current = new WifiNetworkCurrentState
+        {
+            SafeState = prior.SafeState with
+            {
+                Ssid = payload.Ssid,
+                Security = payload.Encryption,
+                Hidden = payload.Hidden ? "Enabled" : "Disabled",
+                Enabled = payload.Enabled ? "Enabled" : "Disabled",
+                HasPassword = payload.Key.Length > 0
+            },
+            Key = payload.Key,
+            RandomBssid = payload.RandomBssid,
+            Initialized = payload.Initialized
+        };
+        return LoseReplyAfterApplying
+            ? Task.FromException<int>(new IOException("Simulated lost RPC response"))
+            : Task.FromResult(0);
+    }
+
+    public void InvalidateConnection() { }
 }
 
 sealed class HarnessMdnsIdentityService : IMdnsIdentityService

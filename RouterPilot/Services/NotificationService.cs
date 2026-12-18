@@ -78,7 +78,8 @@ public sealed class NotificationService : INotifyPropertyChanged, IAsyncDisposab
 
     public TimeSpan DeduplicationQuietPeriod { get; set; }
 
-    public int UnreadCount => _notifications.Count(notification => !notification.IsRead);
+    public int UnreadCount => _notifications.Count(notification => !notification.IsRead &&
+        !NetworkHealthWarningClassification.IsWeakWifiSignalWarning(notification));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

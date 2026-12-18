@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="..\RouterPilot\RouterPilot.csproj"
                       AdditionalProperties="OutDir=$(MSBuildThisFileDirectory)..\RouterPilot\bin\DevelopmentValidation\" />
+    <PackageReference Include="ZXing.Net.Bindings.Windows.Compatibility" Version="0.16.17" />
   </ItemGroup>
 </Project>

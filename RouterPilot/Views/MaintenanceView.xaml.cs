@@ -41,7 +41,7 @@ public partial class MaintenanceView : UserControl
 
     public MaintenanceTab SelectedMaintenanceTab => _selectedTab;
 
-    private void MaintenanceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void MaintenanceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != MaintenanceTabs || MaintenanceTabs.SelectedItem is not TabItem { Tag: string tag } || !Enum.TryParse(tag, out MaintenanceTab tab))
             return;
@@ -49,6 +49,8 @@ public partial class MaintenanceView : UserControl
         ApplyMaintenanceTab(tab);
         if (tab == MaintenanceTab.Tailscale && DataContext is MaintenanceViewModel viewModel)
             _ = viewModel.CheckTailscaleAutomaticallyAsync();
+        else if (tab == MaintenanceTab.AdGuardHome && DataContext is MaintenanceViewModel adGuardViewModel)
+            await adGuardViewModel.CheckAdGuardHomeIfStaleAsync();
     }
 
     private void ApplyMaintenanceTab(MaintenanceTab tab)

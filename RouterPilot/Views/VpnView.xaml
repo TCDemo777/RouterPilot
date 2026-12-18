@@ -20,7 +20,7 @@
                     <Border Margin="0,0,0,12" Style="{DynamicResource Card.Compact}"><StackPanel><TextBlock Foreground="DarkOrange" Text="{Binding TailscaleAttention}" TextWrapping="Wrap"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="Session activity"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding TailscaleHistoryText}" TextWrapping="Wrap"/><Button Margin="0,10,0,0" HorizontalAlignment="Left" Content="Copy Tailscale summary" Style="{DynamicResource Button.Secondary}" Click="CopyTailscaleSummary_Click"/></StackPanel></Border>
                 </StackPanel>
                 <StackPanel x:Name="VpnClientContent">
-                    <StackPanel Visibility="Collapsed">
+                    <StackPanel>
                     <Expander Header="VPN Dashboard — Existing Client Tunnels" IsExpanded="False" Style="{StaticResource DiagnosticsExpander}">
                         <StackPanel>
                             <Border Margin="0,8,0,0" Style="{DynamicResource Card.Compact}">
@@ -63,6 +63,19 @@
                         </Border>
                     </Expander>
                     </StackPanel>
+                    <Border Margin="0,0,0,12" Style="{DynamicResource Card.Compact}">
+                        <StackPanel>
+                            <TextBlock Style="{DynamicResource Text.CardCaption}" Text="VPN STATUS"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CONNECTED"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Success}" Text="{Binding ConnectedTunnelCount}"/></StackPanel>
+                                <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DISCONNECTED"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding DisconnectedTunnelCount}"/></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TRANSITIONING"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Primary}" Text="{Binding TransitioningTunnelCount}"/></StackPanel>
+                                <StackPanel Grid.Column="3"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="ASSIGNED DEVICES"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding ConfiguredAssignmentCount}"/></StackPanel>
+                            </Grid>
+                            <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding VpnInventoryAvailabilityDisplay}"/>
+                        </StackPanel>
+                    </Border>
                     <TextBlock Margin="0,14,0,8" Text="Loading VPN tunnels…">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsVpnInventoryLoading}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
@@ -71,8 +84,9 @@
                     </TextBlock>
                     <ItemsControl ItemsSource="{Binding VpnTunnels}">
                         <ItemsControl.ItemTemplate><DataTemplate DataType="{x:Type models:VpnTunnelInfo}"><StackPanel><Border Style="{DynamicResource Card.Compact}" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CONNECTION"/><Grid Margin="0,4,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Ellipse Width="8" Height="8" Margin="0,5,8,0" VerticalAlignment="Top"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><DataTrigger Binding="{Binding ConnectionState}" Value="Connected"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding ConnectionState}" Value="Connecting"><Setter Property="Fill" Value="{DynamicResource Brush.Primary}"/></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse><StackPanel Grid.Column="1"><TextBlock FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding ConnectionState}"/><StackPanel Margin="0,3,0,0" Orientation="Horizontal"><TextBlock Style="{DynamicResource Text.Secondary}" Text="{Binding Protocol}"/><TextBlock Margin="8,0,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></StackPanel></StackPanel></Grid>
+                            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="CONNECTION"/><Grid Margin="0,4,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Ellipse Width="8" Height="8" Margin="0,5,8,0" VerticalAlignment="Top"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}"/><Style.Triggers><DataTrigger Binding="{Binding ConnectionState}" Value="Connected"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding ConnectionState}" Value="Connecting"><Setter Property="Fill" Value="{DynamicResource Brush.Primary}"/></DataTrigger><DataTrigger Binding="{Binding ConnectionState}" Value="Disconnecting"><Setter Property="Fill" Value="{DynamicResource Brush.Primary}"/></DataTrigger><DataTrigger Binding="{Binding ConnectionState}" Value="Connection did not complete"><Setter Property="Fill" Value="{DynamicResource Brush.Danger}"/></DataTrigger><DataTrigger Binding="{Binding ConnectionState}" Value="Configuration needs attention"><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse><StackPanel Grid.Column="1"><TextBlock FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><StackPanel Margin="0,3,0,0" Orientation="Horizontal"><TextBlock Style="{DynamicResource Text.Secondary}" Text="{Binding Protocol}"/><TextBlock Margin="8,0,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding ConnectionState}" TextTrimming="CharacterEllipsis"/></StackPanel></StackPanel></Grid>
                                 <TextBlock Margin="16,7,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding LinkedProfilesDisplay}"/>
+                                <TextBlock Margin="16,3,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding AssignedDeviceCountDisplay}"/>
                                 <TextBlock Margin="16,10,0,0" Style="{DynamicResource Text.CardCaption}" Text="PRIMARY SERVER"/>
                                 <TextBlock Margin="16,3,0,0" Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding ConfiguredLocation}" Visibility="{Binding HasConfiguredLocation, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <TextBlock Margin="16,3,0,0" Text="None selected"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasConfiguredLocation}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
@@ -123,16 +137,30 @@
                     <Border Style="{DynamicResource Card.Compact}" Margin="0,0,0,12" Visibility="{Binding VpnDeviceEditorOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel>
                             <TextBlock Style="{DynamicResource Text.CardCaption}" Text="MANAGE VPN DEVICES"/>
-                            <TextBlock Margin="0,5,0,10" Style="{DynamicResource Text.Secondary}" Text="Choose which devices use this VPN. Existing unknown assignments are preserved." TextWrapping="Wrap"/>
-                            <Border MaxHeight="260" Padding="8" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                            <TextBlock Margin="0,5,0,10" Style="{DynamicResource Text.Secondary}" Text="Choose which devices use this VPN. Unresolved existing assignments remain selected and preserved." TextWrapping="Wrap"/>
+                            <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="VpnDeviceSearchBox" Height="36" MinWidth="220" Padding="10,7" VerticalContentAlignment="Center" Text="{Binding VpnDeviceEditorSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search name, IP or MAC address"/>
+                                    <TextBlock Margin="12,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" Text="Search name, IP or MAC address">
+                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=VpnDeviceSearchBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=VpnDeviceSearchBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,5" Style="{StaticResource Button.Secondary}" Content="Clear search" Click="ClearVpnDeviceSearch_Click"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Style="{DynamicResource Text.Secondary}" Text="{Binding VpnDeviceEditorResultCountDisplay}"/>
+                                <TextBlock Grid.Column="1" Style="{DynamicResource Text.Secondary}" Text="{Binding SelectedVpnDeviceCount, StringFormat={}{0} selected}"/>
+                            </Grid>
+                            <Border MaxHeight="320" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                    <ItemsControl ItemsSource="{Binding VpnDeviceEditorItems}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanEdit}" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Margin="8,0,0,0"><TextBlock Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding StatusDisplay}"/></StackPanel></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding VpnDeviceEditorVisibleItems}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEdit}" Click="VpnDeviceSelection_Click" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Margin="9,0,8,0"><TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding IpAddress}" TextTrimming="CharacterEllipsis"/><TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding MacAddress}" TextTrimming="CharacterEllipsis"/></StackPanel><TextBlock Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="{Binding StatusDisplay}" TextTrimming="CharacterEllipsis"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                                 </ScrollViewer>
                             </Border>
                             <WrapPanel Margin="0,12,0,0" HorizontalAlignment="Right"><Button Padding="14,6" Style="{StaticResource Button.Secondary}" Content="Cancel" Click="CancelVpnDevices_Click"/><Button Margin="8,0,0,0" Padding="14,6" Style="{StaticResource Button.Primary}" Content="Apply Devices" Click="ApplyVpnDevices_Click"/></WrapPanel>
                             <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding VpnDeviceEditorStatus}"/>
                         </StackPanel>
                     </Border>
+                    <TextBlock Margin="0,8,0,10" Style="{DynamicResource Text.SectionTitle}" Text="Advanced VPN management"/>
                     <StackPanel Visibility="{Binding SupportsPiaServerManagement, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Border x:Name="ChooseExistingServerCard" Style="{DynamicResource Card.Compact}" Margin="0,0,0,12" Visibility="{Binding ShowExistingServerCard, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel>

@@ -290,17 +290,37 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public AdGuardHomeMaintenanceSnapshot AdGuardHomeMaintenance => _adGuardHomeMaintenanceService.Current;
     public string AdGuardHomeInstalledVersion => AdGuardHomeMaintenance.InstalledVersion ?? RouterPilotStatusPresentation.NotAvailable;
     public string AdGuardHomeLatestStableVersion => AdGuardHomeMaintenance.LatestStableVersion ?? RouterPilotStatusPresentation.NotAvailable;
-    public string AdGuardHomeLatestVersionLabel => AdGuardHomeMaintenance.ReleaseChannel == AdGuardHomeReleaseChannel.Beta ? "LATEST BETA" : "LATEST STABLE";
-    public bool IsAdGuardHomePrerelease => AdGuardHomeMaintenance.ReleaseChannel == AdGuardHomeReleaseChannel.Beta;
+    public string AdGuardHomeLatestVersionLabel => AdGuardHomeMaintenance.ReleaseChannel switch
+    {
+        AdGuardHomeReleaseChannel.Beta => "LATEST BETA",
+        AdGuardHomeReleaseChannel.Prerelease => "LATEST PRERELEASE",
+        AdGuardHomeReleaseChannel.Unknown => "LATEST UPSTREAM",
+        _ when AdGuardHomeMaintenance.IsVendorSpecificBuild => "UPSTREAM STABLE",
+        _ => "LATEST STABLE"
+    };
+    public bool IsAdGuardHomePrerelease => AdGuardHomeMaintenance.ReleaseChannel is AdGuardHomeReleaseChannel.Beta or AdGuardHomeReleaseChannel.Prerelease;
     public string AdGuardHomeServiceState => AdGuardHomeMaintenance.ServiceRunning switch { true => "Running", false => "Stopped", _ => RouterPilotStatusPresentation.NotAvailable };
     public string AdGuardHomeUpdateStatus => AdGuardHomeMaintenance.UpdateStatus switch
     {
         RouterPilot.Models.AdGuardHomeUpdateStatus.Checking => "Checking…",
-        RouterPilot.Models.AdGuardHomeUpdateStatus.UpdateAvailable => "Update available",
+        RouterPilot.Models.AdGuardHomeUpdateStatus.UpdateAvailable => "Newer upstream release available",
+        RouterPilot.Models.AdGuardHomeUpdateStatus.NewerUpstreamVersionAvailable => "Newer upstream version available; compatibility unknown",
+        RouterPilot.Models.AdGuardHomeUpdateStatus.InstalledVersionNewerThanLatest => "Installed version is newer than the latest upstream release",
+        RouterPilot.Models.AdGuardHomeUpdateStatus.CompatibilityUnknown => "Build compatibility could not be established",
         RouterPilot.Models.AdGuardHomeUpdateStatus.UpToDate => "Up to date",
-        RouterPilot.Models.AdGuardHomeUpdateStatus.Unavailable => "Unable to check",
+        RouterPilot.Models.AdGuardHomeUpdateStatus.Unavailable => AdGuardHomeMaintenance.HasCachedVerifiedRelease
+            ? "Unable to check; showing last verified release"
+            : "Unable to check",
         _ => "Not checked"
     };
+    public string AdGuardHomeLastChecked => AdGuardHomeMaintenance.CheckedAt is { } checkedAt
+        ? AdGuardHomeMaintenance.HasCachedVerifiedRelease && AdGuardHomeMaintenance.LastSuccessfulCheckAt is { } verifiedAt
+            ? $"Last attempt: {checkedAt.ToLocalTime():g} · Last verified: {verifiedAt.ToLocalTime():g}"
+            : $"Last checked: {checkedAt.ToLocalTime():g}"
+        : "Not checked yet";
+    public string AdGuardHomeUpdateGuidance => AdGuardHomeMaintenance.IsVendorSpecificBuild
+        ? "This appears to be a vendor or custom build. The upstream version is informational; compatibility with this installation has not been verified."
+        : "Upstream release information does not verify compatibility with vendor-managed packages. Any update remains a manual, confirmed action.";
     public bool IsAdGuardHomeChecking => AdGuardHomeMaintenance.UpdateStatus == RouterPilot.Models.AdGuardHomeUpdateStatus.Checking;
     public bool CanCheckAdGuardHome => !IsAdGuardHomeChecking && !IsBusy && _dashboard.RouterConnected;
     public bool CanLaunchAdGuardHomeUpdater => AdGuardHomeMaintenanceService.CanLaunchUpdater(
@@ -653,9 +673,29 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public async Task CheckAdGuardHomeAsync()
     {
         if (!CanCheckAdGuardHome) return;
-        await _adGuardHomeMaintenanceService.CheckAsync();
+        await _adGuardHomeMaintenanceService.CheckAsync(GetCurrentAdGuardStatus());
         OnAdGuardHomeMaintenanceChanged();
     }
+
+    public async Task CheckAdGuardHomeAutomaticallyAsync(AdGuardStatus? connectedStatus = null)
+    {
+        if (!_dashboard.RouterConnected || !_dashboard.AdGuardRunning) return;
+        await _adGuardHomeMaintenanceService.CheckAutomaticallyAsync(connectedStatus ?? GetCurrentAdGuardStatus());
+        OnAdGuardHomeMaintenanceChanged();
+    }
+
+    public async Task CheckAdGuardHomeIfStaleAsync()
+    {
+        if (!CanCheckAdGuardHome) return;
+        await _adGuardHomeMaintenanceService.CheckIfStaleAsync(GetCurrentAdGuardStatus(), TimeSpan.FromMinutes(5));
+        OnAdGuardHomeMaintenanceChanged();
+    }
+
+    private AdGuardStatus GetCurrentAdGuardStatus() => new()
+    {
+        Version = _dashboard.AdGuardVersion,
+        IsRunning = _dashboard.AdGuardRunning
+    };
 
     public async Task RefreshAdGuardHomeRecoveryAsync()
     {
@@ -906,6 +946,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnPropertyChanged(nameof(IsAdGuardHomePrerelease));
         OnPropertyChanged(nameof(AdGuardHomeServiceState));
         OnPropertyChanged(nameof(AdGuardHomeUpdateStatus));
+        OnPropertyChanged(nameof(AdGuardHomeLastChecked));
+        OnPropertyChanged(nameof(AdGuardHomeUpdateGuidance));
         OnPropertyChanged(nameof(IsAdGuardHomeChecking));
         OnPropertyChanged(nameof(CanCheckAdGuardHome));
         OnPropertyChanged(nameof(CanLaunchAdGuardHomeUpdater));

@@ -15,13 +15,14 @@ public sealed class VpnService : IVpnService
     private readonly ClientInventoryState _clientInventory;
     private readonly IClientDisplayNameService _clientNames;
     private readonly IRouterPilotDevLog _devLog;
+    private readonly PassLockService? _passLock;
     private readonly IVpnDeviceAssignmentGateway? _deviceAssignmentGateway;
     private readonly IVpnExistingConfigAssignmentGateway? _existingConfigAssignmentGateway;
     private readonly IVpnProviderConfigGenerationGateway? _providerConfigGenerationGateway;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public VpnService(IRouterManagerProvider provider, TimelineService timeline, ClientInventoryState clientInventory, IClientDisplayNameService clientNames, IRouterPilotDevLog devLog)
-        : this(provider, timeline, clientInventory, clientNames, devLog, null) { }
+    public VpnService(IRouterManagerProvider provider, TimelineService timeline, ClientInventoryState clientInventory, IClientDisplayNameService clientNames, IRouterPilotDevLog devLog, PassLockService passLock)
+    { _provider = provider; _timeline = timeline; _clientInventory = clientInventory; _clientNames = clientNames; _devLog = devLog; _passLock = passLock; }
 
     internal VpnService(IRouterManagerProvider provider, TimelineService timeline, ClientInventoryState clientInventory, IClientDisplayNameService clientNames, IRouterPilotDevLog devLog, IVpnDeviceAssignmentGateway? deviceAssignmentGateway)
     {
@@ -31,10 +32,10 @@ public sealed class VpnService : IVpnService
         _clientNames = clientNames;
         _devLog = devLog;
     }
-    internal VpnService(IVpnDeviceAssignmentGateway deviceAssignmentGateway, IRouterPilotDevLog devLog)
+    internal VpnService(IVpnDeviceAssignmentGateway deviceAssignmentGateway, IRouterPilotDevLog devLog, PassLockService? passLock = null)
     {
         _provider = null!; _timeline = null!; _clientInventory = null!; _clientNames = null!;
-        _devLog = devLog; _deviceAssignmentGateway = deviceAssignmentGateway;
+        _devLog = devLog; _deviceAssignmentGateway = deviceAssignmentGateway; _passLock = passLock;
     }
     internal VpnService(IVpnExistingConfigAssignmentGateway existingConfigAssignmentGateway, IRouterPilotDevLog devLog)
     {
@@ -367,6 +368,7 @@ public sealed class VpnService : IVpnService
 
     public async Task<VpnProviderConfigGenerationResult> GeneratePiaProviderConfigAsync(int tunnelId, int groupId, VpnProviderServerInfo selection, Func<bool> operationStillCurrent, CancellationToken token)
     {
+        if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true) return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN configuration." };
 #if DEBUG
         Debug.WriteLine("PIA_APPLY_SERVICE_ENTRY=YES");
 #endif
@@ -489,6 +491,10 @@ public sealed class VpnService : IVpnService
                 trace?.PreGenerationFailure("OperationInvalidated");
                 return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "The router profile changed before provider configuration generation." };
             }
+            // The first router write is the authorisation boundary.  Later
+            // writes complete the already-dispatched operation safely.
+            if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true)
+                return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN configuration." };
             if (!await gateway.GenerateAsync(groupId, targetSelection, token, trace).ConfigureAwait(false))
             {
                 trace?.GenerationCallResult(false);
@@ -639,6 +645,7 @@ public sealed class VpnService : IVpnService
     // the proven Primary assignment followed by authoritative readback.
     public async Task<VpnProviderConfigGenerationResult> ApplyExistingPiaProviderConfigAsync(int tunnelId, int groupId, VpnProviderServerInfo selection, Func<bool> operationStillCurrent, CancellationToken token)
     {
+        if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true) return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN configuration." };
         if (selection.ExistingConfigId is not int selectedId || selectedId <= 0 || selection.GroupId != groupId)
             return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "Choose a current server configuration before applying." };
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -658,6 +665,8 @@ public sealed class VpnService : IVpnService
             VpnProviderGeneratedConfigInfo? selected = fresh.SingleOrDefault(config => config.PeerId == selectedId);
             if (selected is null) return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "The selected server changed on the router. Review the available servers and choose one again." };
             if (!operationStillCurrent()) return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "The router profile changed before server selection could be applied." };
+            if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true)
+                return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN configuration." };
             _devLog.Write(RouterPilotDevLogCategory.PIA, "ServerSelection.ApplyDispatch", RouterPilotDevLogLevel.Info);
             if (!await manager.AssignWireGuardProviderConfigAsync(before!, groupId, selectedId, token).ConfigureAwait(false))
                 return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "RouterPilot could not apply the selected server to the Primary Tunnel." };
@@ -687,6 +696,8 @@ public sealed class VpnService : IVpnService
         if (fresh.Count(config => config.PeerId == selectedId) != 1)
             return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "The selected server changed on the router. Review the available servers and choose one again." };
         if (!operationStillCurrent()) return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "The router profile changed before server selection could be applied." };
+        if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true)
+            return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN configuration." };
         _devLog.Write(RouterPilotDevLogCategory.PIA, "ServerSelection.ApplyDispatch", RouterPilotDevLogLevel.Info);
         if (!await gateway.AssignAsync(before, groupId, selectedId, token).ConfigureAwait(false))
             return new VpnProviderConfigGenerationResult { TunnelId = tunnelId, Message = "RouterPilot could not apply the selected server to the Primary Tunnel." };
@@ -837,6 +848,7 @@ public sealed class VpnService : IVpnService
 
     public async Task<VpnOperationResult> SetTunnelEnabledAsync(int tunnelId, bool enabled, CancellationToken token, VpnConnectTrace? trace = null)
     {
+        if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true) return new VpnOperationResult { Message = "Unlock PassLock before changing VPN configuration." };
         await _gate.WaitAsync(token);
         try
         {
@@ -845,6 +857,9 @@ public sealed class VpnService : IVpnService
             if (before.Count != 1) return await CompleteAsync(Failure(tunnelId, "TunnelIdentityAmbiguous"), null, enabled, token);
             VpnTunnelInfo original = before[0];
             if (original.Enabled == enabled) return await CompleteAsync(new VpnOperationResult { Success = true, TunnelId = tunnelId }, original, enabled, token);
+
+            if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true)
+                return await CompleteAsync(new VpnOperationResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN configuration." }, original, enabled, token);
 
             bool applied;
             if (enabled && string.Equals(original.Protocol, "WireGuard", StringComparison.OrdinalIgnoreCase))
@@ -963,7 +978,7 @@ public sealed class VpnService : IVpnService
                 bool resolved = clients.TryGetValue(normalizedIdentity, out ClientInfo? client);
                 string persistentName = persistentNames is not null && persistentNames.TryGetValue(normalizedIdentity, out string? storedName) ? storedName : string.Empty;
                 string displayName = resolved ? names.Resolve(client!) : names.Resolve(normalizedIdentity, null, persistentName);
-                bool hasDisplayName = !string.IsNullOrWhiteSpace(displayName) && displayName is not "-" and not "â€”";
+                bool hasDisplayName = !string.IsNullOrWhiteSpace(displayName) && displayName is not "-" and not "—";
                 VpnRoutingDevicePresence devicePresence = presence is not null && presence.TryGetValue(normalizedIdentity, out bool online)
                     ? online ? VpnRoutingDevicePresence.Online : VpnRoutingDevicePresence.Offline
                     : VpnRoutingDevicePresence.Unknown;
@@ -1017,6 +1032,11 @@ public sealed class VpnService : IVpnService
                     Message = "RouterPilot cannot apply VPN device routing with no devices selected. Select at least one device to continue. If you want to remove all devices from VPN routing or change the routing mode, use the router's web interface."
                 };
             }
+            // This is intentionally inside the mutation gate and immediately
+            // before the write.  A device editor opened while unlocked cannot
+            // dispatch after a subsequent PassLock activation.
+            if (_passLock?.RequiresUnlock(PassLockArea.Vpn) == true)
+                return new VpnDeviceAssignmentResult { TunnelId = tunnelId, Message = "Unlock PassLock before changing VPN device assignments." };
             _devLog.Write(RouterPilotDevLogCategory.VPN, operation, $"AssignedDevices.ApplyDispatch selected={effective.Count}", RouterPilotDevLogLevel.Debug);
             if (!await gateway.SetTunnelAsync(before, effective, token).ConfigureAwait(false))
                 return new VpnDeviceAssignmentResult { TunnelId = tunnelId, Message = "RouterPilot could not update VPN device assignments." };

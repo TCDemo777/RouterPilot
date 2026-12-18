@@ -38,6 +38,8 @@ public sealed class BackupRestoreService : IBackupRestoreService
     private readonly NotificationService _notificationService;
     private readonly AdGuardServiceScheduleService _scheduleService;
 
+    internal static bool IsSupportedBackupFile(string fileName) => SupportedFileSet.Contains(fileName);
+
     public BackupRestoreService(
         ApplicationDataPathProvider paths,
         IRouterManagerProvider routerManagerProvider,

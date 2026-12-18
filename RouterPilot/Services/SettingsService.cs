@@ -19,6 +19,7 @@ public sealed class SettingsService
 
     private readonly string _settingsFolder;
     private readonly string _settingsFile;
+    private readonly object _saveGate = new();
 
     public SettingsService(string? settingsFolder)
         : this(applicationDataPaths: null, settingsFolder)
@@ -71,6 +72,52 @@ public sealed class SettingsService
     public void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        lock (_saveGate)
+        {
+            // Long-lived view models may hold an older AppSettings snapshot.
+            // Ordinary preference saves must not overwrite a newer PassLock
+            // policy written since that snapshot was loaded.
+            settings.PassLock = ReadPersistedPassLockForOrdinarySave();
+            SaveCore(settings);
+        }
+    }
+
+    internal void SavePassLockPolicy(AppSettings settings, PassLockSettings policy)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(policy);
+        lock (_saveGate)
+        {
+            settings.PassLock = CopyPassLock(policy);
+            SaveCore(settings);
+        }
+    }
+
+    private PassLockSettings ReadPersistedPassLockForOrdinarySave()
+    {
+        string verifierPath = Path.Combine(_settingsFolder, "passlock.dat");
+        if (!File.Exists(_settingsFile))
+        {
+            if (File.Exists(verifierPath))
+                throw new IOException("Cannot save application settings while PassLock policy state is unavailable.");
+            return new PassLockSettings();
+        }
+
+        try
+        {
+            string json = File.ReadAllText(_settingsFile);
+            AppSettings current = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
+                ?? throw new JsonException("Settings document is empty.");
+            return CopyPassLock(current.PassLock ?? new PassLockSettings());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new IOException("Cannot save application settings without preserving the current PassLock policy.", exception);
+        }
+    }
+
+    private void SaveCore(AppSettings settings)
+    {
         Directory.CreateDirectory(_settingsFolder);
 
         string tempFile = _settingsFile + ".tmp";
@@ -94,6 +141,18 @@ public sealed class SettingsService
             File.Move(tempFile, _settingsFile);
         }
     }
+
+    private static PassLockSettings CopyPassLock(PassLockSettings value) => new()
+    {
+        Enabled = value.Enabled,
+        WirelessNetworks = value.WirelessNetworks,
+        Vpn = value.Vpn,
+        PortForwarding = value.PortForwarding,
+        PrivacyAndSecurity = value.PrivacyAndSecurity,
+        TimeoutMinutes = value.TimeoutMinutes,
+        LockWhenLeavingProtectedArea = value.LockWhenLeavingProtectedArea,
+        LockWhenMinimized = value.LockWhenMinimized
+    };
 
     public RouterConnectionOptions CreateConnectionOptions(
         AppSettings settings)

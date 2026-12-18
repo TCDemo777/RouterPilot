@@ -90,6 +90,16 @@ Purpose: debug logging provider.
 Licence: MIT
 https://www.nuget.org/packages/Microsoft.Extensions.Logging.Debug/10.0.10
 
+QRCoder 1.9.0
+Purpose: local generation and PNG rendering of Wi-Fi sharing QR codes.
+Licence: MIT. Copyright (c) 2013-2025 Raffael Herrmann and Shane Krueger.
+https://www.nuget.org/packages/QRCoder/1.9.0
+
+ZXing.Net.Bindings.Windows.Compatibility 0.16.17 (test-only)
+Purpose: decode synthetic Wi-Fi QR images in the deterministic regression harness.
+Licence: Apache-2.0.
+https://www.nuget.org/packages/ZXing.Net.Bindings.Windows.Compatibility/0.16.17
+
 SSH.NET 2026.0.0
 Purpose: SSH connectivity to supported routers.
 Licence: MIT
@@ -100,10 +110,10 @@ Purpose: Windows toast notifications.
 Licence: MIT. Copyright Microsoft / .NET Foundation.
 https://www.nuget.org/packages/CommunityToolkit.WinUI.Notifications/7.1.2
 
-System.Drawing.Common 4.7.2
+System.Drawing.Common 6.0.0
 Purpose: Windows drawing and tray integration support.
 Licence: MIT. Copyright Microsoft.
-https://www.nuget.org/packages/System.Drawing.Common/4.7.2
+https://www.nuget.org/packages/System.Drawing.Common/6.0.0
 
 OpenTK 3.3.1 and OpenTK.GLWpfControl 3.3.0
 Licence: MIT/X11 (OpenTK) and MIT (GLWpfControl).

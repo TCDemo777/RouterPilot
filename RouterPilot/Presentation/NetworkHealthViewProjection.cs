@@ -5,6 +5,10 @@ namespace RouterPilot.Presentation;
 /// <summary>Pure presentation projection. It deliberately owns no I/O, timers or scheduling.</summary>
 public static class NetworkHealthViewProjection
 {
+    /// <summary>Returns the shared actionable checks used by Overview's Attention list.</summary>
+    public static IReadOnlyList<NetworkHealthViewCheck> CreateAttentionChecks(NetworkHealthViewSnapshot snapshot) =>
+        snapshot.Checks.Where(check => check.AffectsOverall && IsActionable(check)).ToArray();
+
     /// <summary>Projects accepted core rows for the compact at-a-glance summary.</summary>
     public static IReadOnlyList<NetworkHealthCoreCondition> CreateCoreConditions(NetworkHealthViewSnapshot snapshot)
     {
@@ -106,6 +110,10 @@ public static class NetworkHealthViewProjection
         state.Contains("authentication", StringComparison.OrdinalIgnoreCase) ||
         state.Contains("needs attention", StringComparison.OrdinalIgnoreCase) ||
         state.Contains("connection did not complete", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsActionable(NetworkHealthViewCheck check) =>
+        check.Severity is RouterPilotStatus.Error or RouterPilotStatus.Pending or RouterPilotStatus.Disabled &&
+        check.Status is not ("Loading" or "Checking" or "Initializing" or "Not configured" or "Not in use" or "Not loaded" or "Unsupported" or "Unknown");
 
     private static NetworkHealthViewCheck Wifi(NetworkHealthViewInput x) => x.WifiFreshness switch
     {

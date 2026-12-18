@@ -582,7 +582,10 @@ namespace RouterPilot.ViewModels
             }
         }
 
-        private void Save()
+        private void Save() => TrySaveSettings();
+
+        /// <summary>Persists ordinary application settings and reports whether persistence completed.</summary>
+        public bool TrySaveSettings()
         {
             string? validationError =
                 Validate();
@@ -592,11 +595,11 @@ namespace RouterPilot.ViewModels
                 StatusMessage =
                     validationError;
 
-                return;
+                return false;
             }
 
             if (!EnsureDedicatedAdGuardHttpAcknowledged())
-                return;
+                return false;
 
             try
             {
@@ -681,7 +684,8 @@ namespace RouterPilot.ViewModels
                             QuietHoursStart = TimeOnly.TryParse(QuietHoursStart, out TimeOnly start) ? start : new TimeOnly(22, 0),
                             QuietHoursEnd = TimeOnly.TryParse(QuietHoursEnd, out TimeOnly end) ? end : new TimeOnly(7, 0)
                         },
-                        DashboardCards = existing.DashboardCards ?? new List<DashboardCardPreference>()
+                        DashboardCards = existing.DashboardCards ?? new List<DashboardCardPreference>(),
+                        PassLock = existing.PassLock ?? new PassLockSettings()
                     };
 
                 settings.RouterProfiles = existing.RouterProfiles.Select(profile => profile.Clone()).ToList();
@@ -708,6 +712,7 @@ namespace RouterPilot.ViewModels
                     "Settings saved successfully.";
 
                 SettingsSaved?.Invoke(this, EventArgs.Empty);
+                return true;
             }
             catch (Exception ex)
             {
@@ -715,6 +720,7 @@ namespace RouterPilot.ViewModels
                     ex,
                     "Settings save",
                     "Unable to save settings. Try again after checking local file access.");
+                return false;
             }
         }
 

@@ -26,6 +26,7 @@ public sealed partial class VpnViewModel : ObservableObject
     public ObservableCollection<VpnProviderServerInfo> ExistingRouterServers { get; } = new();
     public ObservableCollection<VpnProviderServerInfo> ExistingPiaConfigCandidates => ExistingRouterServers;
     public ObservableCollection<VpnDeviceEditorItem> VpnDeviceEditorItems { get; } = new();
+    public ObservableCollection<VpnDeviceEditorItem> VpnDeviceEditorVisibleItems { get; } = new();
     [ObservableProperty] private bool vpnIsLoading;
     [ObservableProperty] private bool vpnInventoryLoadCompleted;
     [ObservableProperty] private string vpnStatus = string.Empty;
@@ -44,6 +45,10 @@ public sealed partial class VpnViewModel : ObservableObject
     [ObservableProperty] private bool vpnDeviceEditorOpen;
     [ObservableProperty] private int vpnDeviceEditorTunnelId;
     [ObservableProperty] private string vpnDeviceEditorStatus = string.Empty;
+    [ObservableProperty] private string vpnDeviceEditorSearchText = string.Empty;
+    [ObservableProperty] private string vpnInventoryFreshnessDisplay = "Not checked";
+    [ObservableProperty] private int selectedVpnDeviceCount;
+    [ObservableProperty] private int visibleVpnDeviceCount;
     [ObservableProperty] private TailscaleStatus? tailscaleStatus;
     [ObservableProperty] private bool tailscaleIsLoading;
     [ObservableProperty] private TailscaleConfigurationSnapshot tailscaleConfiguration = TailscaleConfigurationSnapshot.Unknown;
@@ -60,8 +65,38 @@ public sealed partial class VpnViewModel : ObservableObject
     public VpnViewModel(VpnOperationIntentService? operationIntent = null)
     {
         _operationIntent = operationIntent;
+        VpnTunnels.CollectionChanged += (_, _) => NotifyVpnSummary();
         MakePrimaryCommand = new AsyncRelayCommand(ExecuteMakePrimaryAsync, () => CanApplyExistingPiaConfig && _makePrimaryAction is not null);
         RefreshExistingServersCommand = new AsyncRelayCommand(ExecuteRefreshExistingServersAsync, () => CanRefreshExistingRouterServers && _refreshExistingServersAction is not null);
+    }
+    partial void OnVpnDeviceEditorSearchTextChanged(string value) => ApplyVpnDeviceEditorFilter();
+    public void ApplyVpnDeviceEditorFilter()
+    {
+        string search = VpnDeviceEditorSearchText.Trim();
+        VpnDeviceEditorVisibleItems.Clear();
+        foreach (VpnDeviceEditorItem item in VpnDeviceEditorItems)
+        {
+            // Unknown assignments are pinned in view and remain selected regardless of filtering.
+            if (item.IsUnknownExistingAssignment || DeviceSearchMatcher.MatchesFields(search, item.DisplayName, item.SearchTerms, item.IpAddress, item.MacAddress))
+                VpnDeviceEditorVisibleItems.Add(item);
+        }
+        VisibleVpnDeviceCount = VpnDeviceEditorVisibleItems.Count;
+        OnPropertyChanged(nameof(VpnDeviceEditorResultCountDisplay));
+    }
+    public void NotifyVpnDeviceEditorSelectionChanged() =>
+        SelectedVpnDeviceCount = VpnDeviceEditorItems.Count(item => item.IsSelected);
+    public void SetVpnInventoryFreshness(string value)
+    {
+        VpnInventoryFreshnessDisplay = value;
+        OnPropertyChanged(nameof(VpnInventoryAvailabilityDisplay));
+    }
+    private void NotifyVpnSummary()
+    {
+        OnPropertyChanged(nameof(ConnectedTunnelCount));
+        OnPropertyChanged(nameof(DisconnectedTunnelCount));
+        OnPropertyChanged(nameof(TransitioningTunnelCount));
+        OnPropertyChanged(nameof(ConfiguredAssignmentCount));
+        OnPropertyChanged(nameof(VpnInventoryAvailabilityDisplay));
     }
     public IAsyncRelayCommand MakePrimaryCommand { get; }
     public IAsyncRelayCommand RefreshExistingServersCommand { get; }
@@ -124,6 +159,13 @@ public sealed partial class VpnViewModel : ObservableObject
     private string _failedConnectionLocation = string.Empty;
     private bool _failedWireGuardHandshake;
     public bool HasVpnTunnels => VpnTunnels.Count > 0;
+    public int ConnectedTunnelCount => VpnTunnels.Count(tunnel => tunnel.LiveStatus?.IsConnected == true);
+    public int TransitioningTunnelCount => VpnTunnels.Count(tunnel => tunnel.ConnectionState is "Connecting" or "Disconnecting" or "Transitioning");
+    public int DisconnectedTunnelCount => Math.Max(0, VpnTunnels.Count - ConnectedTunnelCount - TransitioningTunnelCount);
+    public int ConfiguredAssignmentCount => VpnTunnels.Sum(tunnel => tunnel.RoutingDeviceIdentities.Count);
+    public string VpnInventoryAvailabilityDisplay => !VpnInventoryLoadCompleted || VpnIsLoading ? "Refreshing inventory" :
+        !VpnSupported ? "VPN inventory unavailable" : $"Inventory available · {VpnInventoryFreshnessDisplay}";
+    public string VpnDeviceEditorResultCountDisplay => $"{VisibleVpnDeviceCount} of {VpnDeviceEditorItems.Count} devices shown";
     public bool HasPiaProviderManagement => PiaProviderTunnelId > 0 && PiaProviderGroupId > 0;
     public bool SupportsPiaServerManagement => HasPiaProviderManagement;
     public bool ShowPiaServerManagementNote => !SupportsPiaServerManagement;
@@ -286,6 +328,7 @@ public sealed partial class VpnViewModel : ObservableObject
     partial void OnVpnIsLoadingChanged(bool value)
     {
         OnPropertyChanged(nameof(IsVpnInventoryLoading));
+        NotifyVpnSummary();
         OnPropertyChanged(nameof(CanManagePiaProviderServers));
         OnPropertyChanged(nameof(CanRefreshExistingRouterServers));
         RefreshExistingServersCommand.NotifyCanExecuteChanged();
@@ -335,8 +378,9 @@ public sealed partial class VpnViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowNoVpnTunnels));
         OnPropertyChanged(nameof(ShowNoVpnProfiles));
         OnPropertyChanged(nameof(ShowVpnProfilesUnavailable));
+        NotifyVpnSummary();
     }
-    partial void OnVpnSupportedChanged(bool value) => OnPropertyChanged(nameof(ShowNoVpnTunnels));
+    partial void OnVpnSupportedChanged(bool value) { OnPropertyChanged(nameof(ShowNoVpnTunnels)); NotifyVpnSummary(); }
     partial void OnVpnProfileInventoryStateChanged(VpnProfileInventoryState value)
     {
         OnPropertyChanged(nameof(ShowNoVpnProfiles));

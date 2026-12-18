@@ -59,11 +59,7 @@ namespace RouterPilot
                         : "Startup exited intentionally: another RouterPilot instance owns the single-instance mutex and was signalled for activation.");
                     if (avoidActivatingOtherBuild)
                     {
-                        MessageBox.Show(
-                            $"Another RouterPilot instance is already running:\n{conflictingPath}\n\nClose it normally before launching this development build.",
-                            "RouterPilot development launch",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Information);
+                        StartupDiagnostics.Write("The competing executable path differs from this Debug build; exiting without opening a pre-window modal dialog.");
                     }
                     Shutdown();
                     return;
@@ -87,6 +83,9 @@ namespace RouterPilot
             applicationDataPaths.MigrateLegacyData();
 
             var serviceCollection = new ServiceCollection();
+#if DEBUG
+            serviceCollection.AddSingleton(new PassLockDiagnostics(applicationDataPaths.CurrentPath));
+#endif
             serviceCollection.AddSingleton<IRouterPilotDevLog, RouterPilotDevLog>();
             serviceCollection.AddSingleton(applicationDataPaths);
             serviceCollection.AddSingleton<IUiDispatcher>(_ => new WpfUiDispatcher(Dispatcher));
@@ -108,6 +107,12 @@ namespace RouterPilot
             serviceCollection.AddSingleton<IToastNotificationService, WindowsToastNotificationService>();
             serviceCollection.AddSingleton<IRouterManagerProvider,
                 RouterManagerProvider>();
+            serviceCollection.AddSingleton<WifiConfigurationDiscoveryService>();
+            serviceCollection.AddSingleton<PassLockService>();
+            serviceCollection.AddSingleton<PassLockLifecycleService>();
+            serviceCollection.AddSingleton<WifiNetworkCredentialService>();
+            serviceCollection.AddSingleton<IWifiNetworkMutationTransport, RouterManagerWifiMutationTransport>();
+            serviceCollection.AddSingleton<WifiNetworkMutationService>();
             serviceCollection.AddSingleton<RouterCapabilityDiscoveryService>();
             serviceCollection.AddSingleton(
                 sp => new NotificationService(
@@ -151,7 +156,10 @@ namespace RouterPilot
                 MaintenanceInteractiveSessionFactory>();
             serviceCollection.AddSingleton<RouterStateSnapshotService>();
             serviceCollection.AddSingleton<FirmwareUpdateService>();
-            serviceCollection.AddSingleton<AdGuardHomeMaintenanceService>();
+            serviceCollection.AddSingleton(sp => new AdGuardHomeMaintenanceService(
+                sp.GetRequiredService<IRouterManagerProvider>(),
+                sp.GetRequiredService<IActiveRouterContext>(),
+                new HttpClient { Timeout = TimeSpan.FromSeconds(10) }));
             // Tailscale release checks need their own 10-second HTTP client and
             // GitHub User-Agent. Do not let DI supply the shared 3-second client
             // used by unrelated identity lookups.
@@ -219,39 +227,73 @@ namespace RouterPilot
             serviceCollection.AddTransient<GlobalSearchViewModel>();
             serviceCollection.AddTransient<SettingsViewModel>();
             _services = serviceCollection.BuildServiceProvider();
+#if DEBUG
+            _services.GetRequiredService<PassLockDiagnostics>().StartDispatcherProbe(Dispatcher);
+#endif
             _ = Services.GetRequiredService<ActivityLogService>();
             Services.GetRequiredService<IRouterPilotDevLog>().Write(RouterPilotDevLogCategory.App, "RouterPilot started");
 
+            StartupDiagnostics.Write("Startup phase started: notification history initialization.");
             await Services.GetRequiredService<NotificationService>()
                 .InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: notification history initialization.");
+            StartupDiagnostics.Write("Startup phase started: maintenance history initialization.");
             await Services.GetRequiredService<MaintenanceHistoryService>()
                 .InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: maintenance history initialization.");
+            StartupDiagnostics.Write("Startup phase started: timeline initialization.");
             _ = Services.GetRequiredService<TimelineService>().InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: timeline initialization dispatched.");
             Services.GetRequiredService<ActivityLogService>().Refresh();
+            StartupDiagnostics.Write("Startup phase started: metric history initialization.");
             await Services.GetRequiredService<IMetricHistoryService>().InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: metric history initialization.");
+            StartupDiagnostics.Write("Startup phase started: client presence service resolution.");
             _ = Services.GetRequiredService<IClientPresenceHistoryService>();
+            StartupDiagnostics.Write("Startup phase completed: client presence service resolution.");
+            StartupDiagnostics.Write("Startup phase started: internet speed history initialization.");
             _ = Services.GetRequiredService<IInternetSpeedTestService>().InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: internet speed history initialization dispatched.");
+            StartupDiagnostics.Write("Startup phase started: AdGuard schedule initialization.");
             await Services.GetRequiredService<AdGuardServiceScheduleService>()
                 .InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: AdGuard schedule initialization.");
+            StartupDiagnostics.Write("Startup phase started: VPN schedule initialization.");
             await Services.GetRequiredService<VpnScheduleService>().InitializeAsync();
+            StartupDiagnostics.Write("Startup phase completed: VPN schedule initialization.");
 
+            StartupDiagnostics.Write("Startup phase started: user settings load and theme setup.");
             AppSettings savedSettings = Services
                 .GetRequiredService<SettingsService>()
                 .Load();
             ThemeService.Initialize(savedSettings.Theme);
             Services.GetRequiredService<TemperatureDisplayService>()
                 .SetUnit(savedSettings.TemperatureUnit);
+            StartupDiagnostics.Write("Startup phase completed: user settings load and theme setup.");
 
             if (!HasUsableSavedSettings())
             {
                 StartupDiagnostics.Write("Startup selected first-run setup because usable saved router settings were not available.");
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                StartupDiagnostics.Write("First-run window construction started.");
                 Window settingsWindow = CreateFirstRunSettingsWindow();
+                settingsWindow.Closed += (_, _) =>
+                {
+                    if (_dashboardWindow is null && !IsExitRequested)
+                    {
+                        StartupDiagnostics.Write("First-run setup closed before dashboard creation; shutting down.");
+                        Shutdown();
+                    }
+                };
+                StartupDiagnostics.Write("First-run window construction completed.");
                 MainWindow = settingsWindow;
+                StartupDiagnostics.Write("First-run window display started.");
                 settingsWindow.Show();
+                StartupDiagnostics.Write("First-run window display completed.");
                 return;
             }
 
+            StartupDiagnostics.Write("Startup phase started: main window construction and display.");
             StartMainApplication();
             StartupDiagnostics.Write("Main application window startup completed.");
         }
@@ -278,7 +320,9 @@ namespace RouterPilot
 
             if (_dashboardWindow is null)
             {
+                StartupDiagnostics.Write("Dashboard construction started.");
                 _dashboardWindow = new DashboardWindow();
+                StartupDiagnostics.Write("Dashboard construction completed.");
                 _dashboardWindow.Closed += (_, _) =>
                 {
                     if (IsExitRequested)
@@ -294,7 +338,9 @@ namespace RouterPilot
             MainWindow = _dashboardWindow;
             bool activateAfterStartup = _activationRequestedDuringStartup;
             _activationRequestedDuringStartup = false;
+            StartupDiagnostics.Write("Dashboard display started.");
             ShowDashboard();
+            StartupDiagnostics.Write("Dashboard display completed.");
 
             if (activateAfterStartup)
                 Dispatcher.BeginInvoke(ShowDashboard);
@@ -326,6 +372,7 @@ namespace RouterPilot
             if (_dashboardWindow is null || IsExitRequested)
                 return;
 
+            Services.GetRequiredService<PassLockLifecycleService>().MinimizedToTray();
             _dashboardWindow.Hide();
 
             if (!_trayNoticeShown)
@@ -563,25 +610,39 @@ namespace RouterPilot
 
                 if (string.IsNullOrWhiteSpace(settings.RouterHost) ||
                     string.IsNullOrWhiteSpace(settings.Username))
+                {
+                    StartupDiagnostics.Write("Saved router settings are unusable: host or username is missing.");
                     return false;
+                }
 
                 if (!settings.RememberPassword ||
                     string.IsNullOrWhiteSpace(settings.EncryptedPassword))
+                {
+                    StartupDiagnostics.Write("Saved router settings are unusable: remembered password is unavailable.");
                     return false;
+                }
 
                 string password = settingsService.DecryptPassword(
                     settings.EncryptedPassword);
 
-                return !string.IsNullOrWhiteSpace(password);
+                bool usable = !string.IsNullOrWhiteSpace(password);
+                StartupDiagnostics.Write(usable
+                    ? "Saved router settings passed credential availability checks."
+                    : "Saved router settings are unusable: the remembered password could not be decrypted.");
+                return usable;
             }
-            catch
+            catch (Exception exception)
             {
+                StartupDiagnostics.Write($"Saved router settings validation failed ({exception.GetType().Name}).");
                 return false;
             }
         }
 
         private static Window CreateFirstRunSettingsWindow()
         {
+            StartupDiagnostics.Write("First-run SettingsView construction started.");
+            SettingsView settingsView = new();
+            StartupDiagnostics.Write("First-run SettingsView construction completed.");
             return new Window
             {
                 Title = "RouterPilot Setup",
@@ -590,7 +651,7 @@ namespace RouterPilot
                 MinWidth = 760,
                 MinHeight = 560,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                Content = new SettingsView()
+                Content = settingsView
             };
         }
 

@@ -9,6 +9,7 @@ public interface IRouterSwitchCoordinator
     event EventHandler<RouterProfile>? Switched;
     Task<bool> SwitchAsync(string profileId, CancellationToken cancellationToken = default);
     Task ReconnectActiveAsync(CancellationToken cancellationToken = default);
+    Task<IDisposable> AcquireOperationLeaseAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Serializes the single active-router lifecycle; inactive profiles never connect.</summary>
@@ -36,6 +37,19 @@ public sealed class RouterSwitchCoordinator : IRouterSwitchCoordinator
 
     public Task ReconnectActiveAsync(CancellationToken cancellationToken = default) => SwitchCoreAsync(null, cancellationToken);
     public Task<bool> SwitchAsync(string profileId, CancellationToken cancellationToken = default) => SwitchCoreAsync(profileId, cancellationToken);
+
+    /// <summary>Prevents active-router switching while a context-bound router mutation is executing.</summary>
+    public async Task<IDisposable> AcquireOperationLeaseAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new OperationLease(_gate);
+    }
+
+    private sealed class OperationLease(SemaphoreSlim gate) : IDisposable
+    {
+        private SemaphoreSlim? _gate = gate;
+        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
+    }
 
     private async Task<bool> SwitchCoreAsync(string? profileId, CancellationToken token)
     {

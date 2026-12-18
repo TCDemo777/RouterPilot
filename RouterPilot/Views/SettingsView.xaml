@@ -49,11 +49,12 @@
                     Content="Manage saved routers" Click="ManageRouters_Click"/>
         </StackPanel>
 
-        <TabControl Grid.Row="1" Margin="24,0,24,0" Style="{StaticResource RouterPilotTabControlStyle}" ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}" SelectionChanged="SettingsTabs_SelectionChanged">
+        <TabControl x:Name="SettingsTabs" Grid.Row="1" Margin="24,0,24,0" Style="{StaticResource RouterPilotTabControlStyle}" ItemContainerStyle="{StaticResource RouterPilotTabItemStyle}" SelectionChanged="SettingsTabs_SelectionChanged">
             <TabItem Header="General" Tag="General" />
             <TabItem Header="Router &amp; Connections" Tag="Router" />
             <TabItem Header="AdGuard Home" Tag="AdGuard" />
             <TabItem Header="Notifications &amp; Refresh" Tag="Notifications" />
+            <TabItem Header="Privacy &amp; Security" Tag="Privacy" />
             <TabItem Header="Advanced" Tag="Advanced" />
         </TabControl>
 
@@ -433,6 +434,59 @@
                     </StackPanel>
                 </Grid>
 
+                <StackPanel x:Name="PrivacySettingsSection" Margin="0,16,0,0" Visibility="Collapsed">
+                    <Border x:Name="PrivacySettingsLockedPanel" Padding="18" Style="{DynamicResource Card}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Privacy &amp; Security is locked"/>
+                            <TextBlock Margin="0,6,0,12" Style="{DynamicResource Text.Secondary}" Text="Authenticate with your PassLock PIN to view these settings."/>
+                            <Button HorizontalAlignment="Left" Style="{DynamicResource Button.Primary}" Padding="14,7" Content="Unlock settings" Click="UnlockPrivacySettings_Click"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="PrivacySettingsUnlockedContent">
+                    <TextBlock Margin="0,0,0,12" Style="{DynamicResource Text.SectionTitle}" Text="Privacy &amp; Security"/>
+                    <Border Style="{DynamicResource Card}">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="PassLock"/>
+                                    <TextBlock x:Name="PassLockStatusText" Margin="0,4,12,0" Style="{DynamicResource Text.Secondary}" Text="PassLock is off."/>
+                                </StackPanel>
+                                <Button x:Name="PassLockEnabledSwitch" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource RouterPilot.CompactToggleSwitch}" AutomationProperties.Name="Enable or disable PassLock" Click="PassLockEnabledSwitch_Click"/>
+                            </Grid>
+                            <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="PassLock adds local privacy protection. It does not replace Windows or router authentication."/>
+                            <Button x:Name="PassLockRepairButton" Margin="0,10,0,0" HorizontalAlignment="Left" Style="{DynamicResource Button.Secondary}" Padding="12,7" Content="Repair PassLock state" Visibility="Collapsed" Click="RepairPassLockState_Click"/>
+                            <StackPanel x:Name="PassLockManagementActions" Margin="0,12,0,0" Orientation="Horizontal" Visibility="Collapsed">
+                                <Button x:Name="EditPassLockSettingsButton" Style="{DynamicResource Button.Secondary}" Padding="12,7" Content="Change settings" Click="EditPassLockSettings_Click"/>
+                                <Button x:Name="ChangePassLockPinButton" Margin="8,0,0,0" Style="{DynamicResource Button.Secondary}" Padding="12,7" Content="Change PIN" Click="ChangePassLockPin_Click"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PassLockEditorPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                                <StackPanel x:Name="PassLockSetupFields">
+                                    <TextBlock Style="{StaticResource Settings.FieldLabel}" Text="NEW FOUR-DIGIT PIN"/>
+                                    <PasswordBox x:Name="PassLockPinInput" Height="38" Padding="10,6" MaxLength="4" AutomationProperties.Name="New four-digit PassLock PIN" ToolTip="Enter a four-digit PIN."/>
+                                    <TextBlock Margin="0,10,0,6" Style="{StaticResource Settings.FieldLabel}" Text="CONFIRM PIN"/>
+                                    <PasswordBox x:Name="PassLockConfirmInput" Height="38" Padding="10,6" MaxLength="4" AutomationProperties.Name="Confirm four-digit PassLock PIN" ToolTip="Re-enter the new four-digit PIN."/>
+                                    <CheckBox x:Name="PassLockRecoveryAcknowledgement" Margin="0,10,0,0" Content="I understand a forgotten PIN requires a full local profile reset."/>
+                                    <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="Resetting removes RouterPilot’s saved credentials and preferences; router settings are not changed."/>
+                                </StackPanel>
+                                <Border Margin="0,12,0,0" Padding="12" CornerRadius="8" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Protected areas"/>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectWirelessNetworks" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Wireless Networks"/></DockPanel>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectVpn" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="VPN"/></DockPanel>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectPortForwarding" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Port Forwarding"/></DockPanel>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="PassLockEditStatusText" Margin="0,8,0,0" Style="{DynamicResource Text.Secondary}"/>
+                                <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
+                                    <Button x:Name="PassLockCancelButton" Margin="8,0,0,0" Style="{DynamicResource Button.Secondary}" Padding="14,7" Content="Cancel" Click="CancelPassLockSettings_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    </StackPanel>
+                </StackPanel>
+
                 <Border x:Name="DashboardSettingsSection" Margin="0,16,0,0" Style="{DynamicResource Card}">
                     <StackPanel>
                         <Grid>
@@ -511,7 +565,7 @@
                         MinWidth="112"
                         Height="38"
                         Style="{DynamicResource Button.Primary}"
-                        Command="{Binding SaveCommand}"
+                        Click="SaveSettings_Click"
                         Content="Save settings"/>
             </Grid>
         </Border>

@@ -5,6 +5,9 @@ public enum AdGuardHomeUpdateStatus
     NotChecked,
     Checking,
     UpdateAvailable,
+    NewerUpstreamVersionAvailable,
+    InstalledVersionNewerThanLatest,
+    CompatibilityUnknown,
     UpToDate,
     Unavailable
 }
@@ -12,7 +15,18 @@ public enum AdGuardHomeUpdateStatus
 public enum AdGuardHomeReleaseChannel
 {
     Stable,
-    Beta
+    Beta,
+    Prerelease,
+    Unknown
+}
+
+public enum AdGuardHomeBuildKind
+{
+    Unknown,
+    UpstreamStable,
+    Beta,
+    Prerelease,
+    VendorSpecific
 }
 
 public sealed record AdGuardHomeMaintenanceSnapshot(
@@ -22,10 +36,15 @@ public sealed record AdGuardHomeMaintenanceSnapshot(
     bool? ServiceRunning,
     AdGuardHomeUpdateStatus UpdateStatus,
     string? ErrorCategory,
-    DateTimeOffset? CheckedAt)
+    DateTimeOffset? CheckedAt,
+    bool IsVendorSpecificBuild = false,
+    DateTimeOffset? LastSuccessfulCheckAt = null)
 {
     public static readonly AdGuardHomeMaintenanceSnapshot Empty = new(
         null, null, AdGuardHomeReleaseChannel.Stable, null, AdGuardHomeUpdateStatus.NotChecked, null, null);
+
+    public bool HasCachedVerifiedRelease => LatestStableVersion is not null &&
+        LastSuccessfulCheckAt is { } lastSuccessful && CheckedAt is { } lastChecked && lastSuccessful < lastChecked;
 }
 
 public sealed record AdGuardHomeRecoveryState(

@@ -22,6 +22,8 @@ namespace RouterPilot.Models
 
         public bool CpuUtilisationPending { get; set; }
 
+        public bool CpuUtilisationStale { get; set; }
+
         public double? LoadAverage1Minute { get; set; }
 
         public int? LogicalProcessorCount { get; set; }

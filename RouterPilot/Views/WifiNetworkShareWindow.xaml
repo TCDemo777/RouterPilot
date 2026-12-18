@@ -1,0 +1,55 @@
+<Window x:Class="RouterPilot.Views.WifiNetworkShareWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Share wireless network" Width="780" Height="520" MinWidth="620" MinHeight="430"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        Background="{DynamicResource Brush.WindowBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Share wireless network"/>
+            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" Text="Share the currently verified network configuration."/>
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" Margin="0,12,0,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Padding="12" Background="White" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" HorizontalAlignment="Center" VerticalAlignment="Top">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Border Width="264" Height="264" Background="White" ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Image x:Name="QrImage" Width="240" Height="240" Margin="12" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" StretchDirection="DownOnly" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Border>
+                        <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" Foreground="#303030" Text="Scan to join this network"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Padding="16" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" VerticalAlignment="Top">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Network name"/><TextBlock x:Name="NetworkNameText" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Row="1" Style="{DynamicResource Text.Muted}" Margin="0,10,0,0" Text="Wireless band"/><TextBlock x:Name="BandText" Grid.Row="1" Grid.Column="1" Margin="0,10,0,0"/>
+                        <TextBlock Grid.Row="2" Style="{DynamicResource Text.Muted}" Margin="0,10,0,0" Text="Security"/><TextBlock x:Name="SecurityText" Grid.Row="2" Grid.Column="1" Margin="0,10,0,0"/>
+                        <TextBlock Grid.Row="3" Style="{DynamicResource Text.Muted}" Margin="0,10,0,0" Text="Visibility"/><TextBlock x:Name="VisibilityText" Grid.Row="3" Grid.Column="1" Margin="0,10,0,0"/>
+                        <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Style="{DynamicResource Text.Muted}" Margin="0,14,0,0" Text="Current password"/>
+                        <Border Grid.Row="5" Grid.ColumnSpan="2" Height="34" Margin="0,4,0,0" Padding="10,0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="6">
+                            <TextBlock x:Name="CurrentPasswordText" VerticalAlignment="Center" FontFamily="Consolas" Text="••••••••" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                        </Border>
+                        <StackPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,6,0,0" Orientation="Horizontal">
+                            <Button x:Name="ShowPasswordButton" Width="62" Padding="8,5" Style="{DynamicResource Button.Secondary}" Click="ShowPassword_Click" Content="Show"/>
+                            <Button x:Name="CopyPasswordButton" Width="112" Margin="6,0,0,0" Padding="8,5" Style="{DynamicResource Button.Secondary}" Click="CopyPassword_Click" Content="Copy Password"/>
+                        </StackPanel>
+                        <TextBlock x:Name="StatusText" Grid.Row="7" Grid.ColumnSpan="2" Margin="0,12,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" MaxWidth="320" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="Anyone with this QR code may obtain the network credentials."/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="CopyQrButton" Padding="12,7" Style="{DynamicResource Button.Secondary}" Click="CopyQr_Click" Content="Copy QR Code"/>
+                <Button x:Name="SaveQrButton" Margin="8,0,0,0" Padding="12,7" Style="{DynamicResource Button.Secondary}" Click="SaveQr_Click" Content="Save QR Code as PNG"/>
+                <Button Margin="8,0,0,0" Padding="12,7" Style="{DynamicResource Button.Primary}" Click="Close_Click" Content="Close" IsCancel="True"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

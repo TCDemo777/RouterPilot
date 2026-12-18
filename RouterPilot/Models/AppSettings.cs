@@ -59,6 +59,7 @@ public sealed class AppSettings
     public bool VpnDiagnosticsExpanded { get; set; }
     public bool NewDeviceDetectionInitialized { get; set; }
     public ClientNameSource ClientNameSource { get; set; } = ClientNameSource.Automatic;
+    public PassLockSettings PassLock { get; set; } = new();
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(RouterHost);

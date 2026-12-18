@@ -20,6 +20,10 @@ namespace RouterPilot.Views
     public partial class NetworkView : UserControl
     {
         private readonly IRouterManagerProvider _routerManagerProvider;
+        private readonly WifiConfigurationDiscoveryService _wifiConfigurationDiscovery;
+        private readonly WifiNetworkMutationService _wifiNetworkMutationService;
+        private readonly WifiNetworkCredentialService _wifiNetworkCredentialService;
+        private readonly PassLockService _passLock;
         private readonly ClientInventoryState _clientInventory;
         private readonly IActiveRouterContext _activeRouterContext;
         private readonly IRouterSwitchCoordinator _routerSwitchCoordinator;
@@ -59,6 +63,13 @@ namespace RouterPilot.Views
                 });
             _routerManagerProvider = ((App)Application.Current).Services
                 .GetRequiredService<IRouterManagerProvider>();
+            _wifiConfigurationDiscovery = ((App)Application.Current).Services
+                .GetRequiredService<WifiConfigurationDiscoveryService>();
+            _wifiNetworkMutationService = ((App)Application.Current).Services
+                .GetRequiredService<WifiNetworkMutationService>();
+            _wifiNetworkCredentialService = ((App)Application.Current).Services
+                .GetRequiredService<WifiNetworkCredentialService>();
+            _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
             _clientInventory = ((App)Application.Current).Services
                 .GetRequiredService<ClientInventoryState>();
             _activeRouterContext = ((App)Application.Current).Services
@@ -198,6 +209,12 @@ namespace RouterPilot.Views
 
         private void WifiPresentationOwner_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(DashboardViewModel.WifiConfigurationSnapshot))
+            {
+                QueueWifiConfigurationPresentationRefresh();
+                return;
+            }
+
             if (e.PropertyName is nameof(DashboardViewModel.ActiveWifiNetworks))
             {
                 _ = Dispatcher.InvokeAsync(UpdateNetworkTabVisibility);
@@ -205,7 +222,33 @@ namespace RouterPilot.Views
             }
 
             if (e.PropertyName is nameof(DashboardViewModel.WifiRefreshError) or nameof(DashboardViewModel.HasWifiNetworks))
+            {
+                QueueWifiConfigurationPresentationRefresh();
                 QueueWifiPresentationRefresh();
+            }
+        }
+
+        private void QueueWifiConfigurationPresentationRefresh()
+        {
+            if (Dispatcher.CheckAccess())
+            {
+                RefreshWifiConfigurationPresentation();
+                return;
+            }
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.DataBind, new Action(RefreshWifiConfigurationPresentation));
+        }
+
+        private void RefreshWifiConfigurationPresentation()
+        {
+            if (DataContext is not DashboardViewModel dashboard || dashboard.WifiConfigurationSnapshot is not { } snapshot ||
+                !snapshot.IsForContext(_activeRouterContext.CurrentProfileId, _activeRouterContext.Version)) return;
+
+            WifiConfigurationSnapshot enriched = WifiConfigurationTelemetryProjection.Apply(snapshot, dashboard.WifiNetworks.ToArray());
+            bool changed = snapshot.Interfaces.Count != enriched.Interfaces.Count ||
+                snapshot.Interfaces.Zip(enriched.Interfaces).Any(pair =>
+                    pair.First.ConnectedDeviceCount != pair.Second.ConnectedDeviceCount ||
+                    pair.First.OperationalStatus != pair.Second.OperationalStatus);
+            if (changed) dashboard.WifiConfigurationSnapshot = enriched;
         }
 
         private void ClientInventory_Changed(object? sender, EventArgs e) =>
@@ -488,6 +531,9 @@ namespace RouterPilot.Views
             bool showWifiRadios = showWifi && WifiTabs.SelectedIndex == 2;
             bool showNetworkOverview = !showMap && !showWifi && !showDhcp && !showPortForward;
 
+            if (showWifiNetworks || showWifiRadios)
+                _ = RefreshWifiConfigurationAsync();
+
             if (DataContext is DashboardViewModel wifiDashboard)
                 WifiRadioCards.ItemsSource = showWifiOverview ? wifiDashboard.ActiveWifiNetworks : wifiDashboard.WifiNetworks;
 
@@ -510,6 +556,56 @@ namespace RouterPilot.Views
             if (showPortForward) _ = RefreshPortForwardAsync();
             if (showMap) UpdateMapSummary();
         }
+
+        private async Task RefreshWifiConfigurationAsync()
+        {
+            if (DataContext is not DashboardViewModel dashboard) return;
+            try
+            {
+                WifiConfigurationSnapshot snapshot = await _wifiConfigurationDiscovery.GetSnapshotAsync();
+                if (_activeRouterContext.CurrentProfileId == snapshot.RouterProfileId &&
+                    _activeRouterContext.Version == snapshot.ContextVersion &&
+                    DataContext is DashboardViewModel current)
+                    current.WifiConfigurationSnapshot = snapshot;
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        private async void EditWifiNetwork_Click(object sender, RoutedEventArgs e)
+        {
+            if (!EnsureWirelessPassLock()) return;
+            if (sender is not FrameworkElement { Tag: WifiConfiguredInterface network } ||
+                DataContext is not DashboardViewModel dashboard ||
+                dashboard.WifiConfigurationSnapshot is not { CanEditNetworks: true } snapshot ||
+                !snapshot.IsForContext(_activeRouterContext.CurrentProfileId, _activeRouterContext.Version))
+                return;
+
+            int connectedCount = network.ConnectedDeviceCount ?? 0;
+            var editor = new WifiNetworkEditorWindow(snapshot, network, _wifiNetworkMutationService, _wifiNetworkCredentialService, connectedCount)
+            {
+                Owner = Window.GetWindow(this)
+            };
+            if (editor.ShowDialog() == true)
+                await RefreshWifiConfigurationAsync();
+        }
+
+        private void ShareWifiNetwork_Click(object sender, RoutedEventArgs e)
+        {
+            if (!EnsureWirelessPassLock()) return;
+            if (sender is not FrameworkElement { Tag: WifiConfiguredInterface network } ||
+                DataContext is not DashboardViewModel { WifiConfigurationSnapshot: { } snapshot } ||
+                !snapshot.IsForContext(_activeRouterContext.CurrentProfileId, _activeRouterContext.Version)) return;
+            var share = new WifiNetworkShareWindow(snapshot, network, _wifiNetworkCredentialService)
+            {
+                Owner = Window.GetWindow(this)
+            };
+            share.ShowDialog();
+        }
+
+        private bool EnsureWirelessPassLock() => !_passLock.RequiresUnlock(PassLockArea.WirelessNetworks) ||
+            new PassLockUnlockWindow(_passLock, "Wireless Networks") { Owner = Window.GetWindow(this) }.ShowDialog() == true;
+        private bool EnsurePortForwardPassLock() => !_passLock.RequiresUnlock(PassLockArea.PortForwarding) ||
+            new PassLockUnlockWindow(_passLock, "Port Forwarding") { Owner = Window.GetWindow(this) }.ShowDialog() == true;
 
         private void UpdateMapSummary()
         {
@@ -632,6 +728,8 @@ namespace RouterPilot.Views
 
         private void RouterSwitchCoordinator_Switched(object? sender, RouterProfile e)
         {
+            _wifiConfigurationDiscovery.Invalidate();
+            if (DataContext is DashboardViewModel dashboard) dashboard.WifiConfigurationSnapshot = null;
             if (!Dispatcher.CheckAccess())
             {
                 Dispatcher.BeginInvoke(new Action(CloseMapDeviceDetails), DispatcherPriority.DataBind);
@@ -767,16 +865,19 @@ namespace RouterPilot.Views
         }
         private void AddPortForward_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsurePortForwardPassLock()) return;
             if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true }) return;
             ShowPortForwardDialog(null);
         }
         private void EditPortForward_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsurePortForwardPassLock()) return;
             if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } || sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true } rule }) return;
             ShowPortForwardDialog(rule);
         }
         private async void DeletePortForward_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsurePortForwardPassLock()) return;
             if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } || sender is not FrameworkElement { Tag: PortForwardRuleInfo { CanManage: true } rule }) return;
             if (MessageBox.Show($"Delete port forward '{rule.Name}'?\n\nThis removes the configured inbound mapping. It does not change the destination device or its service.", "Port Forwarding", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             PortForwardOperationResult result = await _portForwardService.DeleteAsync(rule.Id, CancellationToken.None);
@@ -786,8 +887,11 @@ namespace RouterPilot.Views
 
         private void ShowPortForwardDialog(PortForwardRuleInfo? existing)
         {
+            if (!EnsurePortForwardPassLock()) return;
             if (DataContext is not DashboardViewModel viewModel) return;
-            PortForwardEditorDialog.Show(Window.GetWindow(this), existing is null ? "Add Port Forward" : "Edit Port Forward", existing, viewModel, request => ExecutePortForwardAsync(existing, request), CreatePortForwardReservationAsync, RefreshPortForwardDhcpStateAsync);
+            PortForwardEditorDialog.Show(Window.GetWindow(this), existing is null ? "Add Port Forward" : "Edit Port Forward", existing, viewModel, request => ExecutePortForwardAsync(existing, request), CreatePortForwardReservationAsync, RefreshPortForwardDhcpStateAsync,
+                ((App)Application.Current).Services.GetRequiredService<PassLockLifecycleService>(),
+                _passLock.Options.Enabled && _passLock.Options.PortForwarding);
         }
 
         private async Task<bool> RefreshPortForwardDhcpStateAsync(bool forceConfigurationRefresh)
@@ -814,7 +918,7 @@ namespace RouterPilot.Views
                 var deviceLeases = snapshot.Leases.Where(lease => SameMac(lease.MacAddress, validation.NormalizedMac)).ToList();
                 if (deviceLeases.Count == 0) return "Cannot create reservation\n\nThe selected device is no longer correlated to this target IP.";
                 if (!deviceLeases.Any(lease => string.Equals(lease.IpAddress, validation.IpAddress, StringComparison.OrdinalIgnoreCase)))
-                    return $"Target IP changed\n\nRule: {target.IpAddress} â€¢ Current device IP: {deviceLeases[0].IpAddress}";
+                    return $"Target IP changed\n\nRule: {target.IpAddress} • Current device IP: {deviceLeases[0].IpAddress}";
 
                 bool exactReservation = snapshot.Reservations.Any(reservation => SameMac(reservation.MacAddress, validation.NormalizedMac) && string.Equals(reservation.IpAddress, validation.IpAddress, StringComparison.OrdinalIgnoreCase));
                 if (exactReservation)
@@ -877,6 +981,7 @@ namespace RouterPilot.Views
 
         private async Task<string?> ExecutePortForwardAsync(PortForwardRuleInfo? existing, PortForwardRuleRequest request)
         {
+            if (!EnsurePortForwardPassLock()) return "Unlock PassLock before changing port forwarding.";
             if (DataContext is not DashboardViewModel { PortForwardingWriteSupported: true } viewModel) return "Port forwarding changes are unavailable while the router connection is not ready.";
             viewModel.PortForwardIsLoading = true;
             try
@@ -901,6 +1006,7 @@ namespace RouterPilot.Views
 
         private async Task SetPortForwardEnabledAsync(PortForwardRuleInfo rule, bool enabled)
         {
+            if (!EnsurePortForwardPassLock()) return;
             if (_portForwardMutationInProgress ||
                 DataContext is not DashboardViewModel { PortForwardingMutationAvailable: true, PortForwardIsLoading: false } viewModel ||
                 !rule.CanManage || !rule.EnabledStateKnown)

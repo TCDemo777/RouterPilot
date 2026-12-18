@@ -19,10 +19,37 @@ public sealed class ApplicationDataPathProvider
 
     public ApplicationDataPathProvider()
     {
+#if DEBUG
+        // Allows the development executable to be exercised against an isolated
+        // temporary profile without touching the user's normal application data.
+        string? isolatedProfile = Environment.GetEnvironmentVariable("ROUTERPILOT_DEBUG_PROFILE");
+        if (!string.IsNullOrWhiteSpace(isolatedProfile))
+        {
+            string temporaryRoot = Path.GetFullPath(Path.GetTempPath());
+            string requestedPath = Path.GetFullPath(isolatedProfile);
+            string tempPrefix = temporaryRoot.EndsWith(Path.DirectorySeparatorChar)
+                ? temporaryRoot
+                : temporaryRoot + Path.DirectorySeparatorChar;
+            if (!requestedPath.StartsWith(tempPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The development profile override must be inside the temporary directory.");
+
+            CurrentPath = requestedPath;
+            LegacyPath = requestedPath + "-legacy";
+            return;
+        }
+#endif
         string localApplicationData = Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData);
         CurrentPath = Path.Combine(localApplicationData, "RouterPilot");
         LegacyPath = Path.Combine(localApplicationData, "AdGuardTray");
+    }
+
+    // Used by deterministic, isolated security tests. Production callers use
+    // the Windows local-application-data constructor above.
+    internal ApplicationDataPathProvider(string currentPath, string legacyPath)
+    {
+        CurrentPath = currentPath;
+        LegacyPath = legacyPath;
     }
 
     public string CurrentPath { get; }

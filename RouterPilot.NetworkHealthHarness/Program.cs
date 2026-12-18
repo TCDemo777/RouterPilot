@@ -24,6 +24,17 @@ var wifiDashboard = new DashboardViewModel();
 wifiDashboard.UpdateWifiRadios([activeWifi, inactiveWifi, unknownWifi]);
 Require(wifiDashboard.WifiNetworks.Count == 3 && wifiDashboard.ActiveWifiNetworkCount == 1,
     "disabled and configured networks remain manageable but do not count as active");
+var weakSignalDashboard = new DashboardViewModel { RouterConnected = true };
+weakSignalDashboard.UpdateWifiRadios([new WifiRadioInfo
+{
+    Band = "5 GHz", Ssid = "synthetic", Status = "Online",
+    Clients = { new WifiClientInfo { Name = "Synthetic client", Signal = "-78 dBm" } }
+}]);
+NetworkHealthObservation weakSignalObservation = NetworkHealthCentreProjection.Create(weakSignalDashboard)
+    .Single(item => item.Title == "Wi-Fi");
+Require(weakSignalDashboard.HasWeakWifiClients && weakSignalObservation.State == "Connected" &&
+        weakSignalObservation.Summary.Contains("weak signal", StringComparison.OrdinalIgnoreCase),
+    "weak RSSI remains visible in Wi-Fi observations but does not mark the overview health centre as unhealthy");
 var overviewTraffic = new DashboardViewModel();
 DateTimeOffset overviewTrafficStart = DateTimeOffset.UnixEpoch.AddHours(1);
 overviewTraffic.UpdateNetworkTraffic(0.05, 0.02, 0.05, 0.02, 0.05, 0.02, "wan", overviewTrafficStart);
@@ -427,6 +438,27 @@ DataStatisticsCapabilityReadFact Fact(DataStatisticsCapabilitySupport support, D
 NetworkHealthViewInput Input(DataFreshnessState router = DataFreshnessState.Fresh, DataFreshnessState wan = DataFreshnessState.Fresh, DataFreshnessState adGuardFreshness = DataFreshnessState.Fresh, DataFreshnessState wifi = DataFreshnessState.Fresh, DataFreshnessState dhcp = DataFreshnessState.Fresh, AdGuardAvailabilityState adGuard = AdGuardAvailabilityState.Available, bool includeAdGuard = true, bool adGuardProtectionKnown = true, bool adGuardProtected = true, bool adGuardPaused = false, string vpn = "Connected", bool vpnAvailable = true, bool vpnConfigured = true, bool statsLoaded = true, DataStatisticsCapabilityReadFact? statsFact = null, string cpu = "10%", string temperature = "45 C", string memory = "40%", string storage = "20%", string uptime = "1d", string load = "0.1", string routerFirmwareVersion = "4.6.0", FirmwareUpdateCheckStatus firmwareStatus = FirmwareUpdateCheckStatus.UpToDate) => new(router, wan, adGuardFreshness, DataFreshnessState.Fresh, wifi, dhcp, true, true, "now", "1.2.3.4", "192.168.1.1", "1.1.1.1", adGuard, includeAdGuard, adGuardProtectionKnown, adGuardProtected, adGuardPaused, vpnAvailable, vpnConfigured, vpn, "WireGuard", 2, 2, 0, 0, 3, true, 3, 1, cpu, temperature, memory, storage, uptime, load, routerFirmwareVersion, firmwareStatus, statsLoaded, statsFact ?? Fact(DataStatisticsCapabilitySupport.Supported, DataStatisticsOperatingState.EnabledAndDpiActive, DataStatisticsReadAvailability.Available));
 NetworkHealthViewSnapshot healthy = NetworkHealthViewProjection.Create(Input());
 Require(healthy.OverallStatus == "Healthy", "healthy state");
+int observedActiveWifiRadios = weakSignalDashboard.WifiNetworks.Count(radio =>
+    radio.StatusDisplay == RouterPilotStatusPresentation.Active);
+int observedUnknownWifiRadios = weakSignalDashboard.WifiNetworks.Count(radio =>
+    radio.StatusDisplay == RouterPilotStatusPresentation.NotAvailable);
+NetworkHealthViewSnapshot weakRssiHealth = NetworkHealthViewProjection.Create(Input() with
+{
+    WifiRadios = weakSignalDashboard.WifiNetworks.Count,
+    WifiActiveRadios = observedActiveWifiRadios,
+    WifiDisabledRadios = weakSignalDashboard.WifiNetworks.Count(radio =>
+        radio.StatusDisplay == RouterPilotStatusPresentation.Disabled),
+    WifiUnknownRadios = observedUnknownWifiRadios,
+    WifiClients = weakSignalDashboard.WifiUniqueClientTotal
+});
+weakSignalDashboard.NetworkHealthView = weakRssiHealth;
+Require(weakSignalDashboard.HasWeakWifiClients && weakRssiHealth.OverallStatus == "Healthy" &&
+        weakRssiHealth.OverallSeverity == RouterPilotStatus.Active &&
+        weakRssiHealth.Checks.Single(check => check.Title == "Wi-Fi").Status == "Connected" &&
+        weakSignalDashboard.NetworkHealthViewColour == RouterPilotStatusPresentation.Colour(weakRssiHealth.OverallSeverity),
+    "a healthy network with a weak-RSSI client keeps the global health indicator healthy");
+Require(NetworkHealthViewProjection.CreateAttentionChecks(weakRssiHealth).Count == 0,
+    "weak-RSSI observations add no actionable checks to Overview's Attention count");
 AssertCoreConditions(healthy,
     ("Router", "Connected", RouterPilotStatus.Connected),
     ("Internet", "Connected", RouterPilotStatus.Connected),
@@ -662,8 +694,37 @@ Require(ReferenceEquals(services.GetRequiredService<DashboardViewModel>(), servi
 
 string notificationFixtureFolder = Path.Combine(Path.GetTempPath(), "RouterPilot-welcome-notification-" + Guid.NewGuid().ToString("N"));
 string legacyNotificationFixtureFolder = Path.Combine(Path.GetTempPath(), "RouterPilot-legacy-welcome-notification-" + Guid.NewGuid().ToString("N"));
+string networkHealthWeakWarningFolder = Path.Combine(Path.GetTempPath(), "RouterPilot-network-health-weak-warning-" + Guid.NewGuid().ToString("N"));
 try
 {
+    await RunOnDispatcherAsync(async healthDispatcher =>
+    {
+        var healthPaths = new ApplicationDataPathProvider(networkHealthWeakWarningFolder, Path.Combine(networkHealthWeakWarningFolder, "legacy"));
+        var healthTimeline = new TimelineService(healthDispatcher, healthPaths);
+        await using var healthNotifications = new NotificationService(healthDispatcher, networkHealthWeakWarningFolder);
+        var healthService = new NetworkHealthService(healthTimeline, healthNotifications);
+        DateTimeOffset detected = DateTimeOffset.UtcNow;
+        NetworkHealthIssue weakSignalIssue = new("wifi.weak_signal", NetworkHealthSeverity.Warning, "Wi-Fi",
+            "Weak Wi-Fi signal", "Observed low RSSI and poor wireless link quality.", "wifi", detected, detected);
+        Require(NetworkHealthWarningClassification.IsWeakWifiSignalOnly(weakSignalIssue) &&
+                NetworkHealthWarningClassification.IsWeakWifiSignalOnly("wireless.link", "Wireless", "Link quality is poor", "wireless link") &&
+                NetworkHealthWarningClassification.IsWeakWifiSignalOnly("wifi.low_rssi", "WiFi", "RSSI is low", ""),
+            "weak signal, low RSSI, and poor wireless link issues share the informational classification");
+        healthService.SetMonitoredDeviceIssues([weakSignalIssue]);
+        NetworkHealthInput healthyNetwork = new(true, true, true, AdGuardMaintenanceState.None, [], [], 0, TimeSpan.Zero, null);
+        NetworkHealthSnapshot afterWeakSignal = healthService.Evaluate(healthyNetwork);
+        Require(afterWeakSignal.OverallState == NetworkHealthState.Healthy && afterWeakSignal.ActiveIssueCount == 0 &&
+                healthNotifications.UnreadCount == 0,
+            "weak-signal-only observations do not create active health warnings or notification entries");
+        healthService.SetMonitoredDeviceIssues([]);
+        Require(healthService.Evaluate(healthyNetwork).OverallState == NetworkHealthState.Healthy,
+            "recalculation removes any previous weak-signal-only condition from current health");
+        healthService.SetMonitoredDeviceIssues([new NetworkHealthIssue("router.service.warning", NetworkHealthSeverity.Warning,
+            "Router", "Router service warning", "A router service requires attention.", "router", detected, detected)]);
+        Require(healthService.Evaluate(healthyNetwork).OverallState == NetworkHealthState.Attention,
+            "genuine router and service warnings remain actionable in the shared health classifier");
+    });
+
     await RunOnDispatcherAsync(async notificationDispatcher =>
     {
         var notificationSettings = new SettingsService(notificationFixtureFolder);
@@ -712,13 +773,27 @@ try
             await upgradedRestart.InitializeAsync();
             Require(upgradedRestart.Notifications.Count == 2 && welcomeToasts.Count == 2,
                 "repeated restarts of an upgraded version do not duplicate welcome notifications");
+            int unreadBeforeWeakSignal = upgradedRestart.UnreadCount;
+            AppNotification legacyWeakSignalWarning = new()
+            {
+                Title = "Weak Wi-Fi signal",
+                Message = "Poor wireless link quality; observed low RSSI.",
+                Severity = NotificationSeverity.Warning,
+                Category = NotificationCategory.NetworkHealth,
+                DeduplicationKey = "legacy-weak-wifi-warning"
+            };
+            Require(await upgradedRestart.AddManualFeedbackAsync(legacyWeakSignalWarning) &&
+                    upgradedRestart.Notifications.Contains(legacyWeakSignalWarning) &&
+                    upgradedRestart.UnreadCount == unreadBeforeWeakSignal,
+                "legacy weak-signal warnings remain in notification history but do not increase the unread badge count");
             Require(await upgradedRestart.AddAsync(new AppNotification
             {
                 Title = "Normal notification",
                 Message = "Unaffected notification delivery.",
                 Category = NotificationCategory.Router,
                 DeduplicationKey = "notification-fixture-normal"
-            }), "normal non-welcome notifications remain deliverable");
+            }) && upgradedRestart.UnreadCount == unreadBeforeWeakSignal + 1,
+                "normal unrelated unread notifications remain deliverable and count normally");
         }
     });
 

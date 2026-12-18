@@ -11,9 +11,7 @@ namespace RouterPilot.Services
     public class RouterInfoService
     {
         private readonly GLInetSshService _ssh;
-        private readonly object _cpuSnapshotLock = new();
-        private CpuTickSnapshot? _previousCpuSnapshot;
-        private double? _lastCpuUsagePercent;
+        private readonly CpuTelemetrySampler _cpuSampler = new();
 
 
         public RouterInfoService(GLInetSshService ssh)
@@ -153,73 +151,43 @@ namespace RouterPilot.Services
 
             try
             {
-                string cpuSample =
-                    await _ssh.RunCommandAsync(
-                        "awk '/^cpu / { print; exit }' /proc/stat; " +
-                        "(getconf _NPROCESSORS_ONLN 2>/dev/null || " +
-                        "grep -c '^processor' /proc/cpuinfo) | head -n1");
+                const string cpuCommand =
+                    "awk '/^cpu / { print; exit }' /proc/stat; " +
+                    "(getconf _NPROCESSORS_ONLN 2>/dev/null || " +
+                    "grep -c '^processor' /proc/cpuinfo) | head -n1";
 
-                Debug.WriteLine(
-                    $"Router CPU sample raw: {ToSingleLine(cpuSample)}");
+                string cpuSample = await _ssh.RunCommandAsync(cpuCommand);
+                Debug.WriteLine($"Router CPU sample raw: {ToSingleLine(cpuSample)}");
+                CpuTelemetryObservation cpu = _cpuSampler.Observe(cpuSample);
 
-                if (!TryParseCpuSample(
-                        cpuSample,
-                        out CpuTickSnapshot currentSnapshot,
-                        out int? logicalProcessorCount))
+                // /proc/stat contains cumulative counters, so one sample can
+                // only establish a baseline. Take the second read locally
+                // instead of leaving the UI pending until the next dashboard
+                // refresh (which may be many minutes away).
+                if (cpu.State == CpuTelemetryState.Pending)
                 {
-                    Debug.WriteLine("Router CPU sample parsing failed.");
-                    ApplyLastCpuUsage(info);
-                }
-                else
-                {
-                    info.LogicalProcessorCount = logicalProcessorCount;
-                    double? calculatedUsage = null;
-                    bool baselinePending = false;
-
-                    lock (_cpuSnapshotLock)
-                    {
-                        if (_previousCpuSnapshot is CpuTickSnapshot previous &&
-                            currentSnapshot.TotalTicks >= previous.TotalTicks &&
-                            currentSnapshot.IdleTicks >= previous.IdleTicks)
-                        {
-                            ulong totalDelta =
-                                currentSnapshot.TotalTicks - previous.TotalTicks;
-                            ulong idleDelta =
-                                currentSnapshot.IdleTicks - previous.IdleTicks;
-
-                            if (totalDelta > 0 && idleDelta <= totalDelta)
-                            {
-                                calculatedUsage = Math.Clamp(
-                                    (1d - idleDelta / (double)totalDelta) * 100d,
-                                    0d,
-                                    100d);
-                                _lastCpuUsagePercent = calculatedUsage;
-                            }
-                        }
-                        else if (_lastCpuUsagePercent is null)
-                        {
-                            baselinePending = true;
-                        }
-
-                        _previousCpuSnapshot = currentSnapshot;
-
-                        if (calculatedUsage is null)
-                            calculatedUsage = _lastCpuUsagePercent;
-                    }
-
-                    info.CpuUtilisationPending =
-                        baselinePending && calculatedUsage is null;
-                    ApplyCpuUsage(info, calculatedUsage);
+                    await Task.Delay(TimeSpan.FromMilliseconds(500));
+                    string followUpSample = await _ssh.RunCommandAsync(cpuCommand);
+                    Debug.WriteLine($"Router CPU follow-up sample raw: {ToSingleLine(followUpSample)}");
+                    cpu = _cpuSampler.Observe(followUpSample);
+                    if (cpu.State == CpuTelemetryState.Pending)
+                        cpu = _cpuSampler.ResolvePending();
                 }
 
+                info.LogicalProcessorCount = cpu.LogicalProcessorCount;
+                info.CpuUtilisationPending = cpu.State == CpuTelemetryState.Pending;
+                info.CpuUtilisationStale = cpu.State == CpuTelemetryState.Stale;
+                ApplyCpuUsage(info, cpu.UsagePercent);
+
                 Debug.WriteLine(
-                    $"Router CPU parsed: cores={info.LogicalProcessorCount?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, " +
-                    $"usage={info.CpuUsage}");
+                    $"Router CPU parsed: state={cpu.State}, cores={info.LogicalProcessorCount?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, usage={info.CpuUsage}");
             }
             catch
             {
                 Debug.WriteLine("Router CPU sampling command failed.");
-                ApplyLastCpuUsage(info);
+                CpuTelemetryObservation cpu = _cpuSampler.ResolvePending();
+                info.CpuUtilisationStale = cpu.State == CpuTelemetryState.Stale;
+                ApplyCpuUsage(info, cpu.UsagePercent);
             }
 
 
@@ -492,15 +460,6 @@ namespace RouterPilot.Services
             return $"{bytes:0.#} {units[unit]}";
         }
 
-        private void ApplyLastCpuUsage(RouterInfo info)
-        {
-            double? lastUsage;
-            lock (_cpuSnapshotLock)
-                lastUsage = _lastCpuUsagePercent;
-
-            ApplyCpuUsage(info, lastUsage);
-        }
-
         private static void ApplyCpuUsage(
             RouterInfo info,
             double? usagePercent)
@@ -520,73 +479,6 @@ namespace RouterPilot.Services
                 rounded.ToString("0.#", CultureInfo.InvariantCulture) + "%";
         }
 
-        private static bool TryParseCpuSample(
-            string output,
-            out CpuTickSnapshot snapshot,
-            out int? logicalProcessorCount)
-        {
-            snapshot = default;
-            logicalProcessorCount = null;
-
-            string[] lines = output.Split(
-                new[] { '\r', '\n' },
-                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-            string? cpuLine = lines.FirstOrDefault(
-                line => line.StartsWith("cpu ", StringComparison.Ordinal));
-            if (cpuLine is null)
-                return false;
-
-            string[] fields = cpuLine.Split(
-                (char[]?)null,
-                StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 5)
-                return false;
-
-            // Linux accounts guest time inside user/nice, so sum through
-            // steal only and count idle plus iowait as idle time.
-            int tickFieldCount = Math.Min(fields.Length - 1, 8);
-            var ticks = new ulong[tickFieldCount];
-            for (int index = 0; index < tickFieldCount; index++)
-            {
-                if (!ulong.TryParse(
-                        fields[index + 1],
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out ticks[index]))
-                {
-                    return false;
-                }
-            }
-
-            ulong totalTicks = 0;
-            foreach (ulong tick in ticks)
-                totalTicks += tick;
-
-            ulong idleTicks = ticks[3];
-            if (ticks.Length > 4)
-                idleTicks += ticks[4];
-
-            if (totalTicks == 0 || idleTicks > totalTicks)
-                return false;
-
-            foreach (string line in lines)
-            {
-                if (int.TryParse(
-                        line,
-                        NumberStyles.Integer,
-                        CultureInfo.InvariantCulture,
-                        out int cores) && cores > 0)
-                {
-                    logicalProcessorCount = cores;
-                    break;
-                }
-            }
-
-            snapshot = new CpuTickSnapshot(totalTicks, idleTicks);
-            return true;
-        }
-
         private static string ToSingleLine(string value)
         {
             return value
@@ -594,10 +486,6 @@ namespace RouterPilot.Services
                 .Replace('\n', ' ')
                 .Trim();
         }
-
-        private readonly record struct CpuTickSnapshot(
-            ulong TotalTicks,
-            ulong IdleTicks);
 
     }
 }

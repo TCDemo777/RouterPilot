@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("RouterPilot.NetworkHealthHarness")]
 [assembly: InternalsVisibleTo("RouterPilot.VpnMutationHarness")]
+[assembly: InternalsVisibleTo("RouterPilot.PassLockHarness")]
+[assembly: InternalsVisibleTo("RouterPilot.CpuTelemetryHarness")]
 
 [assembly: ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located

@@ -149,14 +149,11 @@ namespace RouterPilot.Views
         private void RefreshAttention()
         {
             _attentionItems.Clear();
-            foreach (NetworkHealthViewCheck check in _dashboard.NetworkHealthView.Checks
-                         .Where(item => item.AffectsOverall && IsActionable(item))
+            foreach (NetworkHealthViewCheck check in NetworkHealthViewProjection.CreateAttentionChecks(_dashboard.NetworkHealthView)
                          .OrderByDescending(item => item.Severity == RouterPilotStatus.Error)
                          .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase))
                 AddAttention(check.Title, check.Detail, check.NavigationTarget);
 
-            if (_dashboard.HasWeakWifiClients)
-                AddAttention("Weak Wi-Fi signal", $"{_dashboard.WeakWifiClients.Count:N0} connected device(s) have a weak observed signal.", "wifi");
             if (_dashboard.FirmwareUpdateAvailable)
                 AddAttention("Firmware update available", "RouterPilot has already observed an available firmware update.", "router-firmware");
 
@@ -170,10 +167,6 @@ namespace RouterPilot.Views
                     ? "Health coverage is unavailable; no issue count can be confirmed."
                     : "No active actionable issues in the current observations.";
         }
-
-        private static bool IsActionable(NetworkHealthViewCheck check) =>
-            check.Severity is RouterPilotStatus.Error or RouterPilotStatus.Pending or RouterPilotStatus.Disabled
-            && check.Status is not ("Loading" or "Checking" or "Initializing" or "Not configured" or "Not in use" or "Not loaded" or "Unsupported" or "Unknown");
 
         private void AddAttention(string title, string detail, string target)
         {

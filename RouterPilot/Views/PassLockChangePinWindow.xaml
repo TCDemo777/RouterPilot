@@ -1,0 +1,25 @@
+<Window x:Class="RouterPilot.Views.PassLockChangePinWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Change PassLock PIN" Width="410" Height="320" MinWidth="390" MinHeight="300"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Brush.WindowBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <Grid Margin="22">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Change PassLock PIN"/>
+            <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Secondary}" Text="Enter and confirm a new four-digit PIN."/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Margin="0,16,0,12">
+            <TextBlock Margin="0,0,0,5" FontWeight="SemiBold" Style="{DynamicResource Text.Secondary}" Text="NEW PIN"/>
+            <PasswordBox x:Name="NewPinInput" Height="38" Padding="10,6" MaxLength="4" PasswordChar="●" AutomationProperties.Name="New four-digit PassLock PIN" KeyDown="PinInput_KeyDown"/>
+            <TextBlock Margin="0,12,0,6" FontWeight="SemiBold" Style="{DynamicResource Text.Secondary}" Text="CONFIRM PIN"/>
+            <PasswordBox x:Name="ConfirmPinInput" Height="38" Padding="10,6" MaxLength="4" PasswordChar="●" AutomationProperties.Name="Confirm four-digit PassLock PIN" KeyDown="PinInput_KeyDown"/>
+            <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{DynamicResource Brush.Danger}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Padding="12,7" Style="{DynamicResource Button.Secondary}" IsCancel="True" Content="Cancel"/>
+            <Button Margin="8,0,0,0" Padding="12,7" Style="{DynamicResource Button.Primary}" Click="Save_Click" Content="Save PIN" IsDefault="True"/>
+        </StackPanel>
+    </Grid>
+</Window>

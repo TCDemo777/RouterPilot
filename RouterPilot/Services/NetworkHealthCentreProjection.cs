@@ -22,7 +22,7 @@ public static class NetworkHealthCentreProjection
             $"Temperature: {dashboard.Temperature}; memory: {dashboard.MemoryUsage}", "router"));
 
         string wifiState = !dashboard.RouterConnected ? "Unavailable" :
-            dashboard.ActiveWifiNetworkCount > 0 ? dashboard.HasWeakWifiClients ? "Attention" : "Connected" :
+            dashboard.ActiveWifiNetworkCount > 0 ? "Connected" :
             dashboard.WifiNetworks.Count == 0 ? "Unknown" :
             dashboard.WifiNetworks.All(network => network.StatusDisplay == RouterPilotStatusPresentation.Disabled) ? "Disabled" : "Unknown";
         string wifiSummary = dashboard.WifiNetworks.Count == 0

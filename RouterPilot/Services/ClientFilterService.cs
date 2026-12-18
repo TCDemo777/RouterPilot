@@ -30,10 +30,7 @@ internal static class ClientFilterService
         string search = options.SearchText.Trim();
         if (search.Length > 0)
         {
-            query = query.Where(client => Contains(client.Name, search) ||
-                Contains(client.IpAddress, search) || Contains(client.MacAddress, search) ||
-                Contains(client.Manufacturer, search) || Contains(client.DeviceType, search) ||
-                Contains(client.HealthText, search));
+            query = query.Where(client => DeviceSearchMatcher.Matches(client, search));
         }
         return query.ToList();
     }
@@ -54,6 +51,4 @@ internal static class ClientFilterService
             name.Equals("Unknown device", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool Contains(string? value, string search) =>
-        !string.IsNullOrWhiteSpace(value) && value.Contains(search, StringComparison.OrdinalIgnoreCase);
 }

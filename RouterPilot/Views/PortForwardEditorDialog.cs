@@ -15,6 +15,8 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RouterPilot.Models;
 using RouterPilot.ViewModels;
+using RouterPilot.Services;
+using System.Windows.Threading;
 
 namespace RouterPilot.Views;
 
@@ -24,7 +26,7 @@ internal static partial class PortForwardEditorDialog
 {
     private const double CompactInputHeight = 30;
 
-    public static void Show(Window? owner, string title, PortForwardRuleInfo? existing, DashboardViewModel dashboard, Func<PortForwardRuleRequest, Task<string?>> saveAsync, Func<PortForwardReservationTarget, Task<string?>> createReservationAsync, Func<bool, Task<bool>> refreshDhcpStateAsync)
+    public static void Show(Window? owner, string title, PortForwardRuleInfo? existing, DashboardViewModel dashboard, Func<PortForwardRuleRequest, Task<string?>> saveAsync, Func<PortForwardReservationTarget, Task<string?>> createReservationAsync, Func<bool, Task<bool>> refreshDhcpStateAsync, PassLockLifecycleService lifecycle, bool protectedByPolicy)
     {
         var draft = new PortForwardDraft { InternalIp = existing?.DestinationIp ?? string.Empty };
         var name = Input(new TextBox { Text = existing?.Name ?? string.Empty, MinWidth = 300 });
@@ -239,6 +241,9 @@ internal static partial class PortForwardEditorDialog
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 0, 20, 20) }; buttons.Children.Add(save); buttons.Children.Add(cancel);
         var panel = new DockPanel(); DockPanel.SetDock(buttons, Dock.Bottom); panel.Children.Add(buttons); panel.Children.Add(form);
         var dialog = new Window { Title = title, Content = panel, Width = 540, SizeToContent = SizeToContent.Height, MinWidth = 470, Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize };
+        bool lockCancelled = false;
+        bool saveInProgress = false;
+        IDisposable? protectedRegistration = null;
         dialog.SetResourceReference(Window.BackgroundProperty, "Brush.Surface");
         dialog.SetResourceReference(Window.ForegroundProperty, "Brush.TextPrimary");
         dialog.ContentRendered += async (_, _) => await RefreshDhcpReferenceAsync(forceConfigurationRefresh: true);
@@ -262,12 +267,31 @@ internal static partial class PortForwardEditorDialog
         dashboard.PropertyChanged += dashboardChanged;
         dialog.Closed += (_, _) =>
         {
+            protectedRegistration?.Dispose();
+            protectedRegistration = null;
+            // Drop editor-local presentation data on every close path.
+            name.Clear(); externalPort.Clear(); internalPort.Clear(); error.Text = string.Empty;
             dashboard.DhcpLeases.CollectionChanged -= sourceChanged;
             dashboard.DhcpReservations.CollectionChanged -= sourceChanged;
             dashboard.WifiNetworks.CollectionChanged -= sourceChanged;
             dashboard.PortForwardRules.CollectionChanged -= sourceChanged;
             dashboard.PropertyChanged -= dashboardChanged;
         };
+        if (protectedByPolicy)
+        {
+            protectedRegistration = lifecycle.RegisterProtectedDialog(() =>
+            {
+                lockCancelled = true;
+                void CloseCancelled()
+                {
+                    if (!dialog.IsVisible) return;
+                    if (!saveInProgress) { dialog.DialogResult = false; dialog.Close(); }
+                    else dialog.Close();
+                }
+                if (dialog.Dispatcher.CheckAccess()) CloseCancelled();
+                else _ = dialog.Dispatcher.BeginInvoke((Action)CloseCancelled, DispatcherPriority.Send);
+            });
+        }
         cancel.Click += (_, _) => dialog.Close();
         createReservation.Click += async (_, _) =>
         {
@@ -276,7 +300,7 @@ internal static partial class PortForwardEditorDialog
                 return;
             reservationInProgress = true;
             createReservation.IsEnabled = false;
-            createReservation.Content = "Creatingâ€¦";
+            createReservation.Content = "Creating…";
             error.Text = string.Empty;
             try
             {
@@ -293,9 +317,14 @@ internal static partial class PortForwardEditorDialog
         };
         save.Click += async (_, _) =>
         {
+            if (lockCancelled) return;
             error.Text = string.Empty; save.IsEnabled = false; cancel.IsEnabled = false;
             string selectedProtocol = protocol.SelectedValue as string ?? "";
-            string? failure = await saveAsync(new PortForwardRuleRequest { Name = name.Text.Trim(), Protocol = selectedProtocol, SourceZone = "wan", ExternalPort = externalPort.Text.Trim(), DestinationZone = "lan", DestinationIp = draft.InternalIp.Trim(), InternalPort = internalPort.Text.Trim(), Enabled = enabled.IsChecked == true });
+            saveInProgress = true;
+            string? failure;
+            try { if (lockCancelled) return; failure = await saveAsync(new PortForwardRuleRequest { Name = name.Text.Trim(), Protocol = selectedProtocol, SourceZone = "wan", ExternalPort = externalPort.Text.Trim(), DestinationZone = "lan", DestinationIp = draft.InternalIp.Trim(), InternalPort = internalPort.Text.Trim(), Enabled = enabled.IsChecked == true }); }
+            finally { saveInProgress = false; }
+            if (lockCancelled || !dialog.IsVisible) return;
             if (failure is null) { dialog.DialogResult = true; dialog.Close(); return; }
             error.Text = failure; save.IsEnabled = true; cancel.IsEnabled = true;
         };

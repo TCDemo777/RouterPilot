@@ -75,6 +75,10 @@ namespace RouterPilot.Views
         private readonly ProtectionViewModel _protectionViewModel;
         private readonly IActiveRouterContext _activeRouter;
         private readonly IRouterSwitchCoordinator _routerSwitchCoordinator;
+        private readonly PassLockService _passLock;
+        private readonly PassLockLifecycleService _passLockLifecycle;
+        private readonly PassLockNavigationState _passLockNavigationState = new();
+        private PassLockDiagnostics? _passLockDiagnostics;
         private bool _routerOnline = true;
         private int _vpnNetworkContextRefreshQueued;
         private CancellationTokenSource? _resumeRecoveryCancellation;
@@ -98,6 +102,7 @@ namespace RouterPilot.Views
 
         public DashboardWindow()
         {
+            StartupDiagnostics.Write("Dashboard constructor entered.");
             InitializeComponent();
 #if DEBUG
             Title = "RouterPilot — DEVELOPMENT";
@@ -134,6 +139,12 @@ namespace RouterPilot.Views
                 .GetRequiredService<IActiveRouterContext>();
             _routerSwitchCoordinator = ((App)Application.Current).Services
                 .GetRequiredService<IRouterSwitchCoordinator>();
+            _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
+            _passLockLifecycle = ((App)Application.Current).Services.GetRequiredService<PassLockLifecycleService>();
+            _passLockDiagnostics = ((App)Application.Current).Services.GetService<PassLockDiagnostics>();
+            _passLockDiagnostics?.StartDispatcherProbe(Dispatcher);
+            _passLock.Locked += PassLock_Locked;
+            StartupDiagnostics.Write("Dashboard PassLock lifecycle attached.");
             _routerSwitchCoordinator.Switched += RouterSwitchCoordinator_Switched;
             _scheduleService = ((App)Application.Current).Services
                 .GetRequiredService<AdGuardServiceScheduleService>();
@@ -169,6 +180,7 @@ namespace RouterPilot.Views
             _dataFreshnessService.Changed += DataFreshnessService_Changed;
             _metricHistoryService.AvailabilityHistoryChanged += MetricHistoryService_AvailabilityHistoryChanged;
             SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
+            SystemEvents.SessionSwitch += SystemEvents_SessionSwitch;
             NetworkChange.NetworkAvailabilityChanged += NetworkAvailabilityChanged;
             _viewModel.VpnSummary = _vpnSummaryService.Current;
             ApplyPublicIpResult(_publicIpService.Current);
@@ -201,7 +213,9 @@ namespace RouterPilot.Views
                 new SettingsService();
             _viewModel.IncludeAdGuardHomeInRouterHealth = _settingsService.Load().IncludeAdGuardHomeInRouterHealth ?? false;
 
+            StartupDiagnostics.Write("Dashboard overview view creation started.");
             PageContent.Content = CreateOverviewView();
+            StartupDiagnostics.Write("Dashboard overview view creation completed.");
 
             Loaded +=
                 DashboardWindow_Loaded;
@@ -391,6 +405,9 @@ namespace RouterPilot.Views
 
                 _viewModel.CpuUtilisationPending =
                     info.CpuUtilisationPending;
+
+                _viewModel.CpuUtilisationStale =
+                    info.CpuUtilisationStale;
 
                 Debug.WriteLine(
                     $"Dashboard CPU assigned: {info.CpuUsage}");
@@ -582,6 +599,7 @@ namespace RouterPilot.Views
                 {
                     await _maintenanceViewModel.CheckFirmwareAutomaticallyAsync();
                     await _maintenanceViewModel.CheckTailscaleAutomaticallyAsync();
+                    await _maintenanceViewModel.CheckAdGuardHomeAutomaticallyAsync();
                     await Task.Delay(TimeSpan.FromHours(24), cancellationToken);
                 }
             }
@@ -589,6 +607,18 @@ namespace RouterPilot.Views
             catch (Exception exception)
             {
                 Debug.WriteLine($"Automatic maintenance check failed: {exception.GetType().Name}");
+            }
+        }
+
+        private async Task RunAutomaticAdGuardUpdateCheckAsync(AdGuardStatus status)
+        {
+            try
+            {
+                await _maintenanceViewModel.CheckAdGuardHomeAutomaticallyAsync(status);
+            }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"Automatic AdGuard update check failed: {exception.GetType().Name}");
             }
         }
 
@@ -699,6 +729,7 @@ namespace RouterPilot.Views
                     AdGuardAvailabilityState previousState = _adGuardAvailabilityService.State;
                     _viewModel.AdGuardAvailability = AdGuardAvailabilityState.Available;
                     _adGuardAvailabilityService.SetState(AdGuardAvailabilityState.Available);
+                    _ = RunAutomaticAdGuardUpdateCheckAsync(serviceStatus);
                     if (previousState != AdGuardAvailabilityState.Available)
                     {
                         _adGuardUnavailableLogged = false;
@@ -888,6 +919,7 @@ namespace RouterPilot.Views
 
         private void RouterSwitchCoordinator_Switched(object? sender, RouterProfile profile)
         {
+            _passLockLifecycle.RouterContextChanged();
             _ = CancelAdGuardRecoveryAsync();
             CancelStaleWarningDebounce();
             // Switches may originate from a modal saved-router window. Marshal
@@ -1352,6 +1384,11 @@ namespace RouterPilot.Views
             bool notifyConnectivityChange = true,
             bool clearPreviousData = false)
         {
+            // A failed dashboard refresh cannot leave a first-sample baseline
+            // labelled Pending indefinitely. Keep a prior measurement as
+            // stale, or show unavailable when no measurement has succeeded.
+            _viewModel.ResolvePendingCpuTelemetryAfterRefreshFailure();
+
             foreach (string source in new[] { RouterFreshnessSource, InternetFreshnessSource, WifiFreshnessSource, DhcpFreshnessSource, AdGuardFreshnessSource, VpnFreshnessSource })
                 _dataFreshnessService.MarkUnavailable(source);
             bool hasPreviousRouterSample = _dataFreshnessService.Get(RouterFreshnessSource).LastSuccessUtc is not null;
@@ -1409,6 +1446,9 @@ namespace RouterPilot.Views
                 "-";
 
             _viewModel.CpuUtilisationPending =
+                false;
+
+            _viewModel.CpuUtilisationStale =
                 false;
 
             _viewModel.ClearMemoryTelemetry();
@@ -1637,6 +1677,9 @@ namespace RouterPilot.Views
 
         public void NavigateToNetworkSection(string section)
         {
+            if (section == "wireless-networks" && !EnsurePassLock(PassLockArea.WirelessNetworks, "Wireless Networks")) return;
+            if (section == "port-forward" && !EnsurePassLock(PassLockArea.PortForwarding, "Port Forwarding")) return;
+            SetProtectedArea(section == "wireless-networks" ? PassLockArea.WirelessNetworks : section == "port-forward" ? PassLockArea.PortForwarding : null);
             NetworkView network = _networkView ??= new NetworkView();
             PageContent.Content = network;
             bool wifiDestination = section is "wifi" or "wireless-networks" or "radios";
@@ -1860,17 +1903,21 @@ namespace RouterPilot.Views
 
         private void Wifi_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsurePassLock(PassLockArea.WirelessNetworks, "Wireless Networks")) return;
             NavigateToNetworkSection("wifi");
         }
 
         private void Router_Click(object sender, RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             PageContent.Content = new RouterView();
             SelectNavigationButton(RouterButton);
         }
 
         private void Vpn_Click(object sender, RoutedEventArgs e)
         {
+            if (!EnsurePassLock(PassLockArea.Vpn, "VPN")) return;
+            SetProtectedArea(PassLockArea.Vpn);
             PageContent.Content = new VpnView();
             SelectNavigationButton(VpnButton);
         }
@@ -1879,6 +1926,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             PageContent.Content = new MaintenanceView(
                 _maintenanceViewModel,
                 _viewModel,
@@ -1963,11 +2011,65 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            // Settings is a container with several independent tabs. The
+            // Privacy & Security tab applies its own gate inside SettingsView.
+            SetProtectedArea(null);
             PageContent.Content =
                 new SettingsView();
 
             SelectNavigationButton(
                 NavigationSettingsButton);
+        }
+
+        private bool EnsurePassLock(PassLockArea area, string name)
+        {
+            _passLockDiagnostics?.Record("navigation.request", source: _passLockNavigationState.ActiveArea?.ToString() ?? "unprotected", destination: area.ToString());
+            if (_passLockNavigationState.ActiveArea is PassLockArea currentArea && currentArea != area)
+                SetProtectedArea(null);
+            try { _passLock.RequireConsistentState(); }
+            catch (InvalidOperationException exception)
+            {
+                _passLockDiagnostics?.Record("navigation.cancelled", source: area.ToString(), reason: "inconsistent-state", succeeded: false);
+                MessageBox.Show(exception.Message + "\n\nRecovery: close RouterPilot, remove its entire local application profile, then sign in again. This never changes router configuration.", "PassLock recovery", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            if (!_passLock.RequiresUnlock(area))
+            {
+                _passLockDiagnostics?.Record("navigation.complete", destination: area.ToString(), succeeded: true);
+                return true;
+            }
+            bool authenticated = new PassLockUnlockWindow(_passLock, name) { Owner = this }.ShowDialog() == true;
+            _passLockDiagnostics?.Record(authenticated ? "navigation.complete" : "navigation.cancelled", destination: area.ToString(), reason: authenticated ? null : "authentication-rejected-or-cancelled", succeeded: authenticated);
+            return authenticated;
+        }
+
+        internal void SetProtectedArea(PassLockArea? next)
+        {
+            bool changed = _passLockNavigationState.Transition(next, previous =>
+            {
+                _passLockDiagnostics?.Record("navigation.area.transition", source: previous.ToString(), destination: next?.ToString() ?? "unprotected");
+                bool leftInitialPrivacySession = previous == PassLockArea.PrivacyAndSecurity &&
+                    _passLock.PrivacySettingsExited();
+                if (!leftInitialPrivacySession)
+                    _passLockLifecycle.LeftProtectedArea();
+            });
+            if (changed)
+                _passLockDiagnostics?.Record("navigation.complete", destination: next?.ToString() ?? "unprotected", succeeded: true);
+        }
+
+        private void PassLock_Locked(object? sender, EventArgs e)
+        {
+            _passLockDiagnostics?.Record("lock.event.received", reason: "dashboard-content-security");
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                // Self-protected Settings remains open so safe sibling tabs
+                // stay usable. SettingsView conceals the protected tab itself.
+                if (_passLockNavigationState.ActiveArea == PassLockArea.PrivacyAndSecurity &&
+                    PageContent.Content is SettingsView)
+                    return;
+                if (_passLockNavigationState.ActiveArea is not null)
+                    Overview_Click(this, new RoutedEventArgs());
+            });
         }
 
         private void About_Click(
@@ -1981,6 +2083,7 @@ namespace RouterPilot.Views
         private void SelectNavigationButton(
             Button selectedButton)
         {
+            _passLockDiagnostics?.Record("navigation.page.selected", destination: selectedButton.Name);
             Button[] navigationButtons =
             {
                 OverviewButton,
@@ -2074,6 +2177,8 @@ namespace RouterPilot.Views
             _dataFreshnessService.Changed -= DataFreshnessService_Changed;
             _metricHistoryService.AvailabilityHistoryChanged -= MetricHistoryService_AvailabilityHistoryChanged;
             SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged;
+            _passLock.Locked -= PassLock_Locked;
+            SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
             NetworkChange.NetworkAvailabilityChanged -= NetworkAvailabilityChanged;
 
             _routerManagerUsageGate.Dispose();
@@ -2113,6 +2218,12 @@ namespace RouterPilot.Views
             Interlocked.Exchange(ref _resumeRecoveryActive, 1);
             ResumeTrace($"Resume detected; recovery generation {generation} started");
             _ = RecoverAfterResumeAsync(generation, _resumeRecoveryCancellation.Token);
+        }
+
+        private void SystemEvents_SessionSwitch(object? sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock)
+                _passLockLifecycle.WorkstationLocked();
         }
 
         private void NetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)

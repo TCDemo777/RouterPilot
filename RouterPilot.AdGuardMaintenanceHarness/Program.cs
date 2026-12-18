@@ -199,9 +199,133 @@ static class Program
         Assert(consoleXaml.Contains("IsReadOnly=\"True\"", StringComparison.Ordinal) && consoleXaml.Contains("Community updater by", StringComparison.Ordinal) && !consoleXaml.Contains("COMMUNITY PROJECT", StringComparison.Ordinal) && consoleCode.Contains("https://admon.me", StringComparison.Ordinal), "console command is read-only and has compact Admon credit");
         Assert(consoleCode.Contains("Owner = owner", StringComparison.Ordinal) && !consoleCode.Contains("Application.Current.MainWindow =", StringComparison.Ordinal), "console preserves canonical MainWindow");
         Assert(maintenanceCode.Contains("MaintenanceInteractiveOperation.CreateTailscaleUpdate", StringComparison.Ordinal) && !maintenanceCode.Substring(maintenanceCode.IndexOf("private void UpdateTailscale_Click", StringComparison.Ordinal), maintenanceCode.IndexOf("private void RestoreTailscale_Click", StringComparison.Ordinal) - maintenanceCode.IndexOf("private void UpdateTailscale_Click", StringComparison.Ordinal)).Contains("OpenInteractiveUpdaterTerminal", StringComparison.Ordinal), "tailscale update no longer uses external terminal handoff");
+        await VerifyAdGuardUpdateSchedulingAsync();
         Console.WriteLine("AdGuard Home maintenance harness: PASS");
         return 0;
     }
+
+    static async Task VerifyAdGuardUpdateSchedulingAsync()
+    {
+        Assert(AdGuardHomeMaintenanceService.ClassifyInstalledBuild("AdGuard Home, version v0.107.80", out string? stable) == AdGuardHomeBuildKind.UpstreamStable && stable == "v0.107.80", "stable installed build classification");
+        Assert(AdGuardHomeMaintenanceService.ClassifyInstalledBuild("AdGuard Home, version v1.1.0-b.2", out string? beta) == AdGuardHomeBuildKind.Beta && beta == "v1.1.0-b.2", "official beta build classification");
+        Assert(AdGuardHomeMaintenanceService.ClassifyInstalledBuild("AdGuard Home, version v1.1.0-rc.2", out string? rc) == AdGuardHomeBuildKind.Prerelease && rc == "v1.1.0-rc.2", "official release candidate classification");
+        Assert(AdGuardHomeMaintenanceService.ClassifyInstalledBuild("AdGuard Home, version v0.107.80-glinet1", out string? vendor) == AdGuardHomeBuildKind.VendorSpecific && vendor == "v0.107.80-glinet1", "vendor build distinguished from official beta");
+        Assert(AdGuardHomeMaintenanceService.ResolveUpdateStatus("v0.107.79-glinet1", "v0.107.80", AdGuardHomeBuildKind.VendorSpecific) == AdGuardHomeUpdateStatus.NewerUpstreamVersionAvailable, "vendor build reports upstream version without asserting update safety");
+        Assert(AdGuardHomeMaintenanceService.ResolveUpdateStatus("v0.107.80-glinet1", "v0.107.80", AdGuardHomeBuildKind.VendorSpecific) == AdGuardHomeUpdateStatus.CompatibilityUnknown, "same-core vendor build does not receive a false update recommendation");
+        Assert(AdGuardHomeMaintenanceService.ResolveUpdateStatus("v0.107.81", "v0.107.80", AdGuardHomeBuildKind.UpstreamStable) == AdGuardHomeUpdateStatus.InstalledVersionNewerThanLatest, "newer installed version is not called up to date");
+        Assert(!AdGuardHomeMaintenanceService.CanLaunchUpdater(AdGuardHomeUpdateStatus.NewerUpstreamVersionAvailable, true, false), "vendor upstream notice cannot launch updater");
+
+        string dashboardCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+        string maintenanceCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "MaintenanceView.xaml.cs"));
+        Assert(dashboardCode.Contains("RunAutomaticAdGuardUpdateCheckAsync(serviceStatus)", StringComparison.Ordinal) &&
+               dashboardCode.Contains("CheckAdGuardHomeAutomaticallyAsync();", StringComparison.Ordinal) &&
+               dashboardCode.Contains("Task.Delay(TimeSpan.FromHours(24), cancellationToken)", StringComparison.Ordinal),
+            "successful connection and daily scheduler start automatic AdGuard checks");
+        Assert(maintenanceCode.Contains("CheckAdGuardHomeIfStaleAsync()", StringComparison.Ordinal), "AdGuard page entry invokes five-minute freshness check");
+
+        DateTimeOffset start = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        var clock = new ManualTimeProvider(start);
+        var active = new TestActiveRouterContext(new RouterProfile
+        {
+            Id = "profile-a",
+            RouterHost = "192.0.2.10",
+            AdGuardPort = 3000,
+            UseRouterCredentialsForAdGuard = true
+        });
+        const string stableReleases = "[{\"tag_name\":\"v1.1.0-b.2\",\"draft\":false,\"prerelease\":true},{\"tag_name\":\"v0.107.80\",\"draft\":false,\"prerelease\":false},{\"tag_name\":\"v0.107.79\",\"draft\":false,\"prerelease\":false}]";
+        var handler = new TestReleaseHandler((_, _) => Task.FromResult(JsonResponse(stableReleases)));
+        using var client = new HttpClient(handler);
+        var service = new AdGuardHomeMaintenanceService(null, active, client, clock);
+        var status = new AdGuardStatus { IsRunning = true, Version = "AdGuard Home, version v0.107.79" };
+
+        await service.CheckAutomaticallyAsync(status);
+        Assert(handler.CallCount == 1 && service.Current.LatestStableVersion == "v0.107.80" && service.Current.UpdateStatus == AdGuardHomeUpdateStatus.UpdateAvailable,
+            "startup automatic check reads highest applicable official stable release");
+        Assert(service.Current.CheckedAt == start && service.Current.LastSuccessfulCheckAt == start, "successful check timestamps are recorded");
+        await service.CheckAutomaticallyAsync(status);
+        Assert(handler.CallCount == 1, "24-hour scheduler suppresses duplicate fresh check");
+        clock.Advance(TimeSpan.FromMinutes(4));
+        await service.CheckIfStaleAsync(status, TimeSpan.FromMinutes(5));
+        Assert(handler.CallCount == 1, "page entry keeps cache younger than five minutes");
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await service.CheckIfStaleAsync(status, TimeSpan.FromMinutes(5));
+        Assert(handler.CallCount == 2, "page entry refreshes cache older than five minutes");
+        await service.CheckAutomaticallyAsync(status);
+        Assert(handler.CallCount == 2, "daily automatic check remains cached inside 24 hours");
+        clock.Advance(TimeSpan.FromHours(24));
+        await service.CheckAutomaticallyAsync(status);
+        Assert(handler.CallCount == 3, "daily automatic check refreshes at 24 hours");
+        await service.CheckAsync(status);
+        Assert(handler.CallCount == 4, "manual request bypasses cache age");
+
+        DateTimeOffset lastSuccess = service.Current.LastSuccessfulCheckAt!.Value;
+        handler.Responder = (_, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests));
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await service.CheckIfStaleAsync(status, TimeSpan.FromMinutes(5));
+        Assert(service.Current.UpdateStatus == AdGuardHomeUpdateStatus.Unavailable &&
+               service.Current.LatestStableVersion == "v0.107.80" &&
+               service.Current.LastSuccessfulCheckAt == lastSuccess &&
+               service.Current.HasCachedVerifiedRelease,
+            "rate limit preserves verified version and never reports up to date");
+
+        var betaHandler = new TestReleaseHandler((_, _) => Task.FromResult(JsonResponse("[{\"tag_name\":\"v1.2.0-b.2\",\"draft\":false,\"prerelease\":true},{\"tag_name\":\"v1.3.0\",\"draft\":false,\"prerelease\":false}]")));
+        using var betaClient = new HttpClient(betaHandler);
+        var betaService = new AdGuardHomeMaintenanceService(null, active, betaClient, clock);
+        await betaService.CheckAutomaticallyAsync(new AdGuardStatus { IsRunning = true, Version = "AdGuard Home, version v1.2.0-b.1" });
+        Assert(betaService.Current.ReleaseChannel == AdGuardHomeReleaseChannel.Beta && betaService.Current.LatestStableVersion == "v1.2.0-b.2" &&
+               betaService.Current.UpdateStatus == AdGuardHomeUpdateStatus.UpdateAvailable,
+            "beta installation is compared with beta feed, not newer stable feed");
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unblock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var concurrentHandler = new TestReleaseHandler(async (_, token) =>
+        {
+            entered.TrySetResult();
+            await unblock.Task.WaitAsync(token);
+            return JsonResponse(stableReleases);
+        });
+        using var concurrentClient = new HttpClient(concurrentHandler);
+        var concurrentService = new AdGuardHomeMaintenanceService(null, active, concurrentClient, clock);
+        Task first = concurrentService.CheckIfStaleAsync(status, TimeSpan.FromMinutes(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Task second = concurrentService.CheckIfStaleAsync(status, TimeSpan.FromMinutes(5));
+        unblock.TrySetResult();
+        await Task.WhenAll(first, second);
+        Assert(concurrentHandler.CallCount == 1, "overlapping page-entry requests share one source request");
+
+        var contextEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var contextHandler = new TestReleaseHandler(async (call, token) =>
+        {
+            if (call == 1)
+            {
+                contextEntered.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+            return JsonResponse(stableReleases);
+        });
+        using var contextClient = new HttpClient(contextHandler);
+        var contextService = new AdGuardHomeMaintenanceService(null, active, contextClient, clock);
+        Task obsoleteCheck = contextService.CheckAutomaticallyAsync(status);
+        await contextEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Task queuedOldContextCheck = contextService.CheckAutomaticallyAsync(status);
+        active.SetProfile(new RouterProfile { Id = "profile-b", RouterHost = "192.0.2.11", AdGuardPort = 3000 });
+        contextService.ResetForRouterSession();
+        await Task.WhenAll(obsoleteCheck, queuedOldContextCheck).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert(contextService.Current.UpdateStatus == AdGuardHomeUpdateStatus.NotChecked && contextHandler.CallCount == 1,
+            "router context reset cancels active request and prevents queued old-context status from being relabelled");
+        await contextService.CheckAutomaticallyAsync(new AdGuardStatus { IsRunning = true, Version = "v0.107.80" });
+        Assert(contextService.Current.InstalledVersion == "v0.107.80" && contextHandler.CallCount == 2,
+            "new router context receives an independent update result");
+        active.SetProfile(new RouterProfile { Id = "profile-b", RouterHost = "192.0.2.11", AdGuardPort = 3001 });
+        await contextService.CheckAutomaticallyAsync(new AdGuardStatus { IsRunning = true, Version = "v0.107.79" });
+        Assert(contextService.Current.InstalledVersion == "v0.107.79" && contextHandler.CallCount == 3,
+            "AdGuard endpoint changes invalidate cached connection-context results");
+    }
+
+    private static HttpResponseMessage JsonResponse(string json) => new(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+    };
 
     static async Task VerifyAdGuardAuthenticationRecoveryStateAsync()
     {
@@ -677,5 +801,31 @@ static class Program
         public Task SendInputAsync(string input, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public ValueTask DisposeAsync() { State = MaintenanceInteractiveSessionState.Disposed; return ValueTask.CompletedTask; }
+    }
+
+    sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan amount) => _now += amount;
+    }
+
+    sealed class TestActiveRouterContext(RouterProfile profile) : IActiveRouterContext
+    {
+        public RouterProfile CurrentProfile { get; private set; } = profile;
+        public string CurrentProfileId => CurrentProfile.Id;
+        public long Version { get; private set; }
+        public bool TryGetCurrentProfileId(out string profileId) { profileId = CurrentProfile.Id; return true; }
+        public void InvalidateSession() => Version++;
+        public void SetProfile(RouterProfile profile) { CurrentProfile = profile; Version++; }
+    }
+
+    sealed class TestReleaseHandler(Func<int, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        private int _callCount;
+        public int CallCount => Volatile.Read(ref _callCount);
+        public Func<int, CancellationToken, Task<HttpResponseMessage>> Responder { get; set; } = responder;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Responder(Interlocked.Increment(ref _callCount), cancellationToken);
     }
 }
