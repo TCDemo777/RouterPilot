@@ -253,8 +253,8 @@
                                     </Border>
                                     <Border Padding="0,8,0,0">
                                         <StackPanel>
-                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot/releases" RequestNavigate="GitHubLink_RequestNavigate">All published releases ↗</Hyperlink></TextBlock>
-                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Browse the complete RouterPilot release history." TextWrapping="Wrap"/>
+                                            <TextBlock FontWeight="SemiBold"><Hyperlink NavigateUri="https://github.com/TCDemo777/RouterPilot/releases/latest" RequestNavigate="GitHubLink_RequestNavigate">View Latest Release</Hyperlink></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="Open the latest stable RouterPilot release." TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
                                     <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="12,5"

@@ -24,6 +24,44 @@ var wifiDashboard = new DashboardViewModel();
 wifiDashboard.UpdateWifiRadios([activeWifi, inactiveWifi, unknownWifi]);
 Require(wifiDashboard.WifiNetworks.Count == 3 && wifiDashboard.ActiveWifiNetworkCount == 1,
     "disabled and configured networks remain manageable but do not count as active");
+var overviewTraffic = new DashboardViewModel();
+DateTimeOffset overviewTrafficStart = DateTimeOffset.UnixEpoch.AddHours(1);
+overviewTraffic.UpdateNetworkTraffic(0.05, 0.02, 0.05, 0.02, 0.05, 0.02, "wan", overviewTrafficStart);
+Require(overviewTraffic.OverviewNetworkTrafficXAxes[0].MinLimit == -120 &&
+        overviewTraffic.OverviewNetworkTrafficXAxes[0].MaxLimit == 0 &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit >= 0.25 &&
+        overviewTraffic.OverviewNetworkTrafficSampleCount == 1 &&
+        overviewTraffic.OverviewNetworkTrafficOldestCoordinateSeconds == 0 &&
+        overviewTraffic.OverviewNetworkTrafficNewestCoordinateSeconds == 0,
+    "Overview traffic chart aligns its newest genuine sample to the timestamped Now boundary with an idle scale");
+overviewTraffic.UpdateNetworkTraffic(18, 3, 18, 3, 9, 1.5, "wan", overviewTrafficStart.AddSeconds(2));
+Require(overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit >= 20 &&
+        overviewTraffic.OverviewNetworkTrafficXAxes[0].MinLimit == -118 &&
+        overviewTraffic.OverviewNetworkTrafficXAxes[0].MaxLimit == 2 &&
+        overviewTraffic.OverviewNetworkTrafficOldestCoordinateSeconds == 0 &&
+        overviewTraffic.OverviewNetworkTrafficNewestCoordinateSeconds == 2,
+    "Overview traffic chart expands one shared rounded scale on stable elapsed-time coordinates");
+overviewTraffic.UpdateNetworkTraffic(0, 0, 18, 3, 6, 1, "wan", overviewTrafficStart.AddSeconds(10));
+Require(overviewTraffic.OverviewNetworkTrafficSampleCount >= 3 &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit >= 20,
+    "Overview traffic chart retains recent spikes and does not collapse its scale immediately after idle traffic");
+for (int second = 130; second <= 170; second += 2)
+{
+    overviewTraffic.UpdateNetworkTraffic(0.05, 0.02, 0.05, 0.02, 0.05, 0.02, "wan", overviewTrafficStart.AddSeconds(second));
+}
+Require(overviewTraffic.OverviewNetworkTrafficSampleCount <= 22 &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit < 5 &&
+        overviewTraffic.OverviewNetworkTrafficDurationSeconds == 40 &&
+        overviewTraffic.OverviewNetworkTrafficRollingWindowSeconds == 120 &&
+        overviewTraffic.OverviewNetworkTrafficOldestCoordinateSeconds == 130 &&
+        overviewTraffic.OverviewNetworkTrafficNewestCoordinateSeconds == 170 &&
+        overviewTraffic.OverviewNetworkTrafficXAxes[0].MinLimit == 50 &&
+        overviewTraffic.OverviewNetworkTrafficXAxes[0].MaxLimit == 170,
+    "Overview traffic history expires precisely while stable X coordinates use the complete two-minute window");
+overviewTraffic.ClearNetworkTraffic();
+Require(overviewTraffic.OverviewNetworkTrafficSampleCount == 0 &&
+        overviewTraffic.OverviewNetworkTrafficYAxes[0].MaxLimit == 0.25,
+    "Overview traffic history and scale reset with the router context");
 var unconfiguredRouter = new UnconfiguredActiveRouterContext();
 var firstRunDashboard = new DashboardViewModel(
     clientInventory: new ClientInventoryState(),
@@ -950,8 +988,48 @@ profileSettingsStorage.Save(migratedProfileSettingsAgain);
 AppSettings dedicatedAdGuardSettings = profileSettingsStorage.Load();
 RouterProfile dedicatedAdGuardProfile = dedicatedAdGuardSettings.RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
 Require(!dedicatedAdGuardProfile.UseRouterCredentialsForAdGuard && dedicatedAdGuardProfile.AdGuardUsername == "adguard-admin" &&
+        dedicatedAdGuardProfile.RememberAdGuardPassword &&
         profileSettingsStorage.DecryptPassword(dedicatedAdGuardProfile.EncryptedAdGuardPassword) == "adguard-password-fixture",
-    "dedicated AdGuard credentials persist independently within the active router profile");
+    "dedicated AdGuard credentials and the default remember preference persist independently within the active router profile");
+string retainedDedicatedPassword = dedicatedAdGuardProfile.EncryptedAdGuardPassword;
+dedicatedAdGuardSettings.Theme = "System";
+profileSettingsStorage.Save(dedicatedAdGuardSettings);
+Require(profileSettingsStorage.Load().RouterProfiles.Single(profile => profile.Id == migratedProfile.Id).EncryptedAdGuardPassword == retainedDedicatedPassword,
+    "saving unrelated settings retains the protected dedicated AdGuard password");
+AppSettings usernameOnlySettings = profileSettingsStorage.Load();
+RouterProfile usernameOnlyProfile = usernameOnlySettings.RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
+usernameOnlyProfile.AdGuardUsername = "renamed-adguard-admin";
+profileSettingsStorage.Save(usernameOnlySettings);
+RouterProfile usernameOnlyReloaded = profileSettingsStorage.Load().RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
+Require(usernameOnlyReloaded.AdGuardUsername == "renamed-adguard-admin" && usernameOnlyReloaded.EncryptedAdGuardPassword == retainedDedicatedPassword,
+    "changing the dedicated AdGuard username retains its protected password");
+AppSettings passwordOnlySettings = profileSettingsStorage.Load();
+RouterProfile passwordOnlyProfile = passwordOnlySettings.RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
+passwordOnlyProfile.EncryptedAdGuardPassword = profileSettingsStorage.EncryptPassword("replacement-adguard-password-fixture");
+profileSettingsStorage.Save(passwordOnlySettings);
+RouterProfile passwordOnlyReloaded = profileSettingsStorage.Load().RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
+Require(passwordOnlyReloaded.AdGuardUsername == "renamed-adguard-admin" &&
+        profileSettingsStorage.DecryptPassword(passwordOnlyReloaded.EncryptedAdGuardPassword) == "replacement-adguard-password-fixture",
+    "changing the dedicated AdGuard password retains its username after restart");
+passwordOnlyReloaded.UseRouterCredentialsForAdGuard = true;
+passwordOnlySettings = profileSettingsStorage.Load();
+passwordOnlySettings.RouterProfiles[0] = passwordOnlyReloaded;
+profileSettingsStorage.Save(passwordOnlySettings);
+Require(profileSettingsStorage.Load().RouterProfiles.Single(profile => profile.Id == migratedProfile.Id).UseRouterCredentialsForAdGuard,
+    "router-session authentication mode persists independently of the dedicated credential record");
+AppSettings noRememberSettings = profileSettingsStorage.Load();
+RouterProfile noRememberProfile = noRememberSettings.RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
+noRememberProfile.RememberAdGuardPassword = false;
+noRememberProfile.EncryptedAdGuardPassword = string.Empty;
+profileSettingsStorage.Save(noRememberSettings);
+RouterProfile noRememberReloaded = profileSettingsStorage.Load().RouterProfiles.Single(profile => profile.Id == migratedProfile.Id);
+Require(!noRememberReloaded.RememberAdGuardPassword && string.IsNullOrEmpty(noRememberReloaded.EncryptedAdGuardPassword),
+    "disabling dedicated AdGuard password remembrance removes only that profile's persisted credential");
+noRememberReloaded.RememberAdGuardPassword = true;
+noRememberReloaded.EncryptedAdGuardPassword = profileSettingsStorage.EncryptPassword("replacement-adguard-password-fixture");
+noRememberSettings = profileSettingsStorage.Load();
+noRememberSettings.RouterProfiles[0] = noRememberReloaded;
+profileSettingsStorage.Save(noRememberSettings);
 var profileService = new RouterProfileService(profileSettingsStorage);
 var activeRouterContext = new ActiveRouterContext(profileService);
 Require(activeRouterContext.CurrentProfileId == migratedProfile.Id && activeRouterContext.CurrentProfile.SshPort == 2222, "active router context resolves the migrated profile configuration");
@@ -965,10 +1043,23 @@ RouterProfile secondProfile = new()
     SshAuthenticationMethod = SshAuthenticationMethod.Password,
     EncryptedPassword = profileSettingsStorage.EncryptPassword("profile-b-password")
 };
+secondProfile.UseRouterCredentialsForAdGuard = false;
+secondProfile.AdGuardUsername = "router-b-adguard";
+secondProfile.EncryptedAdGuardPassword = profileSettingsStorage.EncryptPassword("router-b-adguard-password-fixture");
+secondProfile.RememberAdGuardPassword = true;
+migratedProfileSettingsAgain = profileSettingsStorage.Load();
 migratedProfileSettingsAgain.RouterProfiles.Add(secondProfile);
 profileSettingsStorage.Save(migratedProfileSettingsAgain);
 AppSettings isolatedProfiles = profileSettingsStorage.Load();
 Require(isolatedProfiles.RouterProfiles.Select(profile => profile.Id).Distinct().Count() == 2 && isolatedProfiles.RouterProfiles.Single(profile => profile.Id == secondProfile.Id).SshPort == 2202, "profiles retain isolated connection configuration");
+Require(profileService.SetActiveProfile(secondProfile.Id) &&
+        profileService.GetActiveProfile()!.AdGuardUsername == "router-b-adguard" &&
+        profileSettingsStorage.DecryptPassword(profileService.GetActiveProfile()!.EncryptedAdGuardPassword) == "router-b-adguard-password-fixture" &&
+        profileService.GetActiveProfile()!.RememberAdGuardPassword &&
+        profileService.SetActiveProfile(migratedProfile.Id) &&
+        profileService.GetActiveProfile()!.AdGuardUsername == "renamed-adguard-admin" &&
+        profileService.GetActiveProfile()!.RememberAdGuardPassword,
+    "router profile switching keeps dedicated AdGuard credentials and remembrance isolated");
 string profileSettingsJson = File.ReadAllText(Path.Combine(profileSettingsFolder, "settings.json"));
 Require(!profileSettingsJson.Contains("profile-password-fixture", StringComparison.Ordinal) && !profileSettingsJson.Contains("profile-passphrase-fixture", StringComparison.Ordinal) && !profileSettingsJson.Contains("profile-b-password", StringComparison.Ordinal) && !profileSettingsJson.Contains("adguard-password-fixture", StringComparison.Ordinal), "profile settings never serialize secrets as plain text");
 Require(!DiagnosticRedactor.RedactForExport("EncryptedAdGuardPassword=adguard-password-fixture").Contains("adguard-password-fixture", StringComparison.Ordinal),

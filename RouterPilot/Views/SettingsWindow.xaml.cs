@@ -83,6 +83,7 @@ namespace RouterPilot.Views
                         DedicatedAdGuardHttpCredentialsAcknowledged = existing.DedicatedAdGuardHttpCredentialsAcknowledged,
                         AdGuardUsername = existing.AdGuardUsername,
                         EncryptedAdGuardPassword = existing.EncryptedAdGuardPassword,
+                        RememberAdGuardPassword = existing.RememberAdGuardPassword,
                         TrustedSshHostFingerprints =
                             existing.TrustedSshHostFingerprints ??
                             new Dictionary<string, string>(

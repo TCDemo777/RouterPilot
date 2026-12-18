@@ -29,6 +29,9 @@ namespace RouterPilot.Services
                 string token = await GetAdminTokenAsync(cancellationToken).ConfigureAwait(false);
                 AdGuardControlResponse response = await RequestAdGuardControlAsync(
                     HttpMethod.Get, "status", token, cancellationToken: cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    _devLog?.Write(RouterPilotDevLogCategory.AdGuard, "AdGuardTest",
+                        $"Authentication rejected stage=AuthenticatedStatus status={(int)response.StatusCode}", RouterPilotDevLogLevel.Warn);
                 return response.IsSuccess
                     ? AdGuardConnectionTestResult.Connected
                     : response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
@@ -39,8 +42,11 @@ namespace RouterPilot.Services
             {
                 return AdGuardConnectionTestResult.Unavailable;
             }
-            catch (AdGuardAuthenticationException)
+            catch (AdGuardAuthenticationException exception)
             {
+                _devLog?.Write(RouterPilotDevLogCategory.AdGuard, "AdGuardTest",
+                    $"Authentication rejected stage={exception.Stage} status={(exception.StatusCode is null ? "none" : ((int)exception.StatusCode.Value).ToString())}",
+                    RouterPilotDevLogLevel.Warn);
                 return AdGuardConnectionTestResult.AuthenticationFailed;
             }
             catch (GLInetAuthenticationException)
@@ -277,12 +283,12 @@ namespace RouterPilot.Services
 
             lock (_adGuardCookieLock)
             {
-                if (_adGuardAuthentication.UseRouterCredentials)
-                {
-                    _adGuardCookies.SetCookies(
-                        _adGuardBaseUri,
-                        $"Admin-Token={token}; Path=/");
-                }
+                // GL.iNet's built-in AdGuard Home proxy expects its
+                // Admin-Token regardless of which configured credentials
+                // obtained the router session.
+                _adGuardCookies.SetCookies(
+                    _adGuardBaseUri,
+                    $"Admin-Token={token}; Path=/");
             }
 
             Uri url = new Uri(
@@ -2462,29 +2468,15 @@ namespace RouterPilot.Services
                     return cachedToken;
                 }
 
-                string token;
-                if (_adGuardAuthentication.UseRouterCredentials)
-                {
-                    Debug.WriteLine(
-                        "No cached GL.iNet Admin-Token is available. " +
-                        "Logging in automatically.");
+                Debug.WriteLine(
+                    "No cached GL.iNet Admin-Token is available. " +
+                    "Logging in automatically.");
 
-                    token = await _sessionService
-                        .GetAdminTokenAsync(cancellationToken);
-                }
-                else
-                {
-                    await AdGuardNativeSessionAuthenticator.LoginAsync(
-                        _adGuardClient,
-                        _adGuardAuthentication.Username,
-                        _adGuardAuthentication.Password,
-                        cancellationToken).ConfigureAwait(false);
-                    // This value is an internal request-generation marker,
-                    // not a credential. Native AdGuard auth uses the cookie
-                    // container, so a unique marker lets late 401 responses
-                    // be distinguished from a newly authenticated session.
-                    token = "native-session:" + Guid.NewGuid().ToString("N");
-                }
+                // The separately entered credentials select a separate
+                // GL.iNet session; they do not change the built-in AdGuard
+                // hosting location or its Admin-Token API contract.
+                string token = await _adGuardSessionService
+                    .GetAdminTokenAsync(cancellationToken);
 
                 if (string.IsNullOrWhiteSpace(
                         token))
@@ -2496,8 +2488,8 @@ namespace RouterPilot.Services
                 _adminToken.Set(token);
 
                 Debug.WriteLine(_adGuardAuthentication.UseRouterCredentials
-                    ? "GL.iNet Admin-Token obtained successfully."
-                    : "AdGuard Home native session obtained successfully.");
+                    ? "GL.iNet Admin-Token obtained using router credentials."
+                    : "GL.iNet Admin-Token obtained using dedicated AdGuard credentials.");
 
                 return token;
             }
@@ -2515,19 +2507,7 @@ namespace RouterPilot.Services
                 if (!_adminToken.TryInvalidate(rejectedToken))
                     return;
 
-                if (_adGuardAuthentication.UseRouterCredentials)
-                {
-                    _sessionService.InvalidateSession();
-                }
-                else
-                {
-                    lock (_adGuardCookieLock)
-                    {
-                        _adGuardCookies.SetCookies(
-                            _adGuardBaseUri,
-                            "session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
-                    }
-                }
+                _adGuardSessionService.InvalidateSession();
             }
             finally
             {

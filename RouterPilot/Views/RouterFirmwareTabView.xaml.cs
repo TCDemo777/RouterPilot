@@ -17,7 +17,10 @@ public partial class RouterFirmwareTabView : UserControl
         _viewModel = ((App)Application.Current).Services.GetRequiredService<MaintenanceViewModel>();
         _viewModel.AttachDashboard(((App)Application.Current).Services.GetRequiredService<DashboardViewModel>());
         DataContext = _viewModel;
+        Loaded += RouterFirmwareTabView_Loaded;
     }
+
+    private async void RouterFirmwareTabView_Loaded(object sender, RoutedEventArgs e) => await _viewModel.CheckFirmwareAutomaticallyAsync();
 
     private async void CheckFirmware_Click(object sender, RoutedEventArgs e) => await _viewModel.CheckFirmwareAsync();
 

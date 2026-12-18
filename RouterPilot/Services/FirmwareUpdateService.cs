@@ -9,7 +9,7 @@ namespace RouterPilot.Services;
 
 public sealed class FirmwareUpdateService : INotifyPropertyChanged
 {
-    private static readonly TimeSpan AutomaticCheckInterval = TimeSpan.FromHours(12);
+    private static readonly TimeSpan AutomaticCheckInterval = TimeSpan.FromHours(24);
     private readonly SettingsService _settingsService;
     private readonly IRouterManagerProvider _routerManagerProvider;
     private readonly NotificationService _notificationService;

@@ -205,6 +205,34 @@ static class Program
 
     static async Task VerifyAdGuardAuthenticationRecoveryStateAsync()
     {
+        AdGuardAuthenticationConfiguration routerCredentials =
+            AdGuardAuthenticationConfiguration.RouterCredentials;
+        AdGuardAuthenticationConfiguration dedicatedCredentials =
+            new(false, "fixture-user", "fixture-password");
+        Assert(routerCredentials.UseRouterCredentials,
+            "built-in AdGuard router-credential mode remains explicit");
+        Assert(!dedicatedCredentials.UseRouterCredentials,
+            "built-in AdGuard dedicated-credential mode remains explicit");
+
+        string routerManagerSource = File.ReadAllText(Path.Combine(
+            Directory.GetCurrentDirectory(), "RouterPilot", "Services", "RouterManager.AdGuard.cs"));
+        Assert(routerManagerSource.Contains("_adGuardSessionService", StringComparison.Ordinal) &&
+               routerManagerSource.Contains(".GetAdminTokenAsync(cancellationToken)", StringComparison.Ordinal) &&
+               routerManagerSource.Contains("Admin-Token={token}; Path=/", StringComparison.Ordinal) &&
+               !routerManagerSource.Contains("AdGuardNativeSessionAuthenticator.LoginAsync", StringComparison.Ordinal),
+            "both built-in credential modes use the GL.iNet Admin-Token API path");
+
+        string settingsXaml = File.ReadAllText(Path.Combine(
+            Directory.GetCurrentDirectory(), "RouterPilot", "Views", "SettingsView.xaml"));
+        string settingsCode = File.ReadAllText(Path.Combine(
+            Directory.GetCurrentDirectory(), "RouterPilot", "Views", "SettingsView.xaml.cs"));
+        Assert(settingsXaml.Contains("ShowAdGuardPasswordCheckBox", StringComparison.Ordinal) &&
+               settingsXaml.Contains("RememberAdGuardPassword", StringComparison.Ordinal) &&
+               settingsXaml.Contains("Remember password securely for this Windows user", StringComparison.Ordinal) &&
+               settingsCode.Contains("ShowAdGuardPasswordCheckBox_Changed", StringComparison.Ordinal) &&
+               settingsCode.Contains("ShowAdGuardPasswordCheckBox.IsChecked = false", StringComparison.Ordinal),
+            "dedicated AdGuard credentials use the router-password presentation and reset password visibility");
+
         var token = new AdGuardTokenState();
         token.Set("session-a");
         Assert(token.TryInvalidate("session-a"), "rejected cached token invalidated");

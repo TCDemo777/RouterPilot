@@ -170,6 +170,7 @@ public sealed class SettingsService
         settings.DedicatedAdGuardHttpCredentialsAcknowledged = profile.DedicatedAdGuardHttpCredentialsAcknowledged;
         settings.AdGuardUsername = profile.AdGuardUsername;
         settings.EncryptedAdGuardPassword = profile.EncryptedAdGuardPassword;
+        settings.RememberAdGuardPassword = profile.RememberAdGuardPassword;
         settings.Username = profile.Username;
         settings.EncryptedPassword = profile.EncryptedPassword;
         settings.RememberPassword = profile.RememberPassword;
@@ -198,6 +199,7 @@ public sealed class SettingsService
         profile.DedicatedAdGuardHttpCredentialsAcknowledged = settings.DedicatedAdGuardHttpCredentialsAcknowledged;
         profile.AdGuardUsername = settings.AdGuardUsername;
         profile.EncryptedAdGuardPassword = settings.EncryptedAdGuardPassword;
+        profile.RememberAdGuardPassword = settings.RememberAdGuardPassword;
         profile.Username = settings.Username;
         profile.EncryptedPassword = settings.EncryptedPassword;
         profile.RememberPassword = settings.RememberPassword;
@@ -269,6 +271,7 @@ public sealed class SettingsService
                 DedicatedAdGuardHttpCredentialsAcknowledged = settings.DedicatedAdGuardHttpCredentialsAcknowledged,
                 AdGuardUsername = settings.AdGuardUsername,
                 EncryptedAdGuardPassword = settings.EncryptedAdGuardPassword,
+                RememberAdGuardPassword = settings.RememberAdGuardPassword,
                 Username = settings.Username,
                 EncryptedPassword = settings.EncryptedPassword,
                 RememberPassword = settings.RememberPassword,

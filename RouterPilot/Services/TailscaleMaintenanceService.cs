@@ -10,6 +10,7 @@ namespace RouterPilot.Services;
 /// <summary>Compares router-authoritative Tailscale versions with both official and Admon updater releases.</summary>
 public sealed class TailscaleMaintenanceService
 {
+    private static readonly TimeSpan AutomaticCheckInterval = TimeSpan.FromHours(24);
     private static readonly Uri ReleasesUri = new("https://api.github.com/repos/tailscale/tailscale/releases?per_page=20");
     private static readonly Uri CommunityVersionUri = new("https://app.gl-i.net/tailscale/releases/latest/version.txt");
     private readonly ITailscaleStatusService _tailscaleStatusService;
@@ -43,6 +44,16 @@ public sealed class TailscaleMaintenanceService
 
     public async Task CheckAsync(CancellationToken cancellationToken = default) =>
         await CheckCoreAsync(updaterWasRun: false, commandReportedSuccess: null, cancellationToken);
+
+    /// <summary>Refreshes the read-only version information no more than once per day.</summary>
+    public Task CheckAutomaticallyAsync(CancellationToken cancellationToken = default)
+    {
+        if (Current.CheckedAt is { } checkedAt &&
+            DateTimeOffset.UtcNow - checkedAt < AutomaticCheckInterval)
+            return Task.CompletedTask;
+
+        return CheckAsync(cancellationToken);
+    }
 
     /// <summary>Refreshes authoritative versions after the interactive updater exits; never starts or repeats the update.</summary>
     public async Task CheckAfterUpdaterAsync(bool? commandReportedSuccess, CancellationToken cancellationToken = default)

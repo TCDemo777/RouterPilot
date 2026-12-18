@@ -1,9 +1,10 @@
 namespace RouterPilot.Models;
 
 /// <summary>
-/// The single authentication choice used by every AdGuard Home control API
-/// operation for one router profile.  The dedicated password only exists in
-/// memory after the profile has been decrypted by the settings service.
+/// The credential choice used to obtain the GL.iNet Admin-Token for every
+/// built-in AdGuard Home control API operation in one router profile. The
+/// dedicated password only exists in memory after settings decryption; it
+/// selects a separate GL.iNet session and never changes the service host.
 /// </summary>
 public sealed record AdGuardAuthenticationConfiguration(
     bool UseRouterCredentials,

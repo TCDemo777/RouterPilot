@@ -642,6 +642,14 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnFirmwarePropertiesChanged();
     }
 
+    public async Task CheckFirmwareAutomaticallyAsync()
+    {
+        if (!CanCheckFirmware) return;
+        await _firmwareUpdateService.CheckAutomaticallyAsync(
+            await _routerManagerProvider.GetRouterManagerAsync(), CancellationToken.None);
+        OnFirmwarePropertiesChanged();
+    }
+
     public async Task CheckAdGuardHomeAsync()
     {
         if (!CanCheckAdGuardHome) return;
@@ -713,6 +721,13 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     {
         if (!CanCheckTailscale) return;
         await _tailscaleMaintenanceService.CheckAsync();
+        OnTailscaleMaintenanceChanged();
+    }
+
+    public async Task CheckTailscaleAutomaticallyAsync()
+    {
+        if (!CanCheckTailscale) return;
+        await _tailscaleMaintenanceService.CheckAutomaticallyAsync(CancellationToken.None);
         OnTailscaleMaintenanceChanged();
     }
 

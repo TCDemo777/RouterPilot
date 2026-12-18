@@ -130,6 +130,10 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
                             settings.AdGuardUsername.Trim(),
                             _settingsService.DecryptPassword(settings.EncryptedAdGuardPassword))
                         : new AdGuardAuthenticationConfiguration(false, string.Empty, string.Empty, false);
+            _devLog?.Write(RouterPilotDevLogCategory.AdGuard,
+                "AdGuardAuth",
+                $"Authentication mode={(settings.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedRouterSession")}; dedicatedCredentialSaved={!string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword)}; dedicatedCredentialDecrypted={!string.IsNullOrEmpty(adGuardAuthentication.Password)}; transport={((settings.UseAdGuardHttps ? "HTTPS" : "HTTP"))}; port={settings.AdGuardPort}",
+                RouterPilotDevLogLevel.Info);
             var sshSettings = new SshConnectionSettings
             {
                 Host = RouterConnectionOptions.NormaliseHost(settings.RouterHost),
@@ -173,6 +177,34 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
             return;
 
         Interlocked.Increment(ref _invalidationVersion);
+    }
+
+    public RouterManager CreateTransientAdGuardTestManager(
+        RouterProfile profile,
+        string routerPassword,
+        string dedicatedAdGuardPassword)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        bool acknowledged = AdGuardCredentialTransportPolicy.IsAcknowledgementValid(
+            profile.DedicatedAdGuardHttpCredentialsAcknowledged,
+            profile.UseRouterCredentialsForAdGuard,
+            profile.UseAdGuardHttps);
+        AdGuardAuthenticationConfiguration auth = profile.UseRouterCredentialsForAdGuard
+            ? AdGuardAuthenticationConfiguration.RouterCredentials
+            : new AdGuardAuthenticationConfiguration(false, profile.AdGuardUsername.Trim(), dedicatedAdGuardPassword, acknowledged);
+        var ssh = new SshConnectionSettings
+        {
+            Host = RouterConnectionOptions.NormaliseHost(profile.RouterHost), Port = profile.SshPort,
+            Username = profile.Username.Trim(), AuthenticationMethod = profile.SshAuthenticationMethod,
+            Password = routerPassword, PrivateKeyPath = profile.PrivateKeyPath,
+            PrivateKeyPassphrase = profile.SshAuthenticationMethod == SshAuthenticationMethod.PrivateKey
+                ? _settingsService.DecryptPassword(profile.EncryptedPrivateKeyPassphrase) : string.Empty
+        };
+        _devLog?.Write(RouterPilotDevLogCategory.AdGuard, "AdGuardTest",
+            $"Creating isolated test context mode={(profile.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedRouterSession")} transport={(profile.UseAdGuardHttps ? "HTTPS" : "HTTP")} port={profile.AdGuardPort}", RouterPilotDevLogLevel.Info);
+        return new RouterManager(profile.RouterHost, profile.Username, routerPassword, ssh,
+            _sshConnectionFactory, _hostKeyTrustService, _certificateTrustService,
+            profile.AdGuardPort, profile.UseAdGuardHttps, _adGuardTransportSecurity, auth, _devLog);
     }
 
     public async Task ResetAsync(CancellationToken cancellationToken = default)

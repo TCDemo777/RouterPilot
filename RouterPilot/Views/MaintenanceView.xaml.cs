@@ -47,6 +47,8 @@ public partial class MaintenanceView : UserControl
             return;
         _selectedTab = tab;
         ApplyMaintenanceTab(tab);
+        if (tab == MaintenanceTab.Tailscale && DataContext is MaintenanceViewModel viewModel)
+            _ = viewModel.CheckTailscaleAutomaticallyAsync();
     }
 
     private void ApplyMaintenanceTab(MaintenanceTab tab)

@@ -623,6 +623,9 @@ sealed class ThrowingRouterManagerProvider : IRouterManagerProvider
     public Task<RouterManager> GetRouterManagerAsync(CancellationToken cancellationToken = default) =>
         Task.FromException<RouterManager>(CreateReadFailure());
 
+    public RouterManager CreateTransientAdGuardTestManager(RouterProfile profile, string routerPassword, string dedicatedAdGuardPassword) =>
+        throw CreateReadFailure();
+
     public void Invalidate() { }
     public Task ResetAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -22,6 +22,11 @@ namespace RouterPilot.Services
     {
         private readonly GLInetSshService _ssh;
         private readonly GLInetSessionService _sessionService;
+        // AdGuard Home built into a GL.iNet router is fronted by the router's
+        // Admin-Token authentication.  This may be a second session when the
+        // profile intentionally supplies credentials other than the router's
+        // general RouterPilot credentials.
+        private readonly GLInetSessionService _adGuardSessionService;
         private readonly string _routerIp;
         private readonly RouterInfoService _routerInfo;
         private readonly NetworkService _network;
@@ -34,6 +39,7 @@ namespace RouterPilot.Services
         private readonly Uri _adGuardBaseUri;
         private readonly AdGuardTransportSecurityService _adGuardTransportSecurity;
         private readonly AdGuardAuthenticationConfiguration _adGuardAuthentication;
+        private readonly IRouterPilotDevLog? _devLog;
         private readonly object _adGuardCookieLock = new();
         private bool _disposed;
         private IReadOnlyList<DhcpConfigurationInfo>? _dhcpConfigurationCache;
@@ -97,6 +103,7 @@ namespace RouterPilot.Services
                     nameof(adGuardTransportSecurity));
             _adGuardAuthentication = adGuardAuthentication ??
                 AdGuardAuthenticationConfiguration.RouterCredentials;
+            _devLog = devLog;
 
             _ssh = new GLInetSshService(sshSettings, sshConnectionFactory, hostKeyTrustService);
 
@@ -105,6 +112,15 @@ namespace RouterPilot.Services
                     _routerIp,
                     username,
                     password,
+                    certificateTrustService,
+                    devLog);
+
+            _adGuardSessionService = _adGuardAuthentication.UseRouterCredentials
+                ? _sessionService
+                : new GLInetSessionService(
+                    _routerIp,
+                    _adGuardAuthentication.Username,
+                    _adGuardAuthentication.Password,
                     certificateTrustService,
                     devLog);
 
@@ -2309,6 +2325,12 @@ namespace RouterPilot.Services
             if (_sessionService is IDisposable sessionDisposable)
             {
                 sessionDisposable.Dispose();
+            }
+
+            if (!ReferenceEquals(_adGuardSessionService, _sessionService) &&
+                _adGuardSessionService is IDisposable adGuardSessionDisposable)
+            {
+                adGuardSessionDisposable.Dispose();
             }
 
             if (_ssh is IDisposable sshDisposable)

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
 using System.Threading.Tasks;
 using RouterPilot.Configuration;
@@ -22,6 +24,7 @@ namespace RouterPilot.ViewModels
         private readonly DashboardViewModel _dashboard;
         private readonly IRouterProfileService _profiles;
         private readonly TemperatureDisplayService _temperatureDisplay;
+        private readonly IRouterPilotDevLog _devLog;
         public AdGuardAvailabilityService AdGuardAvailability { get; }
         public AdGuardTransportSecurityService AdGuardTransportSecurity { get; }
         public ObservableCollection<DashboardCardPreference> DashboardCards => _dashboardPreferences.Cards;
@@ -58,7 +61,7 @@ namespace RouterPilot.ViewModels
         private string _adGuardUsername = "";
         private string _adGuardPassword = "";
         private bool _adGuardPasswordChanged;
-        private bool _hasStoredAdGuardPassword;
+        private bool _rememberAdGuardPassword = true;
         private bool _isTestingAdGuardConnection;
         private bool _includeAdGuardHomeInRouterHealth;
         private int _sshPort = 22;
@@ -306,7 +309,6 @@ namespace RouterPilot.ViewModels
             set { if (SetProperty(ref _adGuardUsername, value)) MarkChanged(); }
         }
 
-        // Never populated from persistent storage.  The view owns its PasswordBox.
         public string AdGuardPassword
         {
             get => _adGuardPassword;
@@ -315,13 +317,20 @@ namespace RouterPilot.ViewModels
                 if (SetProperty(ref _adGuardPassword, value))
                 {
                     _adGuardPasswordChanged = true;
-                    OnPropertyChanged(nameof(HasStoredAdGuardPassword));
                     MarkChanged();
                 }
             }
         }
 
-        public bool HasStoredAdGuardPassword => _hasStoredAdGuardPassword && !_adGuardPasswordChanged;
+        public bool RememberAdGuardPassword
+        {
+            get => _rememberAdGuardPassword;
+            set
+            {
+                if (SetProperty(ref _rememberAdGuardPassword, value))
+                    MarkChanged();
+            }
+        }
 
         public bool IsTestingAdGuardConnection
         {
@@ -393,7 +402,8 @@ namespace RouterPilot.ViewModels
             DashboardPreferencesService dashboardPreferences,
             DashboardViewModel dashboard,
             IRouterProfileService profiles,
-            TemperatureDisplayService temperatureDisplay)
+            TemperatureDisplayService temperatureDisplay,
+            IRouterPilotDevLog devLog)
         {
             _settingsService = settingsService;
             _routerManagerProvider = routerManagerProvider;
@@ -405,6 +415,7 @@ namespace RouterPilot.ViewModels
             _dashboard = dashboard;
             _profiles = profiles;
             _temperatureDisplay = temperatureDisplay;
+            _devLog = devLog;
             _notificationService.PropertyChanged += (_, _) => RefreshNotificationSummary();
             AdGuardTransportSecurity.PropertyChanged +=
                 (_, _) => RefreshAdGuardTransportStatus();
@@ -447,11 +458,13 @@ namespace RouterPilot.ViewModels
                 OnPropertyChanged(nameof(UseRouterCredentialsForAdGuard));
                 OnPropertyChanged(nameof(UsesDedicatedAdGuardCredentials));
                 AdGuardUsername = settings.AdGuardUsername;
-                _adGuardPassword = string.Empty;
+                _rememberAdGuardPassword = settings.RememberAdGuardPassword;
+                OnPropertyChanged(nameof(RememberAdGuardPassword));
+                _adGuardPassword = settings.RememberAdGuardPassword
+                    ? _settingsService.DecryptPassword(settings.EncryptedAdGuardPassword)
+                    : string.Empty;
                 _adGuardPasswordChanged = false;
-                _hasStoredAdGuardPassword = !string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword);
                 OnPropertyChanged(nameof(AdGuardPassword));
-                OnPropertyChanged(nameof(HasStoredAdGuardPassword));
                 OnPropertyChanged(nameof(IsAdGuardHttpConfigured));
                 HasUnsavedChanges = false;
                 StatusMessage = "Router settings reloaded for the active router.";
@@ -523,11 +536,13 @@ namespace RouterPilot.ViewModels
                 OnPropertyChanged(nameof(UseRouterCredentialsForAdGuard));
                 OnPropertyChanged(nameof(UsesDedicatedAdGuardCredentials));
                 AdGuardUsername = settings.AdGuardUsername;
-                _adGuardPassword = string.Empty;
+                _rememberAdGuardPassword = settings.RememberAdGuardPassword;
+                OnPropertyChanged(nameof(RememberAdGuardPassword));
+                _adGuardPassword = settings.RememberAdGuardPassword
+                    ? _settingsService.DecryptPassword(settings.EncryptedAdGuardPassword)
+                    : string.Empty;
                 _adGuardPasswordChanged = false;
-                _hasStoredAdGuardPassword = !string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword);
                 OnPropertyChanged(nameof(AdGuardPassword));
-                OnPropertyChanged(nameof(HasStoredAdGuardPassword));
                 IncludeAdGuardHomeInRouterHealth = settings.IncludeAdGuardHomeInRouterHealth ?? false;
                 _dashboard.IncludeAdGuardHomeInRouterHealth = IncludeAdGuardHomeInRouterHealth;
                 OnPropertyChanged(nameof(IsAdGuardHttpConfigured));
@@ -600,11 +615,12 @@ namespace RouterPilot.ViewModels
                                 UseRouterCredentialsForAdGuard,
                                 _useAdGuardHttps) && _dedicatedAdGuardHttpCredentialsAcknowledged,
                         AdGuardUsername = AdGuardUsername.Trim(),
-                        EncryptedAdGuardPassword = UseRouterCredentialsForAdGuard
-                            ? existing.EncryptedAdGuardPassword
-                            : _adGuardPasswordChanged
-                                ? _settingsService.EncryptPassword(AdGuardPassword)
-                                : existing.EncryptedAdGuardPassword,
+                        RememberAdGuardPassword = RememberAdGuardPassword,
+                        EncryptedAdGuardPassword = RememberAdGuardPassword
+                            ? string.IsNullOrEmpty(AdGuardPassword)
+                                ? existing.EncryptedAdGuardPassword
+                                : _settingsService.EncryptPassword(AdGuardPassword)
+                            : string.Empty,
                         TrustedSshHostFingerprints =
                             existing.TrustedSshHostFingerprints ??
                             new Dictionary<string, string>(
@@ -674,14 +690,16 @@ namespace RouterPilot.ViewModels
 
                 _settingsService.Save(
                     settings);
+                if (!UseRouterCredentialsForAdGuard)
+                {
+                    string expected = RememberAdGuardPassword ? AdGuardPassword : string.Empty;
+                    string reloaded = _settingsService.DecryptPassword(_settingsService.Load().EncryptedAdGuardPassword);
+                    _devLog.Write(RouterPilotDevLogCategory.AdGuard, "AdGuardPersistence",
+                        $"Dedicated credential save remember={RememberAdGuardPassword} inputPresent={!string.IsNullOrEmpty(expected)} encryptedPresent={!string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword)} reloadPresent={!string.IsNullOrEmpty(reloaded)} roundTripMatchesInput={SecretsMatch(expected, reloaded)}", RouterPilotDevLogLevel.Info);
+                }
                 _dashboard.IncludeAdGuardHomeInRouterHealth = IncludeAdGuardHomeInRouterHealth;
                 _routerManagerProvider.Invalidate();
                 _adGuardPasswordChanged = false;
-                _hasStoredAdGuardPassword = !UseRouterCredentialsForAdGuard &&
-                    !string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword);
-                _adGuardPassword = string.Empty;
-                OnPropertyChanged(nameof(AdGuardPassword));
-                OnPropertyChanged(nameof(HasStoredAdGuardPassword));
 
                 HasUnsavedChanges =
                     false;
@@ -738,17 +756,15 @@ namespace RouterPilot.ViewModels
             try
             {
                 AdGuardConnectionTestResult result;
-                if (UseRouterCredentialsForAdGuard)
+                string testPassword = _adGuardPasswordChanged || !string.IsNullOrEmpty(AdGuardPassword)
+                    ? AdGuardPassword
+                    : _settingsService.DecryptPassword(_settingsService.Load().EncryptedAdGuardPassword);
+                if (!UseRouterCredentialsForAdGuard)
                 {
-                    RouterManager router = await _routerManagerProvider.GetRouterManagerAsync();
-                    result = await router.TestAdGuardConnectionAsync();
-                }
-                else
-                {
-                    string testPassword = _adGuardPasswordChanged
-                        ? AdGuardPassword
-                        : _settingsService.DecryptPassword(
-                            _settingsService.Load().EncryptedAdGuardPassword);
+                    _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                        "AdGuardTest",
+                        $"Dedicated GL.iNet session selected; inputPasswordPresent={_adGuardPasswordChanged && !string.IsNullOrEmpty(AdGuardPassword)} storedCredentialSelected={!_adGuardPasswordChanged} decryptedCredentialPresent={!string.IsNullOrEmpty(testPassword)} transport={(_useAdGuardHttps ? "HTTPS" : "HTTP")}",
+                        RouterPilotDevLogLevel.Info);
                     if (string.IsNullOrWhiteSpace(AdGuardUsername) ||
                         string.IsNullOrEmpty(testPassword))
                     {
@@ -756,21 +772,19 @@ namespace RouterPilot.ViewModels
                         return;
                     }
 
-                    RouterProfile? profile = _profiles.GetActiveProfile();
-                    if (profile is null)
-                    {
-                        StatusMessage = "No active router profile is available.";
-                        return;
-                    }
-
-                    Uri endpoint = new UriBuilder(
-                        _useAdGuardHttps ? Uri.UriSchemeHttps : Uri.UriSchemeHttp,
-                        RouterConnectionOptions.NormaliseHost(RouterIp),
-                        profile.AdGuardPort,
-                        "/").Uri;
-                    result = await AdGuardNativeSessionAuthenticator.TestConnectionAsync(
-                        endpoint, AdGuardUsername.Trim(), testPassword, CancellationToken.None);
                 }
+                RouterProfile? profile = _profiles.GetActiveProfile();
+                if (profile is null) { StatusMessage = "No active router profile is available."; return; }
+                RouterProfile testProfile = profile.Clone();
+                testProfile.RouterHost = RouterConnectionOptions.NormaliseHost(RouterIp);
+                testProfile.Username = Username.Trim();
+                testProfile.UseAdGuardHttps = _useAdGuardHttps;
+                testProfile.UseRouterCredentialsForAdGuard = UseRouterCredentialsForAdGuard;
+                testProfile.AdGuardUsername = AdGuardUsername.Trim();
+                testProfile.DedicatedAdGuardHttpCredentialsAcknowledged = _dedicatedAdGuardHttpCredentialsAcknowledged;
+                using RouterManager router = _routerManagerProvider.CreateTransientAdGuardTestManager(
+                    testProfile, Password, testPassword);
+                result = await router.TestAdGuardConnectionAsync();
 
                 StatusMessage = result switch
                 {
@@ -778,6 +792,10 @@ namespace RouterPilot.ViewModels
                     AdGuardConnectionTestResult.AuthenticationFailed => "AdGuard Home authentication failed.",
                     _ => "AdGuard Home is unavailable."
                 };
+                _devLog.Write(RouterPilotDevLogCategory.AdGuard,
+                    "AdGuardTest",
+                    $"AdGuard connection test completed result={result}",
+                    result == AdGuardConnectionTestResult.Connected ? RouterPilotDevLogLevel.Info : RouterPilotDevLogLevel.Warn);
             }
             catch (Exception ex)
             {
@@ -884,7 +902,7 @@ namespace RouterPilot.ViewModels
 
             if (!UseRouterCredentialsForAdGuard &&
                 (string.IsNullOrWhiteSpace(AdGuardUsername) ||
-                 (!_hasStoredAdGuardPassword && string.IsNullOrEmpty(AdGuardPassword))))
+                 string.IsNullOrEmpty(AdGuardPassword)))
             {
                 return "Enter AdGuard Home username and password, or use the router login credentials.";
             }
@@ -904,6 +922,14 @@ namespace RouterPilot.ViewModels
 
             StatusMessage =
                 "You have unsaved changes.";
+        }
+
+        private static bool SecretsMatch(string left, string right)
+        {
+            byte[] leftBytes = Encoding.UTF8.GetBytes(left);
+            byte[] rightBytes = Encoding.UTF8.GetBytes(right);
+            try { return CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes); }
+            finally { CryptographicOperations.ZeroMemory(leftBytes); CryptographicOperations.ZeroMemory(rightBytes); }
         }
     }
 }

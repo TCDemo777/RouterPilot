@@ -37,6 +37,7 @@ namespace RouterPilot.Views
         private const string VpnFreshnessSource = "VPN";
         private const string TrafficFreshnessSource = "Network traffic";
         private static readonly TimeSpan InternetInstabilityWindow = TimeSpan.FromHours(1);
+        private static readonly TimeSpan StaleWarningDebounce = TimeSpan.FromSeconds(8);
         private const int InternetInstabilityThreshold = 3;
 
         private readonly DashboardViewModel _viewModel;
@@ -68,6 +69,7 @@ namespace RouterPilot.Views
         private bool _refreshInProgress;
         private bool _trafficRefreshInProgress;
         private bool _initialFirmwareCheckScheduled;
+        private CancellationTokenSource? _automaticMaintenanceChecksCancellation;
         private readonly IRouterManagerProvider _routerManagerProvider;
         private readonly IRouterPilotDevLog _devLog;
         private readonly ProtectionViewModel _protectionViewModel;
@@ -86,6 +88,8 @@ namespace RouterPilot.Views
         private bool? _observedInternetState;
         private bool _vpnStateObserved;
         private bool _automaticUpdateCheckStarted;
+        private CancellationTokenSource? _staleWarningDebounce;
+        private bool _staleWarningVisible;
         private bool _adGuardConnectionAttemptLogged;
         private bool _adGuardUnavailableLogged;
         private bool _adGuardAuthenticationFailureLogged;
@@ -377,7 +381,7 @@ namespace RouterPilot.Views
                 _viewModel.RouterArchitecture =
                     info.Architecture;
 
-                ScheduleInitialFirmwareCheck(router, routerSession);
+                ScheduleAutomaticMaintenanceChecks(routerSession);
 
                 _viewModel.Uptime =
                     info.Uptime;
@@ -556,18 +560,36 @@ namespace RouterPilot.Views
             }
         }
 
-        private void ScheduleInitialFirmwareCheck(RouterManager router, long routerSession)
+        private void ScheduleAutomaticMaintenanceChecks(long routerSession)
         {
             if (_initialFirmwareCheckScheduled)
                 return;
 
             _initialFirmwareCheckScheduled = true;
-            _ = Dispatcher.InvokeAsync(async () =>
+            _automaticMaintenanceChecksCancellation?.Cancel();
+            _automaticMaintenanceChecksCancellation?.Dispose();
+            var cancellation = _automaticMaintenanceChecksCancellation = new CancellationTokenSource();
+            _ = RunAutomaticMaintenanceChecksAsync(routerSession, cancellation.Token);
+        }
+
+        private async Task RunAutomaticMaintenanceChecksAsync(long routerSession, CancellationToken cancellationToken)
+        {
+            try
             {
                 await Task.Delay(TimeSpan.FromSeconds(20));
-                if (IsLoaded && IsCurrentRouterSession(routerSession) && _viewModel.RouterConnected)
-                    await _firmwareUpdateService.CheckAutomaticallyAsync(router);
-            });
+                while (!cancellationToken.IsCancellationRequested && IsLoaded &&
+                    IsCurrentRouterSession(routerSession) && _viewModel.RouterConnected)
+                {
+                    await _maintenanceViewModel.CheckFirmwareAutomaticallyAsync();
+                    await _maintenanceViewModel.CheckTailscaleAutomaticallyAsync();
+                    await Task.Delay(TimeSpan.FromHours(24), cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"Automatic maintenance check failed: {exception.GetType().Name}");
+            }
         }
 
         private void UpdateFirmwareHealthState()
@@ -867,6 +889,7 @@ namespace RouterPilot.Views
         private void RouterSwitchCoordinator_Switched(object? sender, RouterProfile profile)
         {
             _ = CancelAdGuardRecoveryAsync();
+            CancelStaleWarningDebounce();
             // Switches may originate from a modal saved-router window. Marshal
             // the UI reset, then wait for any old dashboard operation to leave
             // its usage gate before starting the normal one-shot refresh path.
@@ -892,6 +915,16 @@ namespace RouterPilot.Views
                     _viewModel.HeaderRouterConnecting = false;
                 }
             });
+        }
+
+        private void CancelStaleWarningDebounce()
+        {
+            CancellationTokenSource? debounce = _staleWarningDebounce;
+            _staleWarningDebounce = null;
+            _staleWarningVisible = false;
+            if (debounce is null) return;
+            debounce.Cancel();
+            debounce.Dispose();
         }
 
         private bool IsCurrentRouterSession(long routerSession) => _activeRouter.Version == routerSession;
@@ -1176,7 +1209,8 @@ namespace RouterPilot.Views
                 traffic.Value.PeakUploadMbps,
                 traffic.Value.AverageDownloadMbps,
                 traffic.Value.AverageUploadMbps,
-                snapshot.InterfaceName);
+                snapshot.InterfaceName,
+                snapshot.CapturedAtUtc);
             _metricHistoryService.RecordMetric(MetricKind.WanDownloadMbps, traffic.Value.DownloadMbps, snapshot.CapturedAtUtc);
             _metricHistoryService.RecordMetric(MetricKind.WanUploadMbps, traffic.Value.UploadMbps, snapshot.CapturedAtUtc);
         }
@@ -2024,6 +2058,10 @@ namespace RouterPilot.Views
         protected override async void OnClosed(
             EventArgs e)
         {
+            _automaticMaintenanceChecksCancellation?.Cancel();
+            _automaticMaintenanceChecksCancellation?.Dispose();
+            _automaticMaintenanceChecksCancellation = null;
+            CancelStaleWarningDebounce();
             await PrepareForShutdownAsync();
 
             ProtectionStateNotifier.StateChanged -=
@@ -2389,13 +2427,39 @@ namespace RouterPilot.Views
             void Apply()
             {
                 IReadOnlyList<DataFreshnessInfo> sources = _dataFreshnessService.GetAll();
-                DataFreshnessState state = sources.Any(source => source.State == DataFreshnessState.Stale)
+                DataFreshnessInfo[] staleSources = sources.Where(source => source.State == DataFreshnessState.Stale).ToArray();
+                DataFreshnessState state = staleSources.Length > 0
                     ? DataFreshnessState.Stale
                     : _viewModel.IsDashboardRefreshing
                         ? DataFreshnessState.Loading
                         : sources.Count == 0 || sources.Any(source => source.State is DataFreshnessState.Unavailable or DataFreshnessState.Loading)
                             ? DataFreshnessState.Unavailable
                             : DataFreshnessState.Fresh;
+
+                if (state == DataFreshnessState.Stale)
+                {
+                    if (!_staleWarningVisible && _staleWarningDebounce is null)
+                    {
+                        var debounce = new CancellationTokenSource();
+                        _staleWarningDebounce = debounce;
+                        _ = ShowStaleWarningAfterDebounceAsync(debounce);
+                    }
+                    if (_staleWarningVisible)
+                        state = DataFreshnessState.Stale;
+                    else
+                        state = _viewModel.IsDashboardRefreshing ? DataFreshnessState.Loading : DataFreshnessState.Fresh;
+                }
+                else
+                {
+                    CancellationTokenSource? debounce = _staleWarningDebounce;
+                    _staleWarningDebounce = null;
+                    _staleWarningVisible = false;
+                    if (debounce is not null)
+                    {
+                        debounce.Cancel();
+                        debounce.Dispose();
+                    }
+                }
 
                 _viewModel.DataFreshnessFooter = state switch
                 {
@@ -2414,11 +2478,40 @@ namespace RouterPilot.Views
                     ? "No subsystem refresh results have been recorded."
                     : string.Join(Environment.NewLine, sources.Select(source =>
                         $"{source.Source}: {source.State}" + (source.LastSuccessUtc is DateTimeOffset success
-                            ? $" · updated {FormatFreshnessAge(success)}{(FormatFreshnessAge(success) == "just now" ? string.Empty : " ago")}"
-                            : string.Empty)));
+                            ? $" · last successful refresh {success.ToLocalTime():dd MMM yyyy HH:mm:ss} ({FormatFreshnessAge(success)}{(FormatFreshnessAge(success) == "just now" ? string.Empty : " ago")})"
+                            : " · no successful refresh yet")));
                 if (_healthSourcesReady) EvaluateNetworkHealth();
             }
             if (Dispatcher.CheckAccess()) Apply(); else _ = Dispatcher.InvokeAsync(Apply);
+        }
+
+        private async Task ShowStaleWarningAfterDebounceAsync(CancellationTokenSource debounce)
+        {
+            try
+            {
+                await Task.Delay(StaleWarningDebounce, debounce.Token);
+                if (Dispatcher.HasShutdownStarted) return;
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!ReferenceEquals(_staleWarningDebounce, debounce)) return;
+                    if (!_dataFreshnessService.GetAll().Any(source => source.State == DataFreshnessState.Stale))
+                    {
+                        DataFreshnessService_Changed();
+                        return;
+                    }
+
+                    _viewModel.DataFreshnessFooter = "Some data is stale";
+                    _viewModel.DataFreshnessColour = RouterPilotStatusPresentation.Colour(RouterPilotStatus.Pending);
+                    _staleWarningVisible = true;
+                });
+            }
+            catch (OperationCanceledException) when (debounce.IsCancellationRequested) { }
+            finally
+            {
+                if (ReferenceEquals(_staleWarningDebounce, debounce))
+                    _staleWarningDebounce = null;
+                debounce.Dispose();
+            }
         }
         private static string FormatFreshnessAge(DateTimeOffset? timestamp)
         {

@@ -22,6 +22,9 @@ public sealed class AppSettings
     public bool DedicatedAdGuardHttpCredentialsAcknowledged { get; set; }
     public string AdGuardUsername { get; set; } = string.Empty;
     public string EncryptedAdGuardPassword { get; set; } = string.Empty;
+    // Defaults to true so settings written before this preference retain their
+    // existing DPAPI-protected dedicated credential during migration.
+    public bool RememberAdGuardPassword { get; set; } = true;
 
     public string Username { get; set; } = "root";
     public string EncryptedPassword { get; set; } = string.Empty;

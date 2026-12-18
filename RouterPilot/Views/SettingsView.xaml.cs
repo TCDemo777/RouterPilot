@@ -62,6 +62,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            ShowAdGuardPasswordCheckBox.IsChecked = false;
             UpdatePasswordBox();
             UpdatePrivateKeyPassphraseBox();
             UpdateAdGuardPasswordBox();
@@ -96,6 +97,31 @@ namespace RouterPilot.Views
         {
             if (!_isUpdatingAdGuardPassword)
                 _viewModel.AdGuardPassword = AdGuardPasswordInput.Password;
+        }
+
+        private void ShowAdGuardPasswordCheckBox_Changed(
+            object sender,
+            RoutedEventArgs e)
+        {
+            bool show = ShowAdGuardPasswordCheckBox.IsChecked == true;
+
+            if (show)
+            {
+                AdGuardPasswordTextInput.Text = AdGuardPasswordInput.Password;
+                AdGuardPasswordInput.Visibility = Visibility.Collapsed;
+                AdGuardPasswordTextInput.Visibility = Visibility.Visible;
+                AdGuardPasswordTextInput.Focus();
+                AdGuardPasswordTextInput.CaretIndex = AdGuardPasswordTextInput.Text.Length;
+            }
+            else
+            {
+                _isUpdatingAdGuardPassword = true;
+                AdGuardPasswordInput.Password = AdGuardPasswordTextInput.Text;
+                _isUpdatingAdGuardPassword = false;
+                AdGuardPasswordTextInput.Visibility = Visibility.Collapsed;
+                AdGuardPasswordInput.Visibility = Visibility.Visible;
+                AdGuardPasswordInput.Focus();
+            }
         }
 
         private void BrowsePrivateKey_Click(
@@ -194,6 +220,9 @@ namespace RouterPilot.Views
                 UpdatePrivateKeyPassphraseBox();
             else if (e.PropertyName == nameof(SettingsViewModel.AdGuardPassword))
                 UpdateAdGuardPasswordBox();
+            else if (e.PropertyName == nameof(SettingsViewModel.UseRouterCredentialsForAdGuard) &&
+                     _viewModel.UseRouterCredentialsForAdGuard)
+                ShowAdGuardPasswordCheckBox.IsChecked = false;
         }
 
         private void UpdatePrivateKeyPassphraseBox()
@@ -207,6 +236,7 @@ namespace RouterPilot.Views
         {
             _isUpdatingAdGuardPassword = true;
             AdGuardPasswordInput.Password = _viewModel.AdGuardPassword;
+            AdGuardPasswordTextInput.Text = _viewModel.AdGuardPassword;
             _isUpdatingAdGuardPassword = false;
         }
 

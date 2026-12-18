@@ -16,6 +16,8 @@ public sealed class RouterProfile
     public bool DedicatedAdGuardHttpCredentialsAcknowledged { get; set; }
     public string AdGuardUsername { get; set; } = string.Empty;
     public string EncryptedAdGuardPassword { get; set; } = string.Empty;
+    // Defaults to true so existing protected dedicated credentials are kept.
+    public bool RememberAdGuardPassword { get; set; } = true;
     public string Username { get; set; } = "root";
     public string EncryptedPassword { get; set; } = string.Empty;
     public bool RememberPassword { get; set; } = true;

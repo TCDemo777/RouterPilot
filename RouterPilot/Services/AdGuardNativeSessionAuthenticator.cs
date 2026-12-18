@@ -21,7 +21,7 @@ internal static class AdGuardNativeSessionAuthenticator
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
-            throw new AdGuardAuthenticationException();
+            throw new AdGuardAuthenticationException("NativeLoginInput", null);
 
         string json = JsonSerializer.Serialize(new { name = username, password });
         using var request = new HttpRequestMessage(HttpMethod.Post, "control/login")
@@ -34,7 +34,7 @@ internal static class AdGuardNativeSessionAuthenticator
             cancellationToken).ConfigureAwait(false);
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new AdGuardAuthenticationException();
+            throw new AdGuardAuthenticationException("NativeLogin", response.StatusCode);
 
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException("AdGuard Home login was unavailable.", null, response.StatusCode);
@@ -89,6 +89,10 @@ internal static class AdGuardNativeSessionAuthenticator
 
 internal class AdGuardAuthenticationException : Exception
 {
+    public AdGuardAuthenticationException(string stage = "Unknown", HttpStatusCode? statusCode = null)
+    { Stage = stage; StatusCode = statusCode; }
+    public string Stage { get; }
+    public HttpStatusCode? StatusCode { get; }
 }
 
 internal sealed class AdGuardDedicatedCredentialsTransportException : AdGuardAuthenticationException

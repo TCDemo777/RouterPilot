@@ -276,32 +276,40 @@
                                 <CheckBox Content="Use router login credentials"
                                           IsChecked="{Binding UseRouterCredentialsForAdGuard, Mode=TwoWay}"/>
                                 <TextBlock Margin="0,5,0,14" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
-                                           Text="When enabled, RouterPilot keeps using the established GL.iNet router session. Turn it off only when AdGuard Home has separate credentials."/>
+                                           Text="When enabled, RouterPilot uses the established GL.iNet router session. When disabled, it uses the credentials below for a separate GL.iNet session to the same built-in AdGuard Home service; the host, port and route do not change."/>
 
                                 <TextBlock Style="{StaticResource Settings.FieldLabel}" Text="ADGUARD HOME USERNAME"/>
                                 <TextBox Style="{StaticResource Settings.Input}"
                                          IsEnabled="{Binding UsesDedicatedAdGuardCredentials}"
                                          Text="{Binding AdGuardUsername, UpdateSourceTrigger=PropertyChanged}"/>
                                 <TextBlock Margin="0,16,0,7" Style="{StaticResource Settings.FieldLabel}" Text="ADGUARD HOME PASSWORD"/>
-                                <PasswordBox x:Name="AdGuardPasswordInput"
-                                             Height="38"
-                                             Padding="10,6"
+                                <Grid>
+                                    <PasswordBox x:Name="AdGuardPasswordInput"
+                                                 Height="38"
+                                                 Padding="10,6"
+                                                 VerticalContentAlignment="Center"
+                                                 Background="{DynamicResource Brush.Surface}"
+                                                 Foreground="{DynamicResource Brush.TextPrimary}"
+                                                 BorderBrush="{DynamicResource Brush.BorderStrong}"
+                                                 BorderThickness="1"
+                                                 IsEnabled="{Binding UsesDedicatedAdGuardCredentials}"
+                                                 PasswordChanged="AdGuardPasswordInput_PasswordChanged"/>
+                                    <TextBox x:Name="AdGuardPasswordTextInput"
+                                             Style="{StaticResource Settings.Input}"
                                              IsEnabled="{Binding UsesDedicatedAdGuardCredentials}"
-                                             PasswordChanged="AdGuardPasswordInput_PasswordChanged"/>
-                                <TextBlock Margin="0,5,0,0" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource Brush.TextSecondary}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasStoredAdGuardPassword}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                    A protected password is already saved. Leave this field empty to keep it.
-                                </TextBlock>
+                                             Visibility="Collapsed"
+                                             Text="{Binding AdGuardPassword, UpdateSourceTrigger=PropertyChanged}"/>
+                                </Grid>
+
+                                <StackPanel Margin="0,13,0,0" IsEnabled="{Binding UsesDedicatedAdGuardCredentials}">
+                                    <CheckBox x:Name="ShowAdGuardPasswordCheckBox"
+                                              Content="Show password"
+                                              Checked="ShowAdGuardPasswordCheckBox_Changed"
+                                              Unchecked="ShowAdGuardPasswordCheckBox_Changed"/>
+                                    <CheckBox Margin="0,10,0,0"
+                                              Content="Remember password securely for this Windows user"
+                                              IsChecked="{Binding RememberAdGuardPassword}"/>
+                                </StackPanel>
                                 <Button Margin="0,14,0,0" HorizontalAlignment="Left"
                                         MinWidth="132" Height="38"
                                         Style="{DynamicResource Button.Secondary}"
