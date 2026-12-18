@@ -51,6 +51,38 @@ internal static class Program
 
     private static void TestPassLockWpfNavigationAndDialogs(string root)
     {
+        var portForwardProfile = Create(root, "wpf-port-forward-tab-policy");
+        var portForwardCommands = new PassLockSettingsCommands(portForwardProfile.Lock);
+        PassLockCommandResult portForwardSave = portForwardCommands.SaveStagedSettings(
+            initialSetup: true,
+            newPin: "5217",
+            confirmation: "5217",
+            recoveryAcknowledged: true,
+            policy: new PassLockSettings { Enabled = true, PortForwarding = true },
+            authenticatedSession: false,
+            disableConfirmed: false);
+        Check(portForwardSave.Applied && portForwardProfile.Lock.Options.PortForwarding &&
+              !portForwardProfile.Lock.Options.WirelessNetworks && !portForwardProfile.Lock.Options.Vpn,
+            "Unified Save Settings did not persist Port Forwarding as an independent protected area.");
+        portForwardProfile.Lock.Lock();
+        var portForwardRestarted = new PassLockService(portForwardProfile.Settings,
+            new ApplicationDataPathProvider(portForwardProfile.CurrentPath,
+                Path.Combine(root, "wpf-port-forward-tab-policy", "legacy")));
+        Check(portForwardRestarted.RequiresUnlock(PassLockArea.PortForwarding) &&
+              !portForwardRestarted.RequiresUnlock(PassLockArea.Vpn) &&
+              !portForwardRestarted.RequiresUnlock(PassLockArea.WirelessNetworks) &&
+              !PassLockSearchPolicy.CanExpose(portForwardRestarted, PassLockArea.PortForwarding),
+            "Port Forwarding policy was not retained as locked and independently filtered after restart.");
+
+        string dashboardSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+        string networkSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "NetworkView.xaml.cs"));
+        Check(dashboardSource.Contains("section == \"port-forward\" || returningToCachedPortForwardTab", StringComparison.Ordinal) &&
+              dashboardSource.Contains("EnsurePassLock(PassLockArea.PortForwarding, \"Port Forwarding\")", StringComparison.Ordinal) &&
+              dashboardSource.Contains("case \"port-forward\":", StringComparison.Ordinal) &&
+              dashboardSource.Contains("NavigateToNetworkSection(result.NavigationTarget)", StringComparison.Ordinal) &&
+              networkSource.Contains("if (!ApplyNetworkTabProtection(restoreIndex)) return;", StringComparison.Ordinal),
+            "Direct and Global Search Port Forwarding routes must continue through the central navigation gate.");
+
         Exception? failure = null;
         int fixtureChecks = 0;
         var thread = new Thread(() =>
@@ -96,6 +128,123 @@ internal static class Program
                 PumpUntilWpf(() => setupCommandCompleted, 15000);
                 CheckWpf(setupCommandResult?.Applied == true && dispatcherResponsiveDuringSetup,
                     "Initial PassLock setup blocked WPF dispatch while deriving the PIN verifier.");
+
+                var portTabs = new System.Windows.Controls.TabControl();
+                foreach (string title in new[] { "Overview", "Network Map", "DHCP", "Port Forwarding" })
+                    portTabs.Items.Add(new System.Windows.Controls.TabItem { Header = title });
+                var portContent = new System.Windows.Controls.Border { Visibility = System.Windows.Visibility.Collapsed };
+                var portOwner = new System.Windows.Window
+                {
+                    Width = 520,
+                    Height = 360,
+                    Content = new System.Windows.Controls.DockPanel()
+                };
+                var portPanel = (System.Windows.Controls.DockPanel)portOwner.Content;
+                System.Windows.Controls.DockPanel.SetDock(portTabs, System.Windows.Controls.Dock.Top);
+                portPanel.Children.Add(portTabs);
+                portPanel.Children.Add(portContent);
+                portOwner.Show();
+                PumpWpf(25);
+                var portTabSelection = new PassLockNetworkTabSelection();
+                var portLifecycle = new PassLockLifecycleService(portForwardRestarted);
+                PassLockArea? portActiveArea = null;
+                bool portTabVisible = false;
+                bool portPromptCancelled = true;
+                string? portPromptPin = null;
+                portForwardRestarted.Locked += (_, _) =>
+                {
+                    if (portActiveArea == PassLockArea.PortForwarding)
+                    {
+                        portActiveArea = null;
+                        portTabVisible = false;
+                        portContent.Visibility = System.Windows.Visibility.Collapsed;
+                        portTabs.SelectedIndex = 0;
+                    }
+                };
+                portTabs.SelectionChanged += (_, args) =>
+                {
+                    if (!ReferenceEquals(args.Source, portTabs)) return;
+                    int previousIndex = args.RemovedItems.Count > 0
+                        ? portTabs.Items.IndexOf(args.RemovedItems[0]) : 0;
+                    if (previousIndex < 0) previousIndex = 0;
+                    bool entered = portTabSelection.TrySelect(
+                        portTabs.SelectedIndex,
+                        previousIndex,
+                        () => !portForwardRestarted.RequiresUnlock(PassLockArea.PortForwarding) ||
+                              ShowUnlockDialog(portOwner, portForwardRestarted,
+                                  closeWithoutInput: portPromptCancelled, pin: portPromptPin) == true,
+                        portForwardRestarted.IsAreaProtected,
+                        area =>
+                        {
+                            PassLockArea? previousArea = portActiveArea;
+                            portActiveArea = area;
+                            if (previousArea == PassLockArea.PortForwarding && area != PassLockArea.PortForwarding)
+                                portLifecycle.LeftProtectedArea();
+                        },
+                        index => portTabs.SelectedIndex = index);
+                    if (!entered) return;
+                    portTabVisible = portTabs.SelectedIndex == PassLockNetworkTabSelection.PortForwardingTabIndex;
+                    portContent.Visibility = portTabVisible ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+                };
+
+                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                CheckWpf(portTabs.SelectedIndex == 0 && !portTabVisible && portForwardRestarted.IsLocked,
+                    "Cancelled Port Forwarding tab authentication exposed protected content.");
+                portPromptCancelled = false;
+                portPromptPin = "5217";
+                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                CheckWpf(!portForwardRestarted.IsLocked && portTabVisible && portActiveArea == PassLockArea.PortForwarding &&
+                         portContent.Visibility == System.Windows.Visibility.Visible,
+                    "Correct PIN authentication did not gate and reveal the Port Forwarding tab.");
+
+                portTabs.SelectedIndex = 1;
+                CheckWpf(portTabs.SelectedIndex == 1 && !portTabVisible && portForwardRestarted.IsLocked,
+                    "Leaving Port Forwarding did not lock the session and conceal its content.");
+                portPromptCancelled = true;
+                portPromptPin = null;
+                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                CheckWpf(portTabs.SelectedIndex == 1 && !portTabVisible && portForwardRestarted.IsLocked,
+                    "Cancelled Port Forwarding re-entry changed tabs or exposed its content.");
+
+                // NetworkView is cached. Returning through the generic Network
+                // route can leave the Port Forwarding tab selected, so the
+                // navigation method must gate it even without SelectionChanged.
+                var cachedPortTabs = new System.Windows.Controls.TabControl();
+                foreach (string title in new[] { "Overview", "Network Map", "DHCP", "Port Forwarding" })
+                    cachedPortTabs.Items.Add(new System.Windows.Controls.TabItem { Header = title });
+                cachedPortTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                var cachedSelection = new PassLockNetworkTabSelection();
+                bool cachedSensitiveContentVisible = false;
+                bool cachedRouteAuthorized = cachedSelection.TrySelect(
+                    cachedPortTabs.SelectedIndex,
+                    previousIndex: 0,
+                    authorizePortForwarding: () => ShowUnlockDialog(portOwner, portForwardRestarted,
+                        closeWithoutInput: true, pin: null) == true,
+                    isAreaProtected: portForwardRestarted.IsAreaProtected,
+                    setActiveArea: _ => { },
+                    restoreSelection: index => cachedPortTabs.SelectedIndex = index);
+                if (cachedRouteAuthorized)
+                    cachedSensitiveContentVisible = true;
+                CheckWpf(!cachedRouteAuthorized && cachedPortTabs.SelectedIndex == 0 &&
+                         !cachedSensitiveContentVisible && portForwardRestarted.IsLocked,
+                    "Returning to a cached Port Forwarding tab bypassed authentication before content became visible.");
+
+                portPromptCancelled = false;
+                portPromptPin = "5217";
+                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                CheckWpf(!portForwardRestarted.IsLocked && portTabVisible,
+                    "Port Forwarding did not accept the shared PIN on re-entry.");
+                portLifecycle.MinimizedToTray();
+                PumpWpf(30);
+                CheckWpf(portForwardRestarted.IsLocked && !portTabVisible &&
+                         portContent.Visibility == System.Windows.Visibility.Collapsed,
+                    "Minimising while Port Forwarding was visible left protected content exposed.");
+
+                portPromptPin = "0000";
+                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                CheckWpf(portTabs.SelectedIndex == 0 && !portTabVisible && portForwardRestarted.IsLocked,
+                    "Incorrect PIN authentication exposed the Port Forwarding tab.");
+                portOwner.Close();
 
                 bool changeCommandCompleted = false;
                 bool dispatcherResponsiveDuringChange = false;

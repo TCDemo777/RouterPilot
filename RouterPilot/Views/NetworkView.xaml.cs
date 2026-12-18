@@ -31,6 +31,7 @@ namespace RouterPilot.Views
         private readonly DhcpReservationValidator _dhcpReservationValidator;
         private readonly IPortForwardService _portForwardService;
         private readonly PortForwardDetailsExpansion _portForwardDetails = new();
+        private readonly PassLockNetworkTabSelection _passLockNetworkTabSelection = new();
         private readonly IPublicIpService _publicIpService;
         private DashboardViewModel? _portForwardRulesOwner;
         private DashboardViewModel? _wifiPresentationOwner;
@@ -88,8 +89,12 @@ namespace RouterPilot.Views
             UpdateNetworkTabVisibility();
         }
 
+        internal bool IsPortForwardingTabSelected =>
+            NetworkTabs?.SelectedIndex == PassLockNetworkTabSelection.PortForwardingTabIndex;
+
         public void NavigateToSection(string section)
         {
+            int previousNetworkTab = NetworkTabs.SelectedIndex;
             _dedicatedWifiDestination = section is "wifi" or "wireless-networks" or "radios";
             if (section is "wireless-networks" or "radios")
             {
@@ -104,6 +109,10 @@ namespace RouterPilot.Views
                 _ => null
             };
             if (networkTab.HasValue) NetworkTabs.SelectedIndex = networkTab.Value;
+            int restoreIndex = previousNetworkTab == PassLockNetworkTabSelection.PortForwardingTabIndex
+                ? 0
+                : Math.Max(0, previousNetworkTab);
+            if (!ApplyNetworkTabProtection(restoreIndex)) return;
             UpdateNetworkTabVisibility();
         }
 
@@ -501,7 +510,28 @@ namespace RouterPilot.Views
         private void NetworkTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!ReferenceEquals(e.Source, NetworkTabs)) return;
+            int previousIndex = e.RemovedItems.Count > 0
+                ? NetworkTabs.Items.IndexOf(e.RemovedItems[0])
+                : 0;
+            if (previousIndex < 0) previousIndex = 0;
+            if (!ApplyNetworkTabProtection(previousIndex)) return;
             UpdateNetworkTabVisibility();
+        }
+
+        private bool ApplyNetworkTabProtection(int fallbackIndex)
+        {
+            if (_passLock is null) return true;
+            return _passLockNetworkTabSelection.TrySelect(
+                NetworkTabs.SelectedIndex,
+                fallbackIndex,
+                EnsurePortForwardPassLock,
+                _passLock.IsAreaProtected,
+                area =>
+                {
+                    if (Window.GetWindow(this) is DashboardWindow dashboard)
+                        dashboard.SetProtectedArea(area);
+                },
+                index => NetworkTabs.SelectedIndex = index);
         }
 
         private void WifiTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -1677,9 +1677,18 @@ namespace RouterPilot.Views
 
         public void NavigateToNetworkSection(string section)
         {
+            bool returningToCachedPortForwardTab = section != "port-forward" &&
+                _networkView?.IsPortForwardingTabSelected == true;
             if (section == "wireless-networks" && !EnsurePassLock(PassLockArea.WirelessNetworks, "Wireless Networks")) return;
-            if (section == "port-forward" && !EnsurePassLock(PassLockArea.PortForwarding, "Port Forwarding")) return;
-            SetProtectedArea(section == "wireless-networks" ? PassLockArea.WirelessNetworks : section == "port-forward" ? PassLockArea.PortForwarding : null);
+            if ((section == "port-forward" || returningToCachedPortForwardTab) &&
+                !EnsurePassLock(PassLockArea.PortForwarding, "Port Forwarding")) return;
+            PassLockArea? destinationArea = section == "wireless-networks"
+                ? PassLockArea.WirelessNetworks
+                : (section == "port-forward" || returningToCachedPortForwardTab) &&
+                  _passLock.IsAreaProtected(PassLockArea.PortForwarding)
+                    ? PassLockArea.PortForwarding
+                    : null;
+            SetProtectedArea(destinationArea);
             NetworkView network = _networkView ??= new NetworkView();
             PageContent.Content = network;
             bool wifiDestination = section is "wifi" or "wireless-networks" or "radios";
