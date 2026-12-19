@@ -1,10 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using RouterPilot.Models;
 using RouterPilot.Services;
 using RouterPilot.ViewModels;
@@ -84,12 +93,17 @@ Require(policyRows.Single(row => row.ApplicationName == "allowed_app").IsBlocked
         policyRows.Single(row => row.ApplicationName == "blocked_app").IsBlocked == true &&
         policyRows.Single(row => row.ApplicationName == "unknown_app").IsBlocked is null,
     "Full table block state distinguishes authoritative allowed, blocked and unknown values.");
+using JsonDocument robloxDetail = JsonDocument.Parse("""{"application_id":"router-roblox","application_name":"ROBLOX","application_block":true}""");
+ApplicationTrafficDetail parsedRoblox = DataStatisticsParser.ParseApplicationDetail(robloxDetail.RootElement);
+Require(parsedRoblox.ApplicationId == "router-roblox" && parsedRoblox.ApplicationName == "ROBLOX" && parsedRoblox.IsBlocked == true,
+    "The application details payload parses ROBLOX application_block as the authoritative Blocked state.");
 ApplicationTrafficTableSummary appSummary = DataStatisticsViewModel.SummarizeApplications(policyRows);
 Require(appSummary is { Detected: 3, Allowed: 1, Blocked: 1, Unknown: 1 },
     "Application traffic summary counts unknown policy separately without assuming Allowed.");
 ApplicationTrafficRow allowedApplication = policyRows.Single(row => row.ApplicationName == "allowed_app");
 ApplicationTrafficRow blockedApplication = policyRows.Single(row => row.ApplicationName == "blocked_app");
 ApplicationTrafficRow unknownApplication = policyRows.Single(row => row.ApplicationName == "unknown_app");
+unknownApplication.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Unavailable;
 Require(DataStatisticsViewModel.MatchesApplicationSearch(allowedApplication, "allowed_app") &&
         DataStatisticsViewModel.MatchesApplicationSearch(allowedApplication, "Allowed App") &&
         !DataStatisticsViewModel.MatchesApplicationSearch(allowedApplication, "Blocked App"),
@@ -101,9 +115,10 @@ Require(DataStatisticsViewModel.MatchesApplicationFilter(allowedApplication, "Al
         DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "All"),
     "All, Allowed, Blocked and Unknown filters use authoritative nullable state.");
 unknownApplication.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Loading;
-Require(DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Allowed") &&
-        DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Blocked"),
-    "Rows awaiting state retrieval remain visible long enough for a selected filter to resolve their state.");
+Require(!DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Allowed") &&
+        !DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Blocked") &&
+        !DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Unknown"),
+    "Checking rows remain distinct from verified Allowed, Blocked and unavailable Unknown filter results.");
 unknownApplication.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Unavailable;
 Require(!DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Allowed") &&
         DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Unknown"),
@@ -217,8 +232,10 @@ Console.WriteLine("Traffic session fixtures passed.");
 await RunReadSeamFixturesAsync();
 await RunApplicationMutationFixturesAsync();
 await RunApplicationStateCacheFixturesAsync();
+await RunApplicationNameIdentityAndRevisionFixturesAsync();
 await RunBoundedApplicationStateReadFixturesAsync();
 RunViewModelPresentationFixtures();
+await RunVirtualizedAnalyticsResponsivenessFixtureAsync();
 
 static async Task RunApplicationMutationFixturesAsync()
 {
@@ -356,6 +373,68 @@ static async Task RunBoundedApplicationStateReadFixturesAsync()
     Require(results.All(result => result.Availability == ApplicationProtectionStateAvailability.Available) &&
             client.MaxConcurrentReads == 3,
         "Visible application policy reads share a strict three-request concurrency bound.");
+}
+
+static async Task RunApplicationNameIdentityAndRevisionFixturesAsync()
+{
+    var oldReadEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releaseOldRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    int robloxCalls = 0;
+    var client = new FakeApplicationTrafficControlClient(new ApplicationTrafficDetail())
+    {
+        ReadHandler = async (id, name, token) =>
+        {
+            if (string.Equals(name, "roblox", StringComparison.OrdinalIgnoreCase) && id == "old-table-id" &&
+                Interlocked.Increment(ref robloxCalls) == 1)
+            {
+                oldReadEntered.TrySetResult();
+                await releaseOldRead.Task.WaitAsync(token);
+                return new ApplicationTrafficDetail { ApplicationId = id, ApplicationName = name, IsBlocked = false };
+            }
+            return new ApplicationTrafficDetail { ApplicationId = "router-roblox-id", ApplicationName = "ROBLOX", IsBlocked = true };
+        }
+    };
+    var context = new HarnessActiveRouterContext("router-roblox", 9);
+    var service = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        context, new FakeApplicationTrafficControlClientFactory(client));
+    Task<ApplicationProtectionStateReadResult> oldRead = service.ReadApplicationProtectionStateAsync("old-table-id", "roblox");
+    await oldReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+    ApplicationTrafficDetailReadResult details = await service.ReadApplicationDetailAsync("details-id", "RoBlOx");
+    releaseOldRead.TrySetResult();
+    ApplicationProtectionStateReadResult stale = await oldRead;
+    ApplicationProtectionStateReadResult shared = await service.ReadApplicationProtectionStateAsync("different-table-id", "roblox");
+    Require(details.Detail?.IsBlocked == true && stale.IsBlocked == true && shared.IsBlocked == true &&
+            shared.Availability == ApplicationProtectionStateAvailability.Available,
+        "The ROBLOX details result and table identity share the newer verified Blocked state despite different IDs and casing.");
+    Require(client.DispatchCount == 0,
+        "Reading and synchronizing application access state never dispatches a router mutation.");
+    ApplicationProtectionStateReadResult afterOlderTrafficSnapshot = service.CacheObservedApplicationProtectionState(
+        "router-roblox", 9, "table-id", "roblox", isBlocked: false, revision: Math.Max(0, details.ProtectionStateRevision - 1));
+    Require(afterOlderTrafficSnapshot.IsBlocked == true,
+        "An older traffic-table application_block value cannot overwrite the newer verified details state.");
+
+    var row = new ApplicationTrafficRow { ApplicationId = "table-id", ApplicationName = "roblox", IsBlocked = true,
+        ProtectionStateAvailability = ApplicationProtectionStateAvailability.Available };
+    var allowed = new ApplicationTrafficRow { ApplicationId = "allowed-id", ApplicationName = "Allowed fixture", IsBlocked = false,
+        ProtectionStateAvailability = ApplicationProtectionStateAvailability.Available };
+    var checking = new ApplicationTrafficRow { ApplicationId = "checking-id", ApplicationName = "Checking fixture",
+        ProtectionStateAvailability = ApplicationProtectionStateAvailability.Loading };
+    var unknown = new ApplicationTrafficRow { ApplicationId = "unknown-id", ApplicationName = "Unknown fixture",
+        ProtectionStateAvailability = ApplicationProtectionStateAvailability.Unavailable };
+    ApplicationTrafficRow[] mixed = [row, allowed, checking, unknown];
+    Require(DataStatisticsViewModel.MatchesApplicationFilter(row, "Blocked") &&
+            !DataStatisticsViewModel.MatchesApplicationFilter(row, "Allowed") &&
+            !DataStatisticsViewModel.MatchesApplicationFilter(row, "Unknown") &&
+            DataStatisticsViewModel.MatchesApplicationFilter(allowed, "Allowed") &&
+            DataStatisticsViewModel.MatchesApplicationFilter(unknown, "Unknown") &&
+            !DataStatisticsViewModel.MatchesApplicationFilter(checking, "Unknown"),
+        "Verified Blocked/Allowed, Checking and unavailable Unknown rows have disjoint filter membership.");
+    ApplicationTrafficTableSummary summary = DataStatisticsViewModel.SummarizeApplications(mixed);
+    Require(summary is { Detected: 4, Allowed: 1, Blocked: 1, Unknown: 2 },
+        "Mixed access-state counts retain Checking as unresolved rather than treating it as Allowed or Blocked.");
+    Require(DataStatisticsViewModel.MatchesApplicationSearch(row, "ROBLOX") &&
+            DataStatisticsViewModel.MatchesApplicationFilter(row, "Blocked"),
+        "Search and the Blocked filter compose for the case-normalized ROBLOX row.");
 }
 
 static async Task RunReadSeamFixturesAsync()
@@ -515,11 +594,14 @@ static async Task RunReadSeamFixturesAsync()
     Require(!analyticsView.Contains("OpenDnsActivity_Click", StringComparison.Ordinal) &&
         !analyticsView.Contains("OpenDataStatistics_Click", StringComparison.Ordinal),
         "Analytics does not retain obsolete duplicate activity or statistics shortcut handlers");
-    Require(analyticsView.Contains("LoadingRow=\"AllApplications_LoadingRow\"", StringComparison.Ordinal) &&
-        analyticsView.Contains("Loaded=\"TopApplicationRow_Loaded\"", StringComparison.Ordinal) &&
+    Require(!analyticsView.Contains("LoadingRow=\"AllApplications_LoadingRow\"", StringComparison.Ordinal) &&
+        !analyticsView.Contains("Loaded=\"TopApplicationRow_Loaded\"", StringComparison.Ordinal) &&
+        analyticsView.Contains("Click=\"LoadApplicationAccessStates_Click\"", StringComparison.Ordinal) &&
+        viewModelSource.Contains("MaxDegreeOfParallelism = 3", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("CancelApplicationAccessStateLoad()", StringComparison.Ordinal) &&
         analyticsView.Contains("IsBlockedApplicationFilterSelected", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("ApplicationFilter_Checked", StringComparison.Ordinal),
-        "The virtualized All Applications table, Top Apps, and theme-aware segmented filter use the tested state-loading and selection handlers.");
+        "The virtualized Analytics rows do not retrieve access state on realization; explicit loading is bounded and filters remain bound.");
 
     Console.WriteLine("Data Statistics read seam fixtures passed.");
 }
@@ -712,6 +794,452 @@ static void RunViewModelPresentationFixtures()
     Console.WriteLine("Data Statistics ViewModel presentation and router-context fixtures passed.");
 }
 
+static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
+{
+    Exception? failure = null;
+    int finalHeartbeatCount = 0;
+    double finalMaxHeartbeatGapMs = 0;
+    int finalMaxConcurrentReads = 0;
+    double finalOuterScrollHeight = 0;
+    double finalOuterViewportHeight = 0;
+    double finalOuterExtentHeight = 0;
+    double finalDpiScale = 1;
+    double finalSmallWindowGridHeight = 0;
+    double finalSmallWindowOuterScrollHeight = 0;
+    var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            var app = new HeadlessAnalyticsApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/RouterPilot;component/Themes/LightTheme.xaml", UriKind.Absolute)
+            });
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/RouterPilot;component/Themes/DesignSystem.xaml", UriKind.Absolute)
+            });
+            app.Resources["BooleanToVisibilityConverter"] = new BooleanToVisibilityConverter();
+            var serviceCollection = new ServiceCollection()
+                .AddSingleton<IMetricHistoryService>(new FakeMetricHistoryService());
+            var context = new HarnessActiveRouterContext("wpf-router", 1);
+            var profiles = new FakeRouterProfileService();
+            var client = new FakeApplicationTrafficControlClient(new ApplicationTrafficDetail { IsBlocked = false })
+            {
+                ReadDelay = TimeSpan.FromMilliseconds(35),
+                ReadHandler = async (id, name, token) =>
+                {
+                    if (string.Equals(name, "roblox", StringComparison.OrdinalIgnoreCase))
+                        return new ApplicationTrafficDetail { ApplicationId = "router-roblox-id", ApplicationName = "ROBLOX", IsBlocked = true };
+                    if (name.StartsWith("slow-", StringComparison.Ordinal))
+                        await Task.Delay(95, token);
+                    if (name.StartsWith("failed-", StringComparison.Ordinal))
+                        throw new DataStatisticsRpcException(-1);
+                    if (name.StartsWith("timeout-", StringComparison.Ordinal))
+                        throw new TimeoutException("synthetic timeout");
+                    return new ApplicationTrafficDetail { ApplicationId = id, ApplicationName = name, IsBlocked = name.EndsWith("-blocked", StringComparison.Ordinal) };
+                }
+            };
+            var statisticsReader = new FakeDataStatisticsReader
+            {
+                Traffic = _ => Task.FromResult(ValidTraffic()),
+                Status = _ => Task.FromResult(ActiveStatus()),
+                TopApps = _ => Task.FromResult(new DataStatisticsSnapshot
+                {
+                    PeriodSeconds = 3600,
+                    TopApps = [new ApplicationTrafficStat
+                    {
+                        ApplicationId = "top-1", ApplicationName = "top-app", Label = "Top app", TotalBytes = 900,
+                        TimeSeries = [
+                            new ApplicationTrafficPoint { StartTimeUtc = DateTimeOffset.UtcNow.AddMinutes(-2), UploadBytes = 10, DownloadBytes = 90, TotalBytes = 100 },
+                            new ApplicationTrafficPoint { StartTimeUtc = DateTimeOffset.UtcNow.AddMinutes(-1), UploadBytes = 20, DownloadBytes = 180, TotalBytes = 200 }]
+                    }]
+                })
+            };
+            var service = new DataStatisticsService(new ThrowingRouterManagerProvider(), statisticsReader,
+                context, new FakeApplicationTrafficControlClientFactory(client));
+            serviceCollection.AddSingleton(service);
+            serviceCollection.AddSingleton<ClientInventoryState>();
+            serviceCollection.AddSingleton<ClientProfileService>();
+            serviceCollection.AddSingleton<IActiveRouterContext>(context);
+            var appServices = serviceCollection.BuildServiceProvider();
+            typeof(RouterPilot.App).GetField("_services", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.SetValue(app, appServices);
+            using var viewModel = new DataStatisticsViewModel(service, new ClientInventoryState(),
+                new ClientProfileService(), context, profiles);
+            var analyticsView = new RouterPilot.Views.AnalyticsView(new FakeInternetSpeedTestService(),
+                new SettingsService(Path.Combine(Path.GetTempPath(), $"RouterPilot-AnalyticsWpf-{Guid.NewGuid():N}")),
+                new DashboardViewModel(), viewModel);
+            var tabs = (TabControl)analyticsView.FindName("AnalyticsTabs");
+            DataGrid? grid = null;
+            ScrollViewer? pageScroll = null;
+            int loadingRows = 0;
+            var window = new Window { Width = 1920, Height = 1080, ShowInTaskbar = false, WindowStyle = WindowStyle.ToolWindow,
+                Content = analyticsView };
+            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(12), DispatcherPriority.Background, (_, _) => { }, Dispatcher.CurrentDispatcher);
+            DateTime lastBeat = DateTime.UtcNow;
+            double maxHeartbeatGapMs = 0;
+            int beats = 0;
+            window.Loaded += (_, _) => { lastBeat = DateTime.UtcNow; maxHeartbeatGapMs = 0; beats = 0; };
+            bool began = false;
+            bool completed = false;
+            bool initializing = false;
+            bool initialized = false;
+            bool statsRefreshStarted = false;
+            DateTime? accessRetrievalCompletedAt = null;
+            ApplicationTrafficRow MakeSyntheticRow(int index, string prefix = "synthetic")
+            {
+                if (prefix == "synthetic" && index == 91)
+                    return new ApplicationTrafficRow { ApplicationId = "table-roblox-id", ApplicationName = "roblox", Label = "ROBLOX", TotalBytes = 9 };
+                string name = index % 13 == 0 ? $"failed-{prefix}-{index}" : index % 17 == 0 ? $"timeout-{prefix}-{index}" :
+                    index % 11 == 0 ? $"slow-{prefix}-{index}" : $"{prefix}-app-{index}{(index % 2 == 0 ? "-blocked" : "-allowed")}";
+                return new ApplicationTrafficRow
+                {
+                    ApplicationId = $"{prefix}-{index}", ApplicationName = name, Label = $"{prefix} application {index}",
+                    TotalBytes = 1000 - index
+                };
+            }
+            async Task InitializeAsync()
+            {
+                await viewModel.RefreshCommand.ExecuteAsync(null);
+                viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 92).Select(index => MakeSyntheticRow(index)));
+                viewModel.Aggregate = new ApplicationTrafficRow { ApplicationId = "aggregate", ApplicationName = "all", TotalBytes = 125000, DownloadBytes = 90000, UploadBytes = 35000 };
+                typeof(DataStatisticsViewModel).GetMethod("BuildApplicationDistribution", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(viewModel, [viewModel.AllApplications.ToArray()]);
+                typeof(DataStatisticsViewModel).GetMethod("NotifyPresentationChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(viewModel, null);
+                Require(analyticsView.FindName("OverviewContent") is FrameworkElement { Visibility: Visibility.Visible } &&
+                        WpfHarnessHelpers.FindVisualChildren<Button>(analyticsView).Any(button => Equals(button.Tag, "1H")) &&
+                        WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.CartesianChart>(analyticsView).Any(),
+                    "The existing Overview charts and reporting-range controls remain available after tab reorganization.");
+                tabs.SelectedIndex = 1;
+                Require(analyticsView.FindName("DataStatisticsContent") is FrameworkElement { Visibility: Visibility.Visible } &&
+                        analyticsView.FindName("ApplicationsContent") is FrameworkElement { Visibility: Visibility.Collapsed },
+                    "The Data Statistics subtab retains the session counters and history separately from Applications.");
+                tabs.SelectedIndex = 2;
+                DataGrid applicationGrid = WpfHarnessHelpers.FindVisualChild<DataGrid>(analyticsView)
+                    ?? throw new InvalidOperationException("The actual Analytics XAML exposes its virtualized All Applications DataGrid.");
+                grid = applicationGrid;
+                analyticsView.UpdateLayout();
+                var distributionChart = WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.PieChart>(analyticsView).FirstOrDefault();
+                Require(analyticsView.FindName("ApplicationsContent") is FrameworkElement { Visibility: Visibility.Visible } &&
+                        analyticsView.FindName("DataStatisticsContent") is FrameworkElement { Visibility: Visibility.Collapsed },
+                    "The Applications subtab is separate from Data Statistics while sharing the same view model.");
+                Require(applicationGrid.Columns.LastOrDefault()?.Header?.ToString() == "Access",
+                    "The compact application table places the access control at the right edge.");
+                Require(distributionChart is not null && viewModel.ApplicationDistributionSeries.Length > 0 && viewModel.ApplicationDistribution.Count > 0 &&
+                        BindingOperations.GetBinding(distributionChart, LiveChartsCore.SkiaSharpView.WPF.PieChart.SeriesProperty)?.Path.Path == "ApplicationDistributionSeries",
+                    "The Applications subtab retains the interactive doughnut distribution chart and its populated series.");
+                Require(WpfHarnessHelpers.FindVisualChildren<ItemsControl>(analyticsView)
+                        .Any(control => BindingOperations.GetBinding(control, ItemsControl.ItemsSourceProperty)?.Path.Path == "ApplicationDistribution"),
+                    "The doughnut chart's themed application legend remains bound and scrollable.");
+                Require(WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.CartesianChart>(analyticsView)
+                            .Any(chart => BindingOperations.GetBinding(chart, LiveChartsCore.SkiaSharpView.WPF.CartesianChart.SeriesProperty)?.Path.Path == "TrafficSeries"),
+                    "The Applications subtab retains the interactive application time-series chart and its existing legend binding.");
+                pageScroll = analyticsView.FindName("AnalyticsPageScrollViewer") as ScrollViewer
+                    ?? throw new InvalidOperationException("The Analytics outer scroll viewport is available for responsive-layout measurement.");
+                Require(pageScroll.ViewportWidth > 0 && applicationGrid.ActualWidth > 0 && applicationGrid.MaxHeight <= 320,
+                    $"Maximized WPF Applications layout measures within the available work area (viewport={pageScroll.ViewportWidth:F0}x{pageScroll.ViewportHeight:F0}, grid={applicationGrid.ActualWidth:F0}x{applicationGrid.ActualHeight:F0}, DPI={VisualTreeHelper.GetDpi(analyticsView).DpiScaleX:F2}).");
+                finalOuterScrollHeight = pageScroll.ScrollableHeight;
+                finalOuterViewportHeight = pageScroll.ViewportHeight;
+                finalOuterExtentHeight = pageScroll.ExtentHeight;
+                finalDpiScale = VisualTreeHelper.GetDpi(analyticsView).DpiScaleX;
+                Require(finalOuterExtentHeight <= 1080,
+                    $"Applications content fits within a 1920x1080 logical viewport (extent={finalOuterExtentHeight:F0} DIP).");
+                grid!.LoadingRow += (_, _) => loadingRows++;
+                initialized = true;
+            }
+            async Task InitializeWithFailureCaptureAsync()
+            {
+                try { await InitializeAsync(); }
+                catch (Exception exception)
+                {
+                    failure = exception;
+                    timer.Stop();
+                    window.Close();
+                    Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                    finished.TrySetResult();
+                }
+            }
+            async Task ContinueWithContextCancellationAsync()
+            {
+                try
+                {
+                    var robloxDetailsWindow = new RouterPilot.Views.ApplicationTrafficDetailsWindow("details-roblox-id", "RoBlOx")
+                    {
+                        Owner = window,
+                        ShowInTaskbar = false
+                    };
+                    robloxDetailsWindow.Show();
+                    await Task.Delay(180);
+                    var detailsViewModel = (ApplicationTrafficDetailsViewModel)robloxDetailsWindow.DataContext;
+                    ApplicationTrafficRow robloxRow = viewModel.AllApplications.Single(row => row.ApplicationId == "table-roblox-id");
+                    Require(detailsViewModel.ProtectionState == "Blocked" && robloxRow.IsBlocked == true &&
+                            robloxRow.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Available,
+                        "The actual WPF details dialog's application_block response updates the differently identified, differently cased table row.");
+                    TextBlock protectionBinding = WpfHarnessHelpers.FindVisualChildren<TextBlock>(robloxDetailsWindow)
+                        .First(text => BindingOperations.GetBinding(text, TextBlock.TextProperty)?.Path.Path == "ProtectionState");
+                    Require(protectionBinding.Text == "Blocked",
+                        "The actual details dialog's WPF binding displays the verified Blocked state.");
+                    Button detailsSwitch = (Button)robloxDetailsWindow.FindName("ApplicationAccessSwitch");
+                    Require(!RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(detailsSwitch) &&
+                            detailsSwitch.IsEnabled && detailsViewModel.HasKnownProtectionState,
+                        "The application details popup uses RouterPilot's standard grey Blocked switch after authoritative verification.");
+                    int dispatchBeforeCancel = client.DispatchCount;
+                    await DismissApplicationConfirmationAsync(detailsSwitch, "Allow application", NativeMessageBox.IdNo);
+                    Require(client.DispatchCount == dispatchBeforeCancel && detailsViewModel.ProtectionState == "Blocked",
+                        "Cancelling the popup confirmation leaves the verified access state unchanged and dispatches no mutation.");
+                    client.FailWrite = true;
+                    await DismissApplicationConfirmationAsync(detailsSwitch, "Allow application", NativeMessageBox.IdYes);
+                    await Task.Delay(80);
+                    Require(client.DispatchCount == dispatchBeforeCancel + 1 && detailsViewModel.ProtectionState == "Blocked" && !detailsViewModel.IsMutatingProtection,
+                        "A failed popup mutation retains the prior verified Blocked state and clears pending presentation.");
+                    client.FailWrite = false;
+
+                    ApplicationTrafficRow popupRow = viewModel.AllApplications.Single(row => row.ApplicationId == "synthetic-1");
+                    client.ReadHandler = (id, name, _) => Task.FromResult(new ApplicationTrafficDetail
+                    {
+                        ApplicationId = id,
+                        ApplicationName = name,
+                        IsBlocked = client.Current.IsBlocked
+                    });
+                    var popupSuccessWindow = new RouterPilot.Views.ApplicationTrafficDetailsWindow("synthetic-1", popupRow.ApplicationName)
+                    {
+                        Owner = window,
+                        ShowInTaskbar = false
+                    };
+                    popupSuccessWindow.Show();
+                    await Task.Delay(100);
+                    var popupSuccessViewModel = (ApplicationTrafficDetailsViewModel)popupSuccessWindow.DataContext;
+                    Button popupSuccessSwitch = (Button)popupSuccessWindow.FindName("ApplicationAccessSwitch");
+                    for (int attempt = 0; attempt < 20 && !popupSuccessViewModel.CanChangeProtection; attempt++)
+                        await Task.Delay(50);
+                    Require(popupSuccessViewModel.ProtectionState == "Allowed" && popupRow.IsBlocked == false && popupSuccessViewModel.CanChangeProtection,
+                        $"Popup and application table begin from the same authoritative Allowed state (state={popupSuccessViewModel.ProtectionState}, canChange={popupSuccessViewModel.CanChangeProtection}, loading={popupSuccessViewModel.IsLoading}, mutating={popupSuccessViewModel.IsMutatingProtection}, context={service.IsCurrentRouterContext(context.CurrentProfileId, context.Version)}, status={popupSuccessViewModel.StatusMessage}).");
+                    await DismissApplicationConfirmationAsync(popupSuccessSwitch, "Block application", NativeMessageBox.IdYes);
+                    await Task.Delay(100);
+                    Require(popupSuccessViewModel.ProtectionState == "Blocked" && popupRow.IsBlocked == true &&
+                            viewModel.BlockedApplicationsDisplay != "0" &&
+                            viewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Any(row => row.ApplicationId == popupRow.ApplicationId),
+                        "A verified popup change immediately updates the shared table row, summary and Blocked filter membership.");
+                    popupSuccessWindow.Close();
+                    viewModel.SelectedApplicationFilter = "Blocked";
+                    viewModel.AllApplicationsSearchText = string.Empty;
+                    bool robloxInBlocked = viewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Any(row => row.ApplicationId == "table-roblox-id");
+                    int blockedSummary = int.Parse(viewModel.BlockedApplicationsDisplay);
+                    Require(robloxInBlocked && blockedSummary > 0,
+                        $"ROBLOX appears in the Blocked filter and contributes to the synchronized summary count (included={robloxInBlocked}, blockedCount={blockedSummary}, row={robloxRow.IsBlocked}/{robloxRow.ProtectionStateAvailability}, filter={viewModel.SelectedApplicationFilter}, search='{viewModel.AllApplicationsSearchText}', items={string.Join(",", viewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Take(3).Select(row => row.ApplicationName))}, match={DataStatisticsViewModel.MatchesApplicationFilter(robloxRow, "Blocked")}/{DataStatisticsViewModel.MatchesApplicationSearch(robloxRow, viewModel.AllApplicationsSearchText)}).");
+                    grid!.ScrollIntoView(robloxRow);
+                    grid.UpdateLayout();
+                    await Task.Delay(40);
+                    grid.UpdateLayout();
+                    DataGridRow? robloxGridRow = (DataGridRow?)grid.ItemContainerGenerator.ContainerFromItem(robloxRow);
+                    Button? robloxSwitch = robloxGridRow is null ? null : WpfHarnessHelpers.FindVisualChildren<Button>(robloxGridRow).FirstOrDefault();
+                    Require(robloxSwitch is not null && !RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(robloxSwitch),
+                        $"The actual virtualized table row binds the verified Blocked state to the grey switch presentation (container={robloxGridRow is not null}, switch={robloxSwitch is not null}, isOn={(robloxSwitch is null ? "n/a" : RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(robloxSwitch).ToString())}, row={robloxRow.IsBlocked}/{robloxRow.IsAllowed}).");
+                    viewModel.SelectedApplicationFilter = "Allowed";
+                    Require(!viewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Any(row => row.ApplicationId == "table-roblox-id"),
+                        "A verified blocked ROBLOX row is excluded from Allowed.");
+                    viewModel.SelectedApplicationFilter = "Unknown";
+                    Require(!viewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Any(row => row.ApplicationId == "table-roblox-id"),
+                        "A verified blocked ROBLOX row is excluded from Unknown.");
+                    viewModel.SelectedApplicationFilter = "All";
+                    robloxDetailsWindow.Close();
+
+                    Color lightBackground = ((SolidColorBrush)app.Resources["Brush.WindowBackground"]).Color;
+                    app.Resources.MergedDictionaries.RemoveAt(0);
+                    app.Resources.MergedDictionaries.Insert(0, new ResourceDictionary
+                    {
+                        Source = new Uri("pack://application:,,,/RouterPilot;component/Themes/DarkTheme.xaml", UriKind.Absolute)
+                    });
+                    await Task.Delay(50);
+                    window.UpdateLayout();
+                    Color darkBackground = ((SolidColorBrush)app.Resources["Brush.WindowBackground"]).Color;
+                    Require(lightBackground != darkBackground && WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.PieChart>(analyticsView).Any(),
+                        "The Applications and chart presentation responds to the dark theme resource set.");
+                    var darkDetailsWindow = new RouterPilot.Views.ApplicationTrafficDetailsWindow("details-roblox-id", "ROBLOX")
+                    {
+                        Owner = window,
+                        ShowInTaskbar = false
+                    };
+                    darkDetailsWindow.Show();
+                    await Task.Delay(100);
+                    Button darkDetailsSwitch = (Button)darkDetailsWindow.FindName("ApplicationAccessSwitch");
+                    Require(((ApplicationTrafficDetailsViewModel)darkDetailsWindow.DataContext).ProtectionState == "Blocked" &&
+                            !RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(darkDetailsSwitch),
+                        "The application details popup and standard access switch retain verified Blocked state in dark theme.");
+                    darkDetailsWindow.Close();
+
+                    // Exercise the same WPF view at a compact window size; scrolling is allowed here.
+                    window.Width = 960;
+                    window.Height = 720;
+                    window.UpdateLayout();
+                    finalSmallWindowGridHeight = grid!.ActualHeight;
+                    finalSmallWindowOuterScrollHeight = pageScroll!.ScrollableHeight;
+                    Require(grid!.ActualWidth > 0 && grid.ActualHeight > 0 && pageScroll!.ViewportWidth > 0,
+                        "The virtualized Applications table remains usable at a smaller window size.");
+                    Require(finalSmallWindowOuterScrollHeight > 0,
+                        "The Analytics page provides outer scrolling when a smaller window cannot fit all sections.");
+                    window.Width = 1920;
+                    window.Height = 1080;
+                    window.UpdateLayout();
+
+                    var detailWindow = new RouterPilot.Views.ApplicationTrafficDetailsWindow("detail", "synthetic-detail")
+                    {
+                        Owner = window,
+                        ShowInTaskbar = false
+                    };
+                    detailWindow.Show();
+                    await Task.Delay(75);
+                    detailWindow.Close();
+                    viewModel.SelectedDetail = null;
+                    context.Switch("wpf-router-b");
+                    profiles.SetActiveProfile("wpf-router-b");
+                    viewModel.ResetForRouterSession();
+                    await viewModel.RefreshCommand.ExecuteAsync(null);
+                    viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 92)
+                        .Select(index => MakeSyntheticRow(index, "context-b")));
+                    Task inFlight = viewModel.LoadApplicationAccessStatesAsync();
+                    await Task.Delay(50);
+                    for (int navigation = 0; navigation < 3; navigation++)
+                    {
+                        tabs.SelectedIndex = 0;
+                        tabs.SelectedIndex = 2;
+                    }
+                    context.Switch("wpf-router-c");
+                    profiles.SetActiveProfile("wpf-router-c");
+                    viewModel.ResetForRouterSession();
+                    await inFlight;
+                    Require(!viewModel.IsLoadingApplicationAccessStates && viewModel.AllApplications.Count == 0 &&
+                            viewModel.SelectedDetail is null,
+                        "Leaving Analytics and changing router context cancels pending retrieval and clears stale application presentation.");
+                }
+                catch (Exception exception)
+                {
+                    failure = exception;
+                }
+                finally
+                {
+                    window.Close();
+                    timer.Stop();
+                    Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                    finished.TrySetResult();
+                }
+            }
+            timer.Tick += (_, _) =>
+            {
+                DateTime now = DateTime.UtcNow;
+                maxHeartbeatGapMs = Math.Max(maxHeartbeatGapMs, (now - lastBeat).TotalMilliseconds);
+                lastBeat = now;
+                beats++;
+                if (!initialized)
+                {
+                    if (!initializing)
+                    {
+                        initializing = true;
+                        _ = InitializeWithFailureCaptureAsync();
+                    }
+                    return;
+                }
+                if (!began)
+                {
+                    began = true;
+                    Require(client.ReadCount == 0, "Virtualized DataGrid row realization must not start access-state RPCs.");
+                    Button loadButton = WpfHarnessHelpers.FindVisualChildren<Button>(analyticsView)
+                        .First(button => BindingOperations.GetBinding(button, ContentControl.ContentProperty)?.Path.Path == "ApplicationAccessStateActionText");
+                    loadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                if (began && !statsRefreshStarted && viewModel.IsLoadingApplicationAccessStates)
+                {
+                    statsRefreshStarted = true;
+                    _ = service.ReadAsync();
+                }
+                if (!completed && beats % 3 == 0)
+                {
+                    viewModel.SelectedApplicationFilter = beats % 2 == 0 ? "Allowed" : "Unknown";
+                    viewModel.AllApplicationsSearchText = beats % 2 == 0 ? "synthetic" : string.Empty;
+                    if (viewModel.AllApplications.Count > 0)
+                        grid!.ScrollIntoView(viewModel.AllApplications[(beats * 7) % viewModel.AllApplications.Count]);
+                }
+                if (!completed && !viewModel.IsLoadingApplicationAccessStates && began && beats > 10)
+                {
+                    accessRetrievalCompletedAt ??= DateTime.UtcNow;
+                    bool presentationPending = viewModel.AllApplications.Any(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading) ||
+                        viewModel.TopApps.Any(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading);
+                    if (presentationPending)
+                    {
+                        Require(DateTime.UtcNow - accessRetrievalCompletedAt < TimeSpan.FromSeconds(3),
+                            "Queued presentation updates eventually clear all Checking states after retrieval completes.");
+                        return;
+                    }
+                    completed = true;
+                    Require(viewModel.AllApplications.Count == 92, "The WPF fixture retains all 92 synthetic application rows.");
+                    Require(loadingRows > 0, "The real virtualized WPF DataGrid realized rows during the fixture.");
+                    Require(client.MaxConcurrentReads <= 3, "Application access retrieval never exceeded three concurrent reads.");
+                    Require(statsRefreshStarted && statisticsReader.Calls.Contains("Traffic") &&
+                            statisticsReader.Calls.Contains("TopApps"),
+                        "Normal traffic and application-statistics refresh continues concurrently with access-state retrieval.");
+                    int unavailableCount = viewModel.AllApplications.Count(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Unavailable);
+                    Require(unavailableCount >= 8,
+                        $"Failed and timed-out synthetic reads become unavailable rather than remaining pending (count={unavailableCount}, status={viewModel.ApplicationAccessStateStatus}).");
+                    Require(viewModel.AllApplications.All(row => row.ProtectionStateAvailability != ApplicationProtectionStateAvailability.Loading),
+                        $"Every completed, failed or timed-out application request clears its Checking state (remaining={string.Join(",", viewModel.AllApplications.Where(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading).Select(row => row.ApplicationName))}, loading={viewModel.IsLoadingApplicationAccessStates}, status={viewModel.ApplicationAccessStateStatus}).");
+                    Require(viewModel.AllApplications.Count(row => row.IsBlocked.HasValue) >= 75,
+                        "Slow synthetic reads eventually return authoritative access state.");
+                    Require(beats >= 20 && maxHeartbeatGapMs < 500,
+                        $"WPF dispatcher remained responsive during retrieval (beats={beats}, max gap={maxHeartbeatGapMs:F0} ms).");
+                    finalHeartbeatCount = beats;
+                    finalMaxHeartbeatGapMs = maxHeartbeatGapMs;
+                    finalMaxConcurrentReads = client.MaxConcurrentReads;
+                    viewModel.SelectedApplicationFilter = "All";
+                    viewModel.AllApplicationsSearchText = string.Empty;
+                    _ = ContinueWithContextCancellationAsync();
+                }
+            };
+            window.Show();
+            timer.Start();
+            Dispatcher.Run();
+            app.Shutdown();
+            appServices.Dispose();
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            finished.TrySetResult();
+        }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    await finished.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    thread.Join(TimeSpan.FromSeconds(2));
+    if (failure is not null)
+        throw new InvalidOperationException("Virtualized Analytics WPF responsiveness fixture failed.", failure);
+    Console.WriteLine($"Virtualized Analytics WPF fixture passed (92 synthetic applications; {finalHeartbeatCount} dispatcher beats; max gap {finalMaxHeartbeatGapMs:F0} ms; max {finalMaxConcurrentReads} concurrent access-state reads; 1920x1080 logical layout: scroll {finalOuterScrollHeight:F0} DIP, viewport {finalOuterViewportHeight:F0} DIP, extent {finalOuterExtentHeight:F0} DIP at host DPI {finalDpiScale:F2}; smaller window: table {finalSmallWindowGridHeight:F0} DIP, outer scroll {finalSmallWindowOuterScrollHeight:F0} DIP).");
+}
+
+static async Task DismissApplicationConfirmationAsync(Button target, string title, int buttonId)
+{
+    bool dismissed = false;
+    var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+    {
+        Interval = TimeSpan.FromMilliseconds(25)
+    };
+    timer.Tick += (_, _) =>
+    {
+        nint dialog = NativeMessageBox.FindWindow(null, title);
+        if (dialog == 0) return;
+        NativeMessageBox.SendMessage(dialog, NativeMessageBox.WmCommand, (nint)buttonId, 0);
+        dismissed = true;
+        timer.Stop();
+    };
+    timer.Start();
+    target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    timer.Stop();
+    await Task.Delay(80);
+    Require(dismissed, $"The WPF {title} confirmation appeared and was dismissed by the synthetic UI fixture.");
+}
+
 static void AssertViewModelPresentation(
     string scenario,
     FakeDataStatisticsReader reader,
@@ -879,9 +1407,10 @@ sealed class FakeApplicationTrafficControlClient(ApplicationTrafficDetail initia
     public ApplicationTrafficDetail Current { get; private set; } = initial;
     public ApplicationTrafficDetail? ForceReadback { get; init; }
     public Action? OnWrite { get; init; }
-    public bool FailWrite { get; init; }
+    public bool FailWrite { get; set; }
     public bool BlockFirstRead { get; init; }
     public TimeSpan ReadDelay { get; init; }
+    public Func<string, string, CancellationToken, Task<ApplicationTrafficDetail>>? ReadHandler { get; set; }
     public TaskCompletionSource FirstReadEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource ReleaseFirstRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -900,6 +1429,8 @@ sealed class FakeApplicationTrafficControlClient(ApplicationTrafficDetail initia
             }
             if (ReadDelay > TimeSpan.Zero)
                 await Task.Delay(ReadDelay, cancellationToken);
+            if (ReadHandler is not null)
+                return await ReadHandler(applicationId, applicationName, cancellationToken);
             return readCount > 1 && ForceReadback is not null ? ForceReadback : Current;
         }
         finally
@@ -931,6 +1462,73 @@ sealed class FakeApplicationTrafficControlClient(ApplicationTrafficDetail initia
     }
 }
 
+sealed class FakeRouterProfileService : IRouterProfileService
+{
+    public event EventHandler? ActiveProfileChanged;
+    public IReadOnlyList<RouterProfile> GetProfiles() => [];
+    public RouterProfile? GetActiveProfile() => null;
+    public RouterProfile SaveProfile(RouterProfile profile) => profile;
+    public bool RemoveInactiveProfile(string profileId) => false;
+    public bool SetActiveProfile(string profileId) { ActiveProfileChanged?.Invoke(this, EventArgs.Empty); return true; }
+}
+
+sealed class FakeMetricHistoryService : IMetricHistoryService
+{
+    public event EventHandler? AvailabilityHistoryChanged { add { } remove { } }
+    public int RetentionDays => 30;
+    public long StorageSizeBytes => 0;
+    public Task InitializeAsync() => Task.CompletedTask;
+    public void RecordMetric(MetricKind metric, double value, DateTimeOffset timestamp) { }
+    public Task RecordInternetStateAsync(bool online, DateTimeOffset timestamp, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public IReadOnlyList<MetricSample> GetMetrics(MetricKind metric, TimeSpan range, DateTimeOffset now) => [];
+    public InternetReliabilitySummary GetReliability(TimeSpan range, DateTimeOffset now) => new();
+    public InternetInstabilitySummary GetInternetInstability(TimeSpan range, DateTimeOffset now, int threshold) => new();
+    public Task ClearAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+sealed class FakeInternetSpeedTestService : IInternetSpeedTestService
+{
+    private readonly ObservableCollection<SpeedTestResult> _history = [];
+    private readonly ReadOnlyObservableCollection<SpeedTestResult> _readonlyHistory;
+    public FakeInternetSpeedTestService() => _readonlyHistory = new ReadOnlyObservableCollection<SpeedTestResult>(_history);
+    public ReadOnlyObservableCollection<SpeedTestResult> History => _readonlyHistory;
+    public IReadOnlyList<SpeedTestResult> RecentHistory => [];
+    public SpeedTestResult Current { get; } = new();
+    public bool IsRunning => false;
+    public string ProgressText => "Ready";
+    public string RouterAvailabilityText => "Synthetic test service";
+    public string? FailureMessage => null;
+    public event PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+    public Task InitializeAsync() => Task.CompletedTask;
+    public Task<SpeedTestResult> RunAsync(bool routerConnected, bool internetConnected, CancellationToken cancellationToken = default) => Task.FromResult(new SpeedTestResult());
+    public void Cancel() { }
+    public Task ClearHistoryAsync(CancellationToken cancellationToken = default) { _history.Clear(); return Task.CompletedTask; }
+}
+
+static class WpfHarnessHelpers
+{
+    public static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int childCount = VisualTreeHelper.GetChildrenCount(parent);
+        for (int index = 0; index < childCount; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+                yield return match;
+            foreach (T descendant in FindVisualChildren<T>(child))
+                yield return descendant;
+        }
+    }
+
+    public static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject => FindVisualChildren<T>(parent).FirstOrDefault();
+}
+
+sealed class HeadlessAnalyticsApp : RouterPilot.App
+{
+    protected override void OnStartup(StartupEventArgs e) { }
+}
+
 sealed class HarnessActiveRouterContext : IActiveRouterContext
 {
     private RouterProfile _profile;
@@ -956,4 +1554,17 @@ sealed class HarnessActiveRouterContext : IActiveRouterContext
         _profile = new RouterProfile { Id = profileId };
         Version++;
     }
+}
+
+static class NativeMessageBox
+{
+    public const uint WmCommand = 0x0111;
+    public const int IdYes = 6;
+    public const int IdNo = 7;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern nint FindWindow(string? className, string? windowName);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
 }

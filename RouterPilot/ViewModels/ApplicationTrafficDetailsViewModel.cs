@@ -47,6 +47,8 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
     public string Label => string.IsNullOrWhiteSpace(Detail?.Label) ? _applicationName : Detail.Label;
     public string ApplicationName => _applicationName;
     public bool IsProtectionBlocked => Detail?.IsBlocked == true;
+    public bool IsProtectionAllowed => Detail?.IsBlocked == false;
+    public bool HasKnownProtectionState => Detail?.IsBlocked.HasValue == true;
     public string ProtectionState => Detail?.IsBlocked switch
     {
         true => "Blocked",
@@ -197,6 +199,8 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
         OnPropertyChanged(nameof(Upload));
         OnPropertyChanged(nameof(Total));
         OnPropertyChanged(nameof(IsProtectionBlocked));
+        OnPropertyChanged(nameof(IsProtectionAllowed));
+        OnPropertyChanged(nameof(HasKnownProtectionState));
         OnPropertyChanged(nameof(ProtectionState));
         OnPropertyChanged(nameof(ProtectionActionText));
         OnPropertyChanged(nameof(CanChangeProtection));
@@ -207,10 +211,12 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
         void Apply()
         {
             if (_disposed || Detail is null || !_service.IsCurrentRouterContext(e.RouterProfileId, e.RouterContextVersion) ||
-                Detail.ApplicationId != e.ApplicationId || Detail.ApplicationName != e.ApplicationName)
+                !ApplicationProtectionIdentity.MatchesName(Detail.ApplicationName, e.ApplicationName))
                 return;
             Detail.IsBlocked = e.IsBlocked;
             OnPropertyChanged(nameof(IsProtectionBlocked));
+            OnPropertyChanged(nameof(IsProtectionAllowed));
+            OnPropertyChanged(nameof(HasKnownProtectionState));
             OnPropertyChanged(nameof(ProtectionState));
             OnPropertyChanged(nameof(ProtectionActionText));
             OnPropertyChanged(nameof(CanChangeProtection));
@@ -237,6 +243,8 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
         OnPropertyChanged(nameof(Upload));
         OnPropertyChanged(nameof(Total));
         OnPropertyChanged(nameof(IsProtectionBlocked));
+        OnPropertyChanged(nameof(IsProtectionAllowed));
+        OnPropertyChanged(nameof(HasKnownProtectionState));
         OnPropertyChanged(nameof(ProtectionState));
         OnPropertyChanged(nameof(ProtectionActionText));
         OnPropertyChanged(nameof(CanChangeProtection));

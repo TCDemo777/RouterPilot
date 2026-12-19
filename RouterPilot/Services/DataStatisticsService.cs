@@ -10,7 +10,7 @@ namespace RouterPilot.Services;
 public sealed class DataStatisticsService
 {
     private sealed record ProtectionStateCacheEntry(
-        bool? IsBlocked, ApplicationProtectionStateAvailability Availability, DateTimeOffset ExpiresAtUtc);
+        bool? IsBlocked, ApplicationProtectionStateAvailability Availability, DateTimeOffset ExpiresAtUtc, long Revision);
 
     private readonly IRouterManagerProvider _routerManagerProvider;
     private readonly IDataStatisticsReader _reader;
@@ -20,6 +20,8 @@ public sealed class DataStatisticsService
     private readonly ConcurrentDictionary<string, ProtectionStateCacheEntry> _protectionStateCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<Task<ApplicationProtectionStateReadResult>>> _protectionStateReads = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _protectionStateReadLimit = new(3, 3);
+    private readonly object _protectionStateSync = new();
+    private long _nextProtectionStateRevision;
     private static readonly TimeSpan KnownProtectionStateCacheDuration = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan UnknownProtectionStateCacheDuration = TimeSpan.FromMinutes(2);
 
@@ -38,6 +40,7 @@ public sealed class DataStatisticsService
         CancellationToken cancellationToken = default)
     {
         DataStatisticsContextStamp context = new(_activeRouter.CurrentProfileId, _activeRouter.Version);
+        long protectionRevision = BeginProtectionStateObservation();
         try
         {
             IDataStatisticsReadSession reader = await _reader
@@ -65,21 +68,21 @@ public sealed class DataStatisticsService
             {
                 return CreateReadResult(DataStatisticsCapabilitySupport.Unsupported,
                     DataStatisticsOperatingState.Unknown, DataStatisticsReadAvailability.Unknown,
-                    context, status, null, traffic);
+                    context, status, null, traffic, protectionRevision);
             }
 
             if (status.FlowStatisticsEnabled is false)
             {
                 return CreateReadResult(DataStatisticsCapabilitySupport.Supported,
                     DataStatisticsOperatingState.Disabled, DataStatisticsReadAvailability.NotReadBecauseDisabled,
-                    context, status, null, traffic);
+                    context, status, null, traffic, protectionRevision);
             }
 
             if (!status.IsDpiActive)
             {
                 return CreateReadResult(DataStatisticsCapabilitySupport.Supported,
                     DataStatisticsOperatingState.DpiInactive, DataStatisticsReadAvailability.NotReadBecauseDpiInactive,
-                    context, status, null, traffic);
+                    context, status, null, traffic, protectionRevision);
             }
 
             DataStatisticsSnapshot snapshot = await reader
@@ -87,19 +90,19 @@ public sealed class DataStatisticsService
                 .ConfigureAwait(false);
             return CreateReadResult(DataStatisticsCapabilitySupport.Supported,
                 DataStatisticsOperatingState.EnabledAndDpiActive, DataStatisticsReadAvailability.Available,
-                context, status, snapshot, traffic);
+                context, status, snapshot, traffic, protectionRevision);
         }
         catch (DataStatisticsRpcException exception) when (exception.IsMethodOrServiceUnavailable)
         {
             return CreateReadResult(DataStatisticsCapabilitySupport.Unsupported,
                 DataStatisticsOperatingState.Unknown, DataStatisticsReadAvailability.Unknown,
-                context, null, null, null);
+                context, null, null, null, protectionRevision);
         }
         catch (DataStatisticsRpcException)
         {
             return CreateReadResult(DataStatisticsCapabilitySupport.Unknown,
                 DataStatisticsOperatingState.Unknown, DataStatisticsReadAvailability.TemporarilyUnavailable,
-                context, null, null, null);
+                context, null, null, null, protectionRevision);
         }
     }
 
@@ -110,10 +113,11 @@ public sealed class DataStatisticsService
         DataStatisticsContextStamp context,
         DataStatisticsStatus? status,
         DataStatisticsSnapshot? snapshot,
-        NetworkTrafficSnapshot? trafficSnapshot)
+        NetworkTrafficSnapshot? trafficSnapshot,
+        long protectionRevision)
     {
         var capabilityFact = new DataStatisticsCapabilityReadFact(
-            support, operatingState, readAvailability, context, status, snapshot, trafficSnapshot);
+            support, operatingState, readAvailability, context, status, snapshot, trafficSnapshot, protectionRevision);
         return new DataStatisticsReadResult
         {
             Availability = capabilityFact.ToLegacyAvailability(),
@@ -128,6 +132,7 @@ public sealed class DataStatisticsService
         CancellationToken cancellationToken = default)
     {
         DataStatisticsContextStamp context = CaptureContext();
+        long protectionRevision = BeginProtectionStateObservation();
         try
         {
             RouterManager routerManager = await _routerManagerProvider
@@ -137,25 +142,28 @@ public sealed class DataStatisticsService
                 .GetFlowStatisticsAsync(cancellationToken)
                 .ConfigureAwait(false);
             if (!IsContextCurrent(context))
-                return new FullApplicationStatisticsReadResult { Availability = FullApplicationStatisticsAvailability.TemporarilyUnavailable };
+                return new FullApplicationStatisticsReadResult { Availability = FullApplicationStatisticsAvailability.TemporarilyUnavailable, ProtectionRevision = protectionRevision };
             return new FullApplicationStatisticsReadResult
             {
                 Availability = FullApplicationStatisticsAvailability.Available,
-                Snapshot = snapshot
+                Snapshot = snapshot,
+                ProtectionRevision = protectionRevision
             };
         }
         catch (DataStatisticsRpcException exception) when (exception.IsMethodOrServiceUnavailable)
         {
             return new FullApplicationStatisticsReadResult
             {
-                Availability = FullApplicationStatisticsAvailability.Unsupported
+                Availability = FullApplicationStatisticsAvailability.Unsupported,
+                ProtectionRevision = protectionRevision
             };
         }
         catch (DataStatisticsRpcException)
         {
             return new FullApplicationStatisticsReadResult
             {
-                Availability = FullApplicationStatisticsAvailability.TemporarilyUnavailable
+                Availability = FullApplicationStatisticsAvailability.TemporarilyUnavailable,
+                ProtectionRevision = protectionRevision
             };
         }
     }
@@ -165,21 +173,35 @@ public sealed class DataStatisticsService
         DataStatisticsContextStamp? expectedContext = null)
     {
         DataStatisticsContextStamp context = expectedContext ?? CaptureContext();
+        long protectionRevision = BeginProtectionStateObservation();
         if (!IsContextCurrent(context))
             return new ApplicationTrafficDetailReadResult { Availability = ApplicationTrafficDetailAvailability.TemporarilyUnavailable };
         try
         {
-            RouterManager routerManager = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false);
-            ApplicationTrafficDetail detail = await routerManager
-                .GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
+            ApplicationTrafficDetail detail;
+            if (_applicationControlFactory is not null)
+            {
+                IApplicationTrafficControlClient client = await _applicationControlFactory.OpenAsync(cancellationToken).ConfigureAwait(false);
+                detail = await client.GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                RouterManager routerManager = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false);
+                detail = await routerManager.GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
+            }
             if (!IsContextCurrent(context))
                 return new ApplicationTrafficDetailReadResult { Availability = ApplicationTrafficDetailAvailability.TemporarilyUnavailable };
-            CacheProtectionState(context, applicationId, applicationName, detail.IsBlocked,
-                detail.IsBlocked.HasValue ? ApplicationProtectionStateAvailability.Available : ApplicationProtectionStateAvailability.Unavailable);
+            string stateName = string.IsNullOrWhiteSpace(detail.ApplicationName) ? applicationName : detail.ApplicationName;
+            string stateId = string.IsNullOrWhiteSpace(detail.ApplicationId) ? applicationId : detail.ApplicationId;
+            ProtectionStateCacheEntry cached = CacheProtectionState(context, stateId, stateName, detail.IsBlocked,
+                detail.IsBlocked.HasValue ? ApplicationProtectionStateAvailability.Available : ApplicationProtectionStateAvailability.Unavailable,
+                protectionRevision);
+            detail.IsBlocked = cached.IsBlocked;
             return new ApplicationTrafficDetailReadResult
             {
                 Availability = ApplicationTrafficDetailAvailability.Available,
-                Detail = detail
+                Detail = detail,
+                ProtectionStateRevision = cached.Revision
             };
         }
         catch (DataStatisticsRpcException exception) when (exception.IsMethodOrServiceUnavailable)
@@ -194,12 +216,11 @@ public sealed class DataStatisticsService
 
     /// <summary>
     /// Reads only the authoritative application policy field through the existing detail RPC.
-    /// Requests are deduplicated, cached and limited so a virtualized table does not fan out
-    /// an unbounded burst when many rows are created together.
+    /// Requests are deduplicated, cached and limited for the explicit access-state load action.
     /// </summary>
     public Task<ApplicationProtectionStateReadResult> ReadApplicationProtectionStateAsync(
         string applicationId, string applicationName, CancellationToken cancellationToken = default,
-        DataStatisticsContextStamp? expectedContext = null)
+        DataStatisticsContextStamp? expectedContext = null, bool publishStateChange = true)
     {
         if (string.IsNullOrWhiteSpace(applicationId) || string.IsNullOrWhiteSpace(applicationName))
             return Task.FromResult(new ApplicationProtectionStateReadResult
@@ -213,20 +234,23 @@ public sealed class DataStatisticsService
             {
                 Availability = ApplicationProtectionStateAvailability.Unavailable
             });
-        string key = ProtectionStateKey(context, applicationId, applicationName);
+        string key = ProtectionStateKey(context, applicationName);
         if (_protectionStateCache.TryGetValue(key, out ProtectionStateCacheEntry? cached) &&
             cached.ExpiresAtUtc > DateTimeOffset.UtcNow)
         {
             return Task.FromResult(new ApplicationProtectionStateReadResult
             {
                 Availability = cached.Availability,
-                IsBlocked = cached.IsBlocked
+                IsBlocked = cached.IsBlocked,
+                Revision = cached.Revision
             });
         }
 
+        long revision = BeginProtectionStateObservation();
+        key = ProtectionStateKey(context, applicationName);
         Lazy<Task<ApplicationProtectionStateReadResult>> read = _protectionStateReads.GetOrAdd(key, _ =>
             new Lazy<Task<ApplicationProtectionStateReadResult>>(
-                () => ReadApplicationProtectionStateCoreAsync(context, applicationId, applicationName, key, cancellationToken),
+                () => ReadApplicationProtectionStateCoreAsync(context, applicationId, applicationName, key, revision, cancellationToken, publishStateChange),
                 LazyThreadSafetyMode.ExecutionAndPublication));
         return AwaitSharedProtectionStateReadAsync(key, read);
     }
@@ -240,13 +264,17 @@ public sealed class DataStatisticsService
         }
         finally
         {
-            _protectionStateReads.TryRemove(key, out _);
+            if (read.IsValueCreated && read.Value.IsCompleted)
+            {
+                ((ICollection<KeyValuePair<string, Lazy<Task<ApplicationProtectionStateReadResult>>>>)_protectionStateReads)
+                    .Remove(new KeyValuePair<string, Lazy<Task<ApplicationProtectionStateReadResult>>>(key, read));
+            }
         }
     }
 
     private async Task<ApplicationProtectionStateReadResult> ReadApplicationProtectionStateCoreAsync(
-        DataStatisticsContextStamp context, string applicationId, string applicationName, string key,
-        CancellationToken cancellationToken)
+        DataStatisticsContextStamp context, string applicationId, string applicationName, string key, long revision,
+        CancellationToken cancellationToken, bool publishStateChange = true)
     {
         await _protectionStateReadLimit.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -266,8 +294,9 @@ public sealed class DataStatisticsService
             }
             catch (DataStatisticsRpcException)
             {
-                CacheProtectionState(context, applicationId, applicationName, null, ApplicationProtectionStateAvailability.Unavailable);
-                return new ApplicationProtectionStateReadResult { Availability = ApplicationProtectionStateAvailability.Unavailable };
+                ProtectionStateCacheEntry unavailable = CacheProtectionState(context, applicationId, applicationName, null,
+                    ApplicationProtectionStateAvailability.Unavailable, revision, publishStateChange);
+                return ToProtectionStateResult(unavailable);
             }
 
             if (!IsContextCurrent(context))
@@ -276,8 +305,11 @@ public sealed class DataStatisticsService
             ApplicationProtectionStateAvailability availability = detail.IsBlocked.HasValue
                 ? ApplicationProtectionStateAvailability.Available
                 : ApplicationProtectionStateAvailability.Unavailable;
-            CacheProtectionState(context, applicationId, applicationName, detail.IsBlocked, availability);
-            return new ApplicationProtectionStateReadResult { Availability = availability, IsBlocked = detail.IsBlocked };
+            string stateName = string.IsNullOrWhiteSpace(detail.ApplicationName) ? applicationName : detail.ApplicationName;
+            string stateId = string.IsNullOrWhiteSpace(detail.ApplicationId) ? applicationId : detail.ApplicationId;
+            ProtectionStateCacheEntry cached = CacheProtectionState(context, stateId, stateName, detail.IsBlocked,
+                availability, revision, publishStateChange);
+            return ToProtectionStateResult(cached);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -285,8 +317,9 @@ public sealed class DataStatisticsService
         }
         catch
         {
-            CacheProtectionState(context, applicationId, applicationName, null, ApplicationProtectionStateAvailability.Unavailable);
-            return new ApplicationProtectionStateReadResult { Availability = ApplicationProtectionStateAvailability.Unavailable };
+            ProtectionStateCacheEntry unavailable = CacheProtectionState(context, applicationId, applicationName, null,
+                ApplicationProtectionStateAvailability.Unavailable, revision, publishStateChange);
+            return ToProtectionStateResult(unavailable);
         }
         finally
         {
@@ -294,12 +327,28 @@ public sealed class DataStatisticsService
         }
     }
 
-    private void CacheProtectionState(DataStatisticsContextStamp context, string applicationId, string applicationName,
-        bool? isBlocked, ApplicationProtectionStateAvailability availability)
+    private ProtectionStateCacheEntry CacheProtectionState(DataStatisticsContextStamp context, string applicationId, string applicationName,
+        bool? isBlocked, ApplicationProtectionStateAvailability availability, long revision, bool publishStateChange = true)
     {
-        string key = ProtectionStateKey(context, applicationId, applicationName);
+        string key = ProtectionStateKey(context, applicationName);
         TimeSpan lifetime = isBlocked.HasValue ? KnownProtectionStateCacheDuration : UnknownProtectionStateCacheDuration;
-        _protectionStateCache[key] = new ProtectionStateCacheEntry(isBlocked, availability, DateTimeOffset.UtcNow + lifetime);
+        ProtectionStateCacheEntry candidate = new(isBlocked, availability, DateTimeOffset.UtcNow + lifetime, revision);
+        ProtectionStateCacheEntry effective;
+        bool accepted;
+        lock (_protectionStateSync)
+        {
+            if (_protectionStateCache.TryGetValue(key, out ProtectionStateCacheEntry? current) && current.Revision > revision)
+            {
+                effective = current;
+                accepted = false;
+            }
+            else
+            {
+                _protectionStateCache[key] = candidate;
+                effective = candidate;
+                accepted = true;
+            }
+        }
         if (_protectionStateCache.Count > 512)
         {
             foreach (string expiredKey in _protectionStateCache
@@ -308,8 +357,9 @@ public sealed class DataStatisticsService
                 _protectionStateCache.TryRemove(expiredKey, out _);
         }
         var notification = new ApplicationProtectionStateChangedEventArgs(
-            context.RouterProfileId, context.Version, applicationId, applicationName, isBlocked, availability);
-        if (ApplicationProtectionStateChanged is { } handlers)
+            context.RouterProfileId, context.Version, applicationId, applicationName,
+            effective.IsBlocked, effective.Availability, effective.Revision);
+        if (accepted && publishStateChange && ApplicationProtectionStateChanged is { } handlers)
         {
             foreach (EventHandler<ApplicationProtectionStateChangedEventArgs> handler in handlers.GetInvocationList())
             {
@@ -317,20 +367,55 @@ public sealed class DataStatisticsService
                 catch { /* Presentation subscribers must not alter router mutation results. */ }
             }
         }
+        return effective;
     }
 
-    public void CacheObservedApplicationProtectionState(string profileId, long contextVersion,
-        string applicationId, string applicationName, bool isBlocked)
+    public ApplicationProtectionStateReadResult CacheObservedApplicationProtectionState(string profileId, long contextVersion,
+        string applicationId, string applicationName, bool isBlocked, long? revision = null)
     {
         var context = new DataStatisticsContextStamp(profileId, contextVersion);
         if (IsContextCurrent(context) && !string.IsNullOrWhiteSpace(applicationId) &&
             !string.IsNullOrWhiteSpace(applicationName))
-            CacheProtectionState(context, applicationId, applicationName, isBlocked,
-                ApplicationProtectionStateAvailability.Available);
+            return ToProtectionStateResult(CacheProtectionState(context, applicationId, applicationName, isBlocked,
+                ApplicationProtectionStateAvailability.Available, revision ?? BeginProtectionStateObservation()));
+        return new ApplicationProtectionStateReadResult { Availability = ApplicationProtectionStateAvailability.Unavailable };
     }
 
-    private static string ProtectionStateKey(DataStatisticsContextStamp context, string applicationId, string applicationName) =>
-        string.Concat(context.RouterProfileId, "\u001f", context.Version, "\u001f", applicationId, "\u001f", applicationName);
+    public ApplicationProtectionStateReadResult? GetCachedApplicationProtectionState(
+        DataStatisticsContextStamp context, string applicationName)
+    {
+        if (!IsContextCurrent(context) || string.IsNullOrWhiteSpace(applicationName))
+            return null;
+        string key = ProtectionStateKey(context, applicationName);
+        return _protectionStateCache.TryGetValue(key, out ProtectionStateCacheEntry? cached) &&
+            cached.ExpiresAtUtc > DateTimeOffset.UtcNow
+            ? ToProtectionStateResult(cached)
+            : null;
+    }
+
+    public ApplicationProtectionStateReadResult RecordApplicationProtectionStateUnavailable(
+        DataStatisticsContextStamp context, string applicationId, string applicationName)
+    {
+        if (!IsContextCurrent(context))
+            return new ApplicationProtectionStateReadResult { Availability = ApplicationProtectionStateAvailability.Unavailable };
+        if (GetCachedApplicationProtectionState(context, applicationName) is { IsBlocked: not null } verified)
+            return verified;
+        return ToProtectionStateResult(CacheProtectionState(context, applicationId, applicationName, null,
+            ApplicationProtectionStateAvailability.Unavailable, BeginProtectionStateObservation()));
+    }
+
+    private static string ProtectionStateKey(DataStatisticsContextStamp context, string applicationName) =>
+        string.Concat(context.RouterProfileId, "\u001f", context.Version, "\u001f",
+            ApplicationProtectionIdentity.NormalizeName(applicationName));
+
+    private static ApplicationProtectionStateReadResult ToProtectionStateResult(ProtectionStateCacheEntry entry) => new()
+    {
+        Availability = entry.Availability,
+        IsBlocked = entry.IsBlocked,
+        Revision = entry.Revision
+    };
+
+    private long BeginProtectionStateObservation() => Interlocked.Increment(ref _nextProtectionStateRevision);
 
     public async Task<ApplicationProtectionMutationResult> SetApplicationContentProtectionAsync(
         string applicationId, string applicationName, bool blocked, bool? expectedCurrentBlocked,
@@ -345,7 +430,7 @@ public sealed class DataStatisticsService
             return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.ContextChanged };
         // The GL.iNet mutation targets the application name, so serialize by
         // that actual rule identity (and router profile), not the traffic ID.
-        string gateKey = string.Concat(context.RouterProfileId, "\u001f", applicationName);
+        string gateKey = string.Concat(context.RouterProfileId, "\u001f", ApplicationProtectionIdentity.NormalizeName(applicationName));
         SemaphoreSlim gate = _applicationProtectionGates.GetOrAdd(gateKey, static _ => new SemaphoreSlim(1, 1));
         if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.Busy };
@@ -362,13 +447,15 @@ public sealed class DataStatisticsService
             if (!IsContextCurrent(context))
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.ContextChanged };
 
+            long currentObservationRevision = BeginProtectionStateObservation();
             ApplicationTrafficDetail currentDetail = await client
                 .GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
             if (!IsContextCurrent(context))
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.ContextChanged };
-            CacheProtectionState(context, applicationId, applicationName, currentDetail.IsBlocked,
-                currentDetail.IsBlocked.HasValue ? ApplicationProtectionStateAvailability.Available : ApplicationProtectionStateAvailability.Unavailable);
-            if (!ApplicationProtectionVerification.MatchesCurrentState(currentDetail.IsBlocked, expectedCurrentBlocked))
+            ProtectionStateCacheEntry currentState = CacheProtectionState(context, applicationId, applicationName, currentDetail.IsBlocked,
+                currentDetail.IsBlocked.HasValue ? ApplicationProtectionStateAvailability.Available : ApplicationProtectionStateAvailability.Unavailable,
+                currentObservationRevision);
+            if (!ApplicationProtectionVerification.MatchesCurrentState(currentState.IsBlocked, expectedCurrentBlocked))
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.StateChanged };
 
             try
@@ -385,6 +472,7 @@ public sealed class DataStatisticsService
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.WriteFailed };
             }
 
+            long verificationRevision = BeginProtectionStateObservation();
             ApplicationTrafficDetail detail;
             try
             {
@@ -394,8 +482,10 @@ public sealed class DataStatisticsService
             {
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.VerificationFailed };
             }
-            CacheProtectionState(context, applicationId, applicationName, detail.IsBlocked,
-                detail.IsBlocked.HasValue ? ApplicationProtectionStateAvailability.Available : ApplicationProtectionStateAvailability.Unavailable);
+            ProtectionStateCacheEntry verifiedState = CacheProtectionState(context, applicationId, applicationName, detail.IsBlocked,
+                detail.IsBlocked.HasValue ? ApplicationProtectionStateAvailability.Available : ApplicationProtectionStateAvailability.Unavailable,
+                verificationRevision);
+            detail.IsBlocked = verifiedState.IsBlocked;
             if (!ApplicationProtectionVerification.Matches(detail, blocked))
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.VerificationFailed };
 

@@ -2,29 +2,104 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:RouterPilot.Converters"
+        xmlns:presentation="clr-namespace:RouterPilot.Presentation"
         xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
-        Title="Application traffic" Width="980" Height="680" MinWidth="760" MinHeight="500" WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource Brush.WindowBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
-    <Grid Margin="20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="180"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel><TextBlock Style="{DynamicResource Text.PageTitle}" Text="{Binding Label}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding ApplicationName}"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding Detail.Description}"/><TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="{Binding Detail.Url}"/></StackPanel>
-            <StackPanel Grid.Column="1" VerticalAlignment="Top">
-                <Button Style="{DynamicResource Button.Secondary}" Content="Refresh" Command="{Binding RefreshCommand}"/>
-                <TextBlock Margin="0,14,0,3" HorizontalAlignment="Right" Style="{DynamicResource Text.CardCaption}" Text="PROTECTION"/>
-                <TextBlock HorizontalAlignment="Right" Text="{Binding ProtectionState}"/>
-                <Button Margin="0,6,0,0" Style="{DynamicResource Button.Secondary}" Content="{Binding ProtectionActionText}" IsEnabled="{Binding CanChangeProtection}" Click="ChangeProtection_Click"/>
+        Title="Application traffic" Width="980" Height="720" MinWidth="760" MinHeight="560"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Brush.WindowBackground}"
+        Foreground="{DynamicResource Brush.TextPrimary}">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            <RowDefinition Height="190"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Style="{DynamicResource Text.PageTitle}" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding ApplicationName}" />
+                <TextBlock Margin="0,7,12,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding Detail.Description}" />
+                <TextBlock Margin="0,3,12,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="{Binding Detail.Url}" />
             </StackPanel>
+            <Button Grid.Column="1" VerticalAlignment="Top" Style="{DynamicResource Button.Secondary}" Content="Refresh" Command="{Binding RefreshCommand}" />
         </Grid>
-        <Grid Grid.Row="1" Margin="0,16,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="PERIOD"/><TextBlock Margin="0,3,0,0" Text="{Binding Period}"/></StackPanel>
-            <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DOWNLOADED"/><TextBlock Margin="0,3,0,0" Text="{Binding Download}"/></StackPanel>
-            <StackPanel Grid.Column="2"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="UPLOADED"/><TextBlock Margin="0,3,0,0" Text="{Binding Upload}"/></StackPanel>
-            <StackPanel Grid.Column="3"><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TOTAL TRAFFIC"/><TextBlock Margin="0,3,0,0" Text="{Binding Total}"/></StackPanel>
+
+        <Border Grid.Row="1" Margin="0,0,0,12" Padding="11" Background="{DynamicResource Brush.SurfaceMuted}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="9">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{DynamicResource Text.CardCaption}" Text="APPLICATION ACCESS" />
+                    <TextBlock Margin="0,3,12,0" Style="{DynamicResource Text.Muted}" Text="Router DPI application rule; separate from AdGuard Home DNS blocking." TextWrapping="Wrap" />
+                    <TextBlock Margin="0,5,0,0" FontWeight="SemiBold" Text="{Binding ProtectionState}" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}"
+                           Text="{Binding StatusMessage}" TextWrapping="Wrap" MaxWidth="260" />
+                <Button x:Name="ApplicationAccessSwitch" Grid.Column="2" VerticalAlignment="Center"
+                        Style="{StaticResource RouterPilot.CompactToggleSwitch}"
+                        ToolTip="Green allows; grey blocks this router DPI application rule."
+                        AutomationProperties.Name="Application access"
+                        AutomationProperties.HelpText="Green is Allowed; grey is Blocked. A confirmation and router readback are required."
+                        IsEnabled="{Binding CanChangeProtection}"
+                        presentation:ToggleSwitchVisual.IsOn="{Binding IsProtectionAllowed, Mode=OneWay}"
+                        presentation:ToggleSwitchVisual.IsBusy="{Binding IsMutatingProtection, Mode=OneWay}"
+                        Visibility="{Binding HasKnownProtectionState, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Click="ChangeProtection_Click" />
+            </Grid>
+        </Border>
+
+        <UniformGrid Grid.Row="2" Margin="0,0,0,10" Columns="4">
+            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="REPORTING PERIOD"/><TextBlock Margin="0,3,0,0" Text="{Binding Period}"/></StackPanel>
+            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="DOWNLOADED"/><TextBlock Margin="0,3,0,0" Text="{Binding Download}"/></StackPanel>
+            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="UPLOADED"/><TextBlock Margin="0,3,0,0" Text="{Binding Upload}"/></StackPanel>
+            <StackPanel><TextBlock Style="{DynamicResource Text.CardCaption}" Text="TOTAL TRAFFIC"/><TextBlock Margin="0,3,0,0" Text="{Binding Total}"/></StackPanel>
+        </UniformGrid>
+
+        <Border Grid.Row="3" Margin="0,0,0,10" Padding="6" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8">
+            <lvc:CartesianChart Background="Transparent" LegendPosition="Top" Series="{Binding TrafficSeries}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}" />
+        </Border>
+
+        <Grid Grid.Row="4" Margin="0,0,0,7">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Devices using this application" />
+                <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="Device-level traffic observed during the selected period." />
+            </StackPanel>
+            <Grid Grid.Column="1" Height="32">
+                <TextBox x:Name="ApplicationDevicesSearchBox" Padding="34,5,8,5" Background="{DynamicResource Brush.SurfaceMuted}"
+                         BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search devices" AutomationProperties.Name="Search application devices" />
+                <TextBlock Style="{StaticResource Search.Icon}" />
+                <TextBlock Margin="34,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" Text="Search">
+                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=ApplicationDevicesSearchBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=ApplicationDevicesSearchBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
+            </Grid>
         </Grid>
-        <lvc:CartesianChart Grid.Row="2" Background="Transparent" Series="{Binding TrafficSeries}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}"/>
-        <Grid Grid.Row="3" Margin="0,14,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions><TextBlock VerticalAlignment="Center" Style="{DynamicResource Text.SectionTitle}" Text="Devices using this application"/><TextBox x:Name="ApplicationDevicesSearchBox" Grid.Column="1" Padding="36,6,10,6" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search devices"/><TextBlock Grid.Column="1" Style="{StaticResource Search.Icon}"/><TextBlock Grid.Column="1" Margin="36,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" Text="Search"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=ApplicationDevicesSearchBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=ApplicationDevicesSearchBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid>
-        <Grid Grid.Row="4"><DataGrid AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" CanUserSortColumns="True" ItemsSource="{Binding DevicesView}" EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}"><DataGrid.Columns>
-            <DataGridTextColumn Width="*" Header="Device" Binding="{Binding FriendlyName}" SortMemberPath="FriendlyName"/><DataGridTextColumn Width="115" Header="IP" Binding="{Binding CurrentIp}" SortMemberPath="CurrentIp"/><DataGridTextColumn Width="150" Header="MAC" Binding="{Binding MacDisplay}" SortMemberPath="MacDisplay"/><DataGridTextColumn Width="105" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="DownloadBytes"/><DataGridTextColumn Width="105" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="UploadBytes"/><DataGridTextColumn Width="105" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="TotalBytes"/><DataGridTextColumn Width="135" Header="Last Seen" Binding="{Binding LastSeenDisplay}" SortMemberPath="LastSeenUtc"/><DataGridTemplateColumn Width="95" Header="Action"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Content="View client" Tag="{Binding StableMacKey}" Click="ViewClient_Click" Style="{DynamicResource Button.Secondary}" Padding="7,3" Visibility="{Binding CanViewClient, Converter={StaticResource BooleanToVisibilityConverter}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-        </DataGrid.Columns></DataGrid><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding StatusMessage}" TextWrapping="Wrap"/></Grid>
+
+        <Grid Grid.Row="5">
+            <DataGrid AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                      CanUserSortColumns="True" ItemsSource="{Binding DevicesView}" EnableRowVirtualization="True"
+                      EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto" Background="{DynamicResource Brush.SurfaceMuted}"
+                      BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}"
+                      Visibility="{Binding HasDevices, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Width="*" Header="Device" Binding="{Binding FriendlyName}" SortMemberPath="FriendlyName" />
+                    <DataGridTextColumn Width="100" Header="IP" Binding="{Binding CurrentIp}" SortMemberPath="CurrentIp" />
+                    <DataGridTextColumn Width="145" Header="MAC" Binding="{Binding MacDisplay}" SortMemberPath="MacDisplay" />
+                    <DataGridTextColumn Width="100" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="DownloadBytes" />
+                    <DataGridTextColumn Width="100" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="UploadBytes" />
+                    <DataGridTextColumn Width="100" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="TotalBytes" />
+                    <DataGridTextColumn Width="130" Header="Last Seen" Binding="{Binding LastSeenDisplay}" SortMemberPath="LastSeenUtc" />
+                    <DataGridTemplateColumn Width="95" Header="Action"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                        <Button Content="View client" Tag="{Binding StableMacKey}" Click="ViewClient_Click" Style="{DynamicResource Button.Secondary}"
+                                Padding="7,3" Visibility="{Binding CanViewClient, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}"
+                       Text="{Binding StatusMessage}" TextWrapping="Wrap"
+                       Visibility="{Binding HasNoDevices, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </Grid>
     </Grid>
 </Window>

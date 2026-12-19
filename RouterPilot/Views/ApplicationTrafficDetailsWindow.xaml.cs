@@ -30,10 +30,10 @@ public partial class ApplicationTrafficDetailsWindow : Window
         if (!_viewModel.CanChangeProtection) return;
 
         bool block = !_viewModel.IsProtectionBlocked;
-        string action = block ? "Block" : "Unblock";
+        string action = block ? "Block" : "Allow";
         string message = block
             ? $"Block {_viewModel.Label}?\n\nThis will prevent traffic classified by the router as {_viewModel.Label}."
-            : $"Unblock {_viewModel.Label}?\n\nThis will allow traffic previously blocked by this application rule.";
+            : $"Allow {_viewModel.Label}?\n\nThis will remove the router DPI block rule for this application.";
         if (MessageBox.Show(message, $"{action} application", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 

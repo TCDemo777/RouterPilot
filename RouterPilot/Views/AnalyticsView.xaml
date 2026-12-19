@@ -83,13 +83,13 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer Background="{DynamicResource Brush.WindowBackground}"
+    <ScrollViewer x:Name="AnalyticsPageScrollViewer" Background="{DynamicResource Brush.WindowBackground}"
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Style="{StaticResource Page.Content}">
+        <StackPanel Style="{StaticResource Page.Content}" Margin="16">
 
             <!-- Heading -->
-            <Grid Margin="0,0,0,24">
+            <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -123,7 +123,7 @@
             </Grid>
 
             <TabControl x:Name="AnalyticsTabs"
-                        Margin="0,0,0,18"
+                        Margin="0,0,0,10"
                         MinHeight="42"
                         VerticalContentAlignment="Stretch"
                         UseLayoutRounding="True"
@@ -132,524 +132,231 @@
                         SelectionChanged="AnalyticsTabs_SelectionChanged">
                 <TabItem Header="Overview" />
                 <TabItem Header="Data Statistics" />
+                <TabItem Header="Applications" />
             </TabControl>
 
             <StackPanel x:Name="DataStatisticsContent" Visibility="Collapsed">
-            <Border Margin="0,0,0,20" Style="{StaticResource SectionContainerStyle}">
-                <StackPanel>
-                    <Grid Margin="0,0,0,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding StatusTitle}" />
-                            <TextBlock Margin="0,4,0,0"
-                                       Style="{StaticResource Text.Secondary}"
-                                       TextWrapping="Wrap"
-                                       Text="{Binding StatusDetail}" />
-                        </StackPanel>
-                        <Button Grid.Column="1"
-                                Margin="16,0,0,0"
-                                VerticalAlignment="Center"
-                                Style="{DynamicResource Button.Secondary}"
-                                Content="Refresh"
-                                Command="{Binding RefreshCommand}" />
-                    </Grid>
-
-                    <Grid Margin="0,0,0,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardCaption}" Text="CURRENT PERIOD" />
-                            <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentPeriod}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Style="{StaticResource Text.CardCaption}" Text="DPI LIBRARY" />
-                            <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" TextWrapping="Wrap" Text="{Binding DpiLibrary}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- These cards intentionally use only the full application table.
-                         Top Apps is a separate, potentially shorter router result. -->
-                    <Grid Margin="0,0,0,14" Visibility="{Binding HasAggregate, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <controls:StatisticCard Grid.Column="0" HorizontalAlignment="Stretch"
-                                                AccentBrush="{DynamicResource Brush.Primary}"
-                                                IconBackground="{DynamicResource Brush.PrimarySubtle}"
-                                                IconGlyph="&#xE9D9;"
-                                                Subtitle="All classified applications"
-                                                Title="TOTAL ACTIVITY"
-                                                Value="{Binding AggregateTotalTraffic}" />
-                        <controls:StatisticCard Grid.Column="2" HorizontalAlignment="Stretch"
-                                                AccentBrush="{DynamicResource Brush.Success}"
-                                                IconBackground="{DynamicResource Brush.SuccessSubtle}"
-                                                IconGlyph="&#xE896;"
-                                                Subtitle="Router DPI records"
-                                                Title="APPLICATIONS"
-                                                Value="{Binding ApplicationCountDisplay}" />
-                        <controls:StatisticCard Grid.Column="4" HorizontalAlignment="Stretch"
-                                                AccentBrush="{DynamicResource Brush.Warning}"
-                                                IconBackground="{DynamicResource Brush.WarningSubtle}"
-                                                IconGlyph="&#xE898;"
-                                                Subtitle="Router reporting period"
-                                                Title="TIME RANGE"
-                                                Value="{Binding FullTablePeriod}" />
-                    </Grid>
-
-                    <Border Margin="0,0,0,14"
-                            Padding="14"
-                            Background="{DynamicResource Brush.SurfaceMuted}"
-                            BorderBrush="{DynamicResource Brush.Border}"
-                            BorderThickness="1"
-                            CornerRadius="10"
-                            Visibility="{Binding HasApplicationDistribution, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Current application traffic" />
-                                    <TextBlock Margin="0,3,0,0"
-                                               Style="{StaticResource Text.Muted}"
-                                               Text="Distribution of the router's full application table for the current period." />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1"
-                                           VerticalAlignment="Center"
-                                           Style="{StaticResource Text.Muted}"
-                                           Text="{Binding FullTablePeriod}" />
-                            </Grid>
-
-                            <WrapPanel>
-                                <Border Width="260"
-                                        Height="214"
-                                        Margin="0,0,18,10"
-                                        Padding="4"
-                                        Background="{DynamicResource Brush.WindowBackground}"
-                                        CornerRadius="8">
-                                    <lvc:PieChart Background="Transparent"
-                                                  LegendPosition="Hidden"
-                                                  Series="{Binding ApplicationDistributionSeries}"
-                                                  TooltipPosition="Top" />
-                                </Border>
-
-                                <ItemsControl Width="360" ItemsSource="{Binding ApplicationDistribution}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="0,0,0,10" ToolTip="{Binding Name}">
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="6" />
-                                                </Grid.RowDefinitions>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock FontWeight="SemiBold"
-                                                               Text="{Binding Name}"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Grid.Column="1"
-                                                               Margin="12,0,0,0"
-                                                               Style="{StaticResource Text.Secondary}"
-                                                               Text="{Binding TotalDisplay}" />
-                                                    <TextBlock Grid.Column="2"
-                                                               Margin="12,0,0,0"
-                                                               Style="{StaticResource Text.Muted}"
-                                                               Text="{Binding ShareDisplay}" />
-                                                </Grid>
-                                                <ProgressBar Grid.Row="1"
-                                                             Foreground="{DynamicResource Brush.Primary}"
-                                                             Maximum="100"
-                                                             Style="{StaticResource Leaderboard.Track}"
-                                                             Value="{Binding SharePercent, Mode=OneWay}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Margin="0,0,0,14" Padding="16" Style="{StaticResource SectionContainerStyle}">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Traffic observed this session" />
-                                    <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="DNS protection and read-only WAN counters observed while RouterPilot is running." TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Margin="16,0,0,0" Style="{DynamicResource Button.Secondary}" Content="Reset session" Command="{Binding ResetTrafficSessionCommand}" />
-                            </Grid>
-                            <Border Margin="0,14,0,0" Padding="14" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.CardCaption}" Text="DNS PROTECTION OBSERVED THIS SESSION" />
-                                    <TextBlock Margin="0,5,0,0" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"
-                                               Text="{Binding DataContext.AdGuardSessionInsight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                    <Grid Margin="0,14,0,0" Visibility="{Binding DataContext.HasAdGuardSessionData, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="OBSERVED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DataContext.AdGuardSessionQueriesDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
-                                        <StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Success}" Text="{Binding DataContext.AdGuardSessionAllowedDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
-                                        <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}" Text="{Binding DataContext.AdGuardSessionBlockedDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
-                                        <StackPanel Grid.Column="3"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCK RATE"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DataContext.AdGuardSessionBlockRateDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
-                                    </Grid>
-                                    <Grid Margin="0,12,0,0" Height="8" Visibility="{Binding DataContext.HasAdGuardSessionData, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <ProgressBar Maximum="100" Value="{Binding DataContext.AdGuardSessionBlockRatePercent, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}" Foreground="{DynamicResource Brush.Danger}" Background="{DynamicResource Brush.SuccessSubtle}" Style="{StaticResource Leaderboard.Track}" />
-                                    </Grid>
-                                    <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Muted}" Text="{Binding DataContext.AdGuardSessionDurationDisplay, RelativeSource={RelativeSource AncestorType=UserControl}, StringFormat=Observation period: {0}}" />
-                                </StackPanel>
-                            </Border>
-                            <Grid Margin="0,12,0,0" Visibility="{Binding HasMostActiveApplication, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.CardCaption}" Text="MOST ACTIVE APPLICATION — CURRENT PERIOD" />
-                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding MostActiveApplicationName}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource Text.Secondary}" Text="{Binding MostActiveApplicationTraffic}" />
-                            </Grid>
-                            <Grid Margin="0,10,0,0" Visibility="{Binding DataContext.HasMostBlockedDomain, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.CardCaption}" Text="MOST BLOCKED — CURRENT DNS RANKING" />
-                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding DataContext.MostBlockedDomainName, RelativeSource={RelativeSource AncestorType=UserControl}}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource Text.Secondary}" Text="{Binding DataContext.MostBlockedDomainCountDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                            </Grid>
-                            <TextBlock Margin="0,16,0,0" Style="{StaticResource Text.CardCaption}" Text="WAN TRANSFER OBSERVED THIS SESSION" />
-                            <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="{Binding TrafficSessionStatus}" TextWrapping="Wrap" />
-                            <UniformGrid Margin="0,12,0,0" Columns="4">
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="RECEIVED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionDownloaded}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="SENT"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionUploaded}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL TRANSFER"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionTotal}"/></StackPanel>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="CURRENT RATE"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentDownload, StringFormat={}{0} down}"/><TextBlock Style="{StaticResource Text.Muted}" Text="{Binding CurrentUpload, StringFormat={}{0} up}"/></StackPanel>
-                            </UniformGrid>
-                            <Border Margin="0,14,0,0"
-                                    MinHeight="320"
-                                    Padding="8"
-                                    Background="{DynamicResource Brush.WindowBackground}"
-                                    CornerRadius="8"
-                                    Visibility="{Binding HasSessionTrafficHistory, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <lvc:CartesianChart MinHeight="290"
-                                                    AnimationsSpeed="0:0:0"
-                                                    Background="Transparent"
-                                                    Foreground="{DynamicResource Brush.TextSecondary}"
-                                                    LegendPosition="Top"
-                                                    TooltipPosition="Top"
-                                                    Series="{Binding SessionTrafficSeries}"
-                                                    XAxes="{Binding SessionTrafficXAxes}"
-                                                    YAxes="{Binding SessionTrafficYAxes}" />
-                            </Border>
-                            <TextBlock Margin="0,14,0,0"
-                                       Style="{StaticResource Text.Muted}"
-                                       Text="A throughput trend appears after two accepted observations; RouterPilot never fills missing intervals."
-                                       Visibility="{Binding HasSessionTrafficHistory, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
-                            <TextBlock Margin="0,14,0,6" Style="{StaticResource Text.SectionTitle}" Text="Recent traffic samples" />
-                            <ItemsControl ItemsSource="{Binding RecentTrafficSamples}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,3">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding TimestampUtc, StringFormat={}{0:HH:mm:ss}}" />
-                                            <TextBlock Grid.Column="1" Style="{StaticResource Text.Secondary}" Text="{Binding DownloadRateDisplay, StringFormat={}{0} down}" />
-                                            <TextBlock Grid.Column="2" Style="{StaticResource Text.Secondary}" Text="{Binding UploadRateDisplay, StringFormat={}{0} up}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Padding="8"
-                            Margin="0,0,0,14"
-                            Background="{DynamicResource Brush.SurfaceMuted}"
-                            CornerRadius="10"
-                            Visibility="{Binding HasTopApps, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <lvc:CartesianChart MinHeight="220"
-                                            Background="Transparent"
-                                            LegendPosition="Top"
-                                            Series="{Binding TrafficSeries}"
-                                            XAxes="{Binding TrafficXAxes}"
-                                            YAxes="{Binding TrafficYAxes}" />
-                    </Border>
-
-                    <StackPanel Margin="0,0,0,10">
-                        <TextBlock Style="{StaticResource Text.SectionTitle}"
-                                   Text="Application activity" />
-                        <TextBlock Margin="0,4,0,0"
-                                   Style="{StaticResource Text.Muted}"
-                                   TextWrapping="Wrap"
-                                   Text="Select an application to view traffic details and devices using it." />
+                <Border Margin="0,0,0,16" Style="{StaticResource SectionContainerStyle}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding StatusTitle}" />
+                                <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding StatusDetail}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Button.Secondary}" Content="Refresh" Command="{Binding RefreshCommand}" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="CURRENT PERIOD"/><TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentPeriod}"/></StackPanel>
+                            <StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="DPI LIBRARY"/><TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" TextWrapping="Wrap" Text="{Binding DpiLibrary}"/></StackPanel>
+                        </Grid>
                     </StackPanel>
-                    <Grid Margin="0,0,0,6"
-                          Visibility="{Binding HasTopApps, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="120" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Text.CardCaption}" Text="APPLICATION" />
-                        <TextBlock Grid.Column="1" Style="{StaticResource Text.CardCaption}" Text="DOWNLOAD" />
-                        <TextBlock Grid.Column="2" Style="{StaticResource Text.CardCaption}" Text="UPLOAD" />
-                        <TextBlock Grid.Column="3" Style="{StaticResource Text.CardCaption}" Text="TOTAL" />
-                    </Grid>
-                    <ItemsControl ItemsSource="{Binding TopApps}"
-                                  Visibility="{Binding HasTopApps, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Padding="0,8" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0"
-                                        Tag="{Binding}" Cursor="Hand" Loaded="TopApplicationRow_Loaded" MouseLeftButtonUp="TopApplication_Click">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Style.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceMuted}" />
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="120" />
-                                            <ColumnDefinition Width="120" />
-                                            <ColumnDefinition Width="120" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
-                                            <TextBlock Style="{StaticResource Text.Muted}" FontSize="11" Text="{Binding ProtectionStateDisplay}" />
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
-                                        <TextBlock Grid.Column="2" Text="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
-                                        <TextBlock Grid.Column="3" Text="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Style="{StaticResource Text.Muted}"
-                               Text="{Binding TopAppsEmptyText}"
-                               Visibility="{Binding HasNoTopApps, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </Border>
 
-                    <Grid Margin="0,22,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.SectionTitle}" Text="All Applications" />
-                            <TextBlock Margin="0,4,0,0"
-                                       Style="{StaticResource Text.Muted}"
-                                       TextWrapping="Wrap"
-                                       Text="Select an application to view traffic details and devices using it." />
-                            <TextBlock Margin="0,4,0,0"
-                                       Style="{StaticResource Text.Muted}"
-                                       Text="{Binding FullTablePeriod, StringFormat=Current period: {0}}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Margin="0,0,8,0" Padding="2" CornerRadius="8" BorderThickness="1"
-                                Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}"
-                                ToolTip="Filter by verified application access state">
-                            <StackPanel Orientation="Horizontal">
-                                <RadioButton Content="All" Tag="All" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}"
-                                             IsChecked="{Binding IsAllApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked"/>
-                                <RadioButton Content="Allowed" Tag="Allowed" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}"
-                                             IsChecked="{Binding IsAllowedApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked"/>
-                                <RadioButton Content="Blocked" Tag="Blocked" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}"
-                                             IsChecked="{Binding IsBlockedApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked"/>
-                                <RadioButton Content="Unknown" Tag="Unknown" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}"
-                                             IsChecked="{Binding IsUnknownApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked"/>
+                <Border Margin="0,0,0,16" Padding="16" Style="{StaticResource SectionContainerStyle}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Traffic observed this session" />
+                                <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="AdGuard Home DNS activity and read-only WAN counters observed while RouterPilot is running." TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Margin="16,0,0,0" Style="{DynamicResource Button.Secondary}" Content="Reset session" Command="{Binding ResetTrafficSessionCommand}" />
+                        </Grid>
+                        <Border Margin="0,12,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.CardCaption}" Text="ADGUARD HOME DNS PROTECTION" />
+                                <TextBlock Margin="0,5,0,0" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding DataContext.AdGuardSessionInsight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                <Grid Margin="0,12,0,0" Visibility="{Binding DataContext.HasAdGuardSessionData, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="OBSERVED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DataContext.AdGuardSessionQueriesDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                    <StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Success}" Text="{Binding DataContext.AdGuardSessionAllowedDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}" Text="{Binding DataContext.AdGuardSessionBlockedDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                    <StackPanel Grid.Column="3"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCK RATE"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DataContext.AdGuardSessionBlockRateDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}"/></StackPanel>
+                                </Grid>
+                                <ProgressBar Margin="0,10,0,0" Height="8" Maximum="100" Value="{Binding DataContext.AdGuardSessionBlockRatePercent, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}" Foreground="{DynamicResource Brush.Danger}" Background="{DynamicResource Brush.SuccessSubtle}" Style="{StaticResource Leaderboard.Track}" Visibility="{Binding DataContext.HasAdGuardSessionData, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Muted}" Text="{Binding DataContext.AdGuardSessionDurationDisplay, RelativeSource={RelativeSource AncestorType=UserControl}, StringFormat=Observation period: {0}}" />
                             </StackPanel>
                         </Border>
-                        <Grid Width="128"
-                              Margin="16,0,0,0"
-                              Visibility="{Binding HasApplicationSearch, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <TextBox x:Name="AllApplicationsSearchBox"
-                                     Height="34"
-                                     Padding="36,5,10,5"
-                                     VerticalContentAlignment="Center"
-                                     Background="{DynamicResource Brush.SurfaceMuted}"
-                                     BorderBrush="{DynamicResource Brush.Border}"
-                                     Foreground="{DynamicResource Brush.TextPrimary}"
-                                     ToolTip="Search applications"
-                                     Text="{Binding AllApplicationsSearchText, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Style="{StaticResource Search.Icon}" />
-                            <TextBlock Panel.ZIndex="1"
-                                       Margin="36,0,10,0"
-                                       VerticalAlignment="Center"
-                                       IsHitTestVisible="False"
-                                       Foreground="{DynamicResource Brush.TextSecondary}"
-                                       Text="Search">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding Text, ElementName=AllApplicationsSearchBox}" Value=""/>
-                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=AllApplicationsSearchBox}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                        <Grid Margin="0,10,0,0" Visibility="{Binding DataContext.HasMostBlockedDomain, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.CardCaption}" Text="MOST BLOCKED DOMAIN — DNS" />
+                            <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding DataContext.MostBlockedDomainName, RelativeSource={RelativeSource AncestorType=UserControl}}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource Text.Secondary}" Text="{Binding DataContext.MostBlockedDomainCountDisplay, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         </Grid>
-                        </StackPanel>
-                    </Grid>
-
-                    <UniformGrid Margin="0,0,0,10" Columns="4">
-                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="DETECTED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DetectedApplicationsDisplay}"/></StackPanel>
-                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding AllowedApplicationsDisplay}"/></StackPanel>
-                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding BlockedApplicationsDisplay}"/></StackPanel>
-                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="UNKNOWN"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding UnknownApplicationsDisplay}"/></StackPanel>
-                    </UniformGrid>
-
-                    <TextBlock Margin="0,0,0,10"
-                               Style="{StaticResource Text.Muted}"
-                               TextWrapping="Wrap"
-                               Text="{Binding FullTablePeriodWarning}"
-                               Visibility="{Binding HasFullTablePeriodWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <TextBlock Margin="0,0,0,10"
-                               Style="{StaticResource Text.Muted}"
-                               TextWrapping="Wrap"
-                               Text="{Binding FullTableError}" />
-
-                    <Grid Margin="0,0,0,14"
-                          Visibility="{Binding HasAggregate, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL TRAFFIC" />
-                            <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" Text="{Binding AggregateTotalTraffic}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Style="{StaticResource Text.CardCaption}" Text="DOWNLOADED" />
-                            <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" Text="{Binding AggregateDownload}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Style="{StaticResource Text.CardCaption}" Text="UPLOADED" />
-                            <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" Text="{Binding AggregateUpload}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <DataGrid MaxHeight="360"
-                              AutoGenerateColumns="False"
-                              CanUserAddRows="False"
-                              CanUserDeleteRows="False"
-                              CanUserReorderColumns="False"
-                              CanUserResizeRows="False"
-                              CanUserSortColumns="True"
-                              IsReadOnly="True"
-                              ItemsSource="{Binding AllApplicationsView}"
-                              EnableRowVirtualization="True"
-                              EnableColumnVirtualization="True"
-                              VirtualizingPanel.IsVirtualizing="True"
-                              VirtualizingPanel.VirtualizationMode="Recycling"
-                              ScrollViewer.CanContentScroll="True"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              Background="{DynamicResource Brush.SurfaceMuted}"
-                              BorderBrush="{DynamicResource Brush.Border}"
-                              Foreground="{DynamicResource Brush.TextPrimary}"
-                              MouseDoubleClick="AllApplications_MouseDoubleClick"
-                              LoadingRow="AllApplications_LoadingRow"
-                              Visibility="{Binding HasAllApplications, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Width="*" Header="Application" Binding="{Binding DisplayName}" SortMemberPath="DisplayName" />
-                            <DataGridTemplateColumn Width="120" Header="Access">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Grid ToolTip="{Binding ProtectionStateDisplay}">
-                                            <Button Style="{StaticResource RouterPilot.CompactToggleSwitch}"
-                                                    HorizontalAlignment="Left"
-                                                    AutomationProperties.Name="{Binding DisplayName, StringFormat={}{0} application access}"
-                                                    AutomationProperties.HelpText="{Binding ProtectionStateDisplay}"
-                                                    ToolTip="{Binding ProtectionMessage, TargetNullValue=Access state is unknown}"
-                                                    IsEnabled="{Binding CanChangeProtection}"
-                                                    presentation:ToggleSwitchVisual.IsOn="{Binding IsAllowed, Mode=OneWay}"
-                                                    presentation:ToggleSwitchVisual.IsBusy="{Binding IsProtectionPending, Mode=OneWay}"
-                                                    Click="ApplicationProtectionSwitch_Click">
-                                                <Button.Visibility>
-                                                    <Binding Path="HasKnownProtectionState" Converter="{StaticResource BooleanToVisibilityConverter}" />
-                                                </Button.Visibility>
-                                            </Button>
-                                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.Muted}"
-                                                       Text="{Binding ProtectionStateDisplay}" IsHitTestVisible="False">
-                                                <TextBlock.Visibility>
-                                                    <Binding Path="HasKnownProtectionState" Converter="{StaticResource InverseBooleanToVisibilityConverter}" />
-                                                </TextBlock.Visibility>
-                                            </TextBlock>
-                                        </Grid>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn Width="110" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="DownloadBytes" />
-                            <DataGridTextColumn Width="110" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="UploadBytes" />
-                            <DataGridTextColumn Width="110" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="TotalBytes" />
-                            <DataGridTextColumn Width="100" Header="Packets" Binding="{Binding PacketCount, StringFormat=N0, TargetNullValue=—}" SortMemberPath="PacketCount" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <TextBlock Style="{StaticResource Text.Muted}"
-                               Text="{Binding AllApplicationsEmptyText}"
-                               Visibility="{Binding HasNoAllApplications, Converter={StaticResource BooleanToVisibilityConverter}}" />
-
-                    <Border Margin="0,22,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}"
-                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8"
-                            Visibility="{Binding HasDetailArea, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel><TextBlock Style="{StaticResource Text.SectionTitle}" Text="{Binding SelectedDetail.Label}" />
-                                    <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="{Binding SelectedDetail.ApplicationName}" /></StackPanel>
-                                <Button Grid.Column="1" Style="{DynamicResource Button.Secondary}" Content="Refresh details" Click="RefreshApplicationDetail_Click" />
-                            </Grid>
-                            <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding SelectedDetail.Description}" />
-                            <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding SelectedDetail.Url}" />
-                            <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding DetailPeriodWarning}"
-                                       Visibility="{Binding HasDetailPeriodWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="PERIOD"/><TextBlock Margin="0,3,0,0" Text="{Binding DetailPeriod}"/></StackPanel>
-                                <StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="DOWNLOADED"/><TextBlock Margin="0,3,0,0" Text="{Binding DetailDownload}"/></StackPanel>
-                                <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="UPLOADED"/><TextBlock Margin="0,3,0,0" Text="{Binding DetailUpload}"/></StackPanel>
-                                <StackPanel Grid.Column="3"><TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL TRAFFIC"/><TextBlock Margin="0,3,0,0" Text="{Binding DetailTotal}"/></StackPanel>
-                                <StackPanel Grid.Column="4"><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCK STATE"/><TextBlock Margin="0,3,0,0" Text="{Binding DetailBlockState}"/></StackPanel>
-                            </Grid>
-                            <lvc:CartesianChart MinHeight="180" Margin="0,0,0,12" Background="Transparent" LegendPosition="Top"
-                                                Series="{Binding DetailTrafficSeries}" XAxes="{Binding TrafficXAxes}" YAxes="{Binding TrafficYAxes}" />
-                            <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.SectionTitle}" Text="Devices using this application" />
-                            <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding DetailError}" />
-                            <DataGrid MaxHeight="300" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                                      CanUserResizeRows="False" IsReadOnly="True" ItemsSource="{Binding DetailDevicesView}"
-                                      EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True"
-                                      VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
-                                      ScrollViewer.VerticalScrollBarVisibility="Auto" Background="{DynamicResource Brush.WindowBackground}"
-                                      BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}"
-                                      Visibility="{Binding HasDetailDevices, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Width="*" Header="Device" Binding="{Binding DisplayName}" />
-                                    <DataGridTextColumn Width="100" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
-                                    <DataGridTextColumn Width="100" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
-                                    <DataGridTextColumn Width="100" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
-                                    <DataGridTextColumn Width="90" Header="Packets" Binding="{Binding PacketCount, StringFormat=N0, TargetNullValue=—}" />
-                                    <DataGridTextColumn Width="135" Header="Last active" Binding="{Binding LastActiveDisplay}" />
-                                    <DataGridTemplateColumn Width="95" Header="Action"><DataGridTemplateColumn.CellTemplate><DataTemplate>
-                                        <Button Content="View client" Style="{DynamicResource Button.Secondary}" Padding="7,3" Tag="{Binding NormalizedMac}"
-                                                Click="ViewDetailDeviceClient_Click" Visibility="{Binding CanViewClient, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                    </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                </DataGrid.Columns>
-                            </DataGrid>
-                            <TextBlock Style="{StaticResource Text.Muted}" Text="No device traffic is available for this application in the current period."
-                                       Visibility="{Binding HasNoDetailDevices, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
+                        <TextBlock Margin="0,14,0,0" Style="{StaticResource Text.CardCaption}" Text="WAN TRANSFER OBSERVED THIS SESSION" />
+                        <TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Muted}" Text="{Binding TrafficSessionStatus}" TextWrapping="Wrap" />
+                        <UniformGrid Margin="0,10,0,0" Columns="4">
+                            <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="RECEIVED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionDownloaded}"/></StackPanel>
+                            <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="SENT"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionUploaded}"/></StackPanel>
+                            <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL TRANSFER"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding SessionTotal}"/></StackPanel>
+                            <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="CURRENT RATE"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding CurrentDownload, StringFormat={}{0} down}"/><TextBlock Style="{StaticResource Text.Muted}" Text="{Binding CurrentUpload, StringFormat={}{0} up}"/></StackPanel>
+                        </UniformGrid>
+                        <Border Margin="0,12,0,0" MinHeight="260" Padding="8" Background="{DynamicResource Brush.WindowBackground}" CornerRadius="8" Visibility="{Binding HasSessionTrafficHistory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <lvc:CartesianChart MinHeight="230" AnimationsSpeed="0:0:0" Background="Transparent" Foreground="{DynamicResource Brush.TextSecondary}" LegendPosition="Top" TooltipPosition="Top" Series="{Binding SessionTrafficSeries}" XAxes="{Binding SessionTrafficXAxes}" YAxes="{Binding SessionTrafficYAxes}" />
+                        </Border>
+                        <TextBlock Margin="0,12,0,0" Style="{StaticResource Text.Muted}" Text="A throughput trend appears after two accepted observations; RouterPilot never fills missing intervals." Visibility="{Binding HasSessionTrafficHistory, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                        <TextBlock Margin="0,12,0,6" Style="{StaticResource Text.SectionTitle}" Text="Recent traffic samples" />
+                        <ItemsControl ItemsSource="{Binding RecentTrafficSamples}">
+                            <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Style="{StaticResource Text.Muted}" Text="{Binding TimestampUtc, StringFormat={}{0:HH:mm:ss}}"/><TextBlock Grid.Column="1" Style="{StaticResource Text.Secondary}" Text="{Binding DownloadRateDisplay, StringFormat={}{0} down}"/><TextBlock Grid.Column="2" Style="{StaticResource Text.Secondary}" Text="{Binding UploadRateDisplay, StringFormat={}{0} up}"/></Grid></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
             </StackPanel>
+            <StackPanel x:Name="ApplicationsContent" Visibility="Collapsed">
+                <Border Margin="0,0,0,8" Padding="12" Style="{StaticResource SectionContainerStyle}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Applications" />
+                                <TextBlock Margin="0,4,16,0" Style="{StaticResource Text.Muted}" TextWrapping="Wrap"
+                                           Text="Observed traffic is router DPI classification. Access switches change the router's DPI application rule, separately from AdGuard Home DNS service blocking. Detected apps reflect observed traffic, not a complete policy inventory." />
+                            </StackPanel>
+                            <Button Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Button.Secondary}"
+                                    Content="Refresh" Command="{Binding RefreshCommand}" />
+                        </Grid>
+                        <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Secondary}" Text="{Binding StatusDetail}" TextWrapping="Wrap" />
 
+                        <UniformGrid Margin="0,0,0,8" Columns="4">
+                            <Border Margin="0,0,8,0" Padding="8" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8"><StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="DETECTED"/><TextBlock Margin="0,2,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding DetectedApplicationsDisplay}"/></StackPanel></Border>
+                            <Border Margin="0,0,8,0" Padding="8" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8"><StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,2,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Success}" Text="{Binding AllowedApplicationsDisplay}"/></StackPanel></Border>
+                            <Border Margin="0,0,8,0" Padding="8" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8"><StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,2,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Danger}" Text="{Binding BlockedApplicationsDisplay}"/></StackPanel></Border>
+                            <Border Padding="8" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="8"><StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="UNKNOWN"/><TextBlock Margin="0,2,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding UnknownApplicationsDisplay}"/></StackPanel></Border>
+                        </UniformGrid>
+                        <Grid Margin="0,0,0,8" Visibility="{Binding HasAggregate, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL TRAFFIC"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Body}" Text="{Binding AggregateTotalTraffic}"/></StackPanel>
+                            <StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="DOWNLOADED"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Body}" Text="{Binding AggregateDownload}"/></StackPanel>
+                            <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="UPLOADED"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Body}" Text="{Binding AggregateUpload}"/></StackPanel>
+                            <StackPanel Grid.Column="3"><TextBlock Style="{StaticResource Text.CardCaption}" Text="MOST ACTIVE"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Body}" Text="{Binding MostActiveApplicationName}" TextTrimming="CharacterEllipsis"/><TextBlock Style="{StaticResource Text.Muted}" Text="{Binding MostActiveApplicationTraffic}"/></StackPanel>
+                        </Grid>
+
+                        <Border Margin="0,0,0,10" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8"
+                                Visibility="{Binding HasApplicationTrafficVisuals, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Application traffic"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Muted}" Text="DPI-classified traffic and application activity."/></StackPanel>
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Text.Muted}" Text="{Binding FullTablePeriod, StringFormat=Reporting period: {0}}" />
+                                </Grid>
+                                <Grid Height="160">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Grid Visibility="{Binding HasApplicationDistribution, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Border Width="150" Height="150" Padding="3" Background="{DynamicResource Brush.WindowBackground}" CornerRadius="8" HorizontalAlignment="Left">
+                                            <lvc:PieChart Background="Transparent" LegendPosition="Hidden" Series="{Binding ApplicationDistributionSeries}" TooltipPosition="Top" />
+                                        </Border>
+                                        <ScrollViewer Grid.Column="1" Margin="8,0,8,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding ApplicationDistribution}">
+                                                <ItemsControl.ItemTemplate><DataTemplate>
+                                                    <Grid Margin="0,0,0,4" ToolTip="{Binding Name}">
+                                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="4"/></Grid.RowDefinitions>
+                                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                            <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Text.Secondary}" Text="{Binding TotalDisplay}" />
+                                                            <TextBlock Grid.Column="2" Margin="6,0,0,0" Style="{StaticResource Text.Muted}" Text="{Binding ShareDisplay}" />
+                                                        </Grid>
+                                                        <ProgressBar Grid.Row="1" Foreground="{DynamicResource Brush.Primary}" Maximum="100" Style="{StaticResource Leaderboard.Track}" Value="{Binding SharePercent, Mode=OneWay}" />
+                                                    </Grid>
+                                                </DataTemplate></ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                    <Grid Grid.Column="1" Margin="10,0,0,0" Visibility="{Binding HasTopApps, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <lvc:CartesianChart Background="Transparent" LegendPosition="Top" Series="{Binding TrafficSeries}" XAxes="{Binding TrafficXAxes}" YAxes="{Binding TrafficYAxes}" />
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                            <TextBlock Margin="0,0,0,4" Style="{StaticResource Text.CardCaption}" Text="MOST ACTIVE APPLICATIONS" />
+                                            <ItemsControl ItemsSource="{Binding TopApps}">
+                                                <ItemsControl.ItemTemplate><DataTemplate>
+                                                    <Border Padding="3,4" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Tag="{Binding}" Cursor="Hand" MouseLeftButtonUp="TopApplication_Click">
+                                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                            <StackPanel><TextBlock TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}"/><TextBlock Style="{StaticResource Text.Muted}" FontSize="10" Text="{Binding ProtectionStateDisplay}"/></StackPanel>
+                                                            <TextBlock Grid.Column="1" Margin="5,0,0,0" VerticalAlignment="Center" Style="{StaticResource Text.Secondary}" Text="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate></ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Grid Margin="0,6,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Application access"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Muted}" Text="Verified router DPI application policy. Select a row for details." /></StackPanel>
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Text.Muted}" Text="{Binding FullTablePeriod, StringFormat=Observed period: {0}}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <RadioButton Content="All" Tag="All" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}" IsChecked="{Binding IsAllApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked" />
+                                <RadioButton Content="Allowed" Tag="Allowed" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}" IsChecked="{Binding IsAllowedApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked" />
+                                <RadioButton Content="Blocked" Tag="Blocked" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}" IsChecked="{Binding IsBlockedApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked" />
+                                <RadioButton Content="Unknown" Tag="Unknown" GroupName="ApplicationAccessFilter" Style="{StaticResource Analytics.FilterSegment}" IsChecked="{Binding IsUnknownApplicationFilterSelected, Mode=OneWay}" Checked="ApplicationFilter_Checked" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Margin="0,0,8,0" Padding="9,5" Style="{DynamicResource Button.Secondary}" Content="{Binding ApplicationAccessStateActionText}" Click="LoadApplicationAccessStates_Click" IsEnabled="{Binding HasAllApplications}" ToolTip="Retrieve and verify application access state" />
+                                <Grid Width="170" Height="34" Visibility="{Binding HasApplicationSearch, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBox x:Name="AllApplicationsSearchBox" Padding="34,5,8,5" VerticalContentAlignment="Center" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}" ToolTip="Search applications" AutomationProperties.Name="Search applications" Text="{Binding AllApplicationsSearchText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource Search.Icon}" />
+                                    <TextBlock Panel.ZIndex="1" Margin="34,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}" Text="Search">
+                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=AllApplicationsSearchBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=AllApplicationsSearchBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Margin="0,0,0,4" Style="{StaticResource Text.Muted}" Text="{Binding ApplicationAccessStateStatus}" />
+                        <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Muted}" Text="{Binding ApplicationAccessCoverageDisplay}" />
+                        <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding FullTablePeriodWarning}" Visibility="{Binding HasFullTablePeriodWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <TextBlock Margin="0,0,0,8" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding FullTableError}" />
+
+                        <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="120"/></Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Text.CardCaption}" Text="APPLICATION"/><TextBlock Grid.Column="1" Style="{StaticResource Text.CardCaption}" Text="DOWNLOAD"/><TextBlock Grid.Column="2" Style="{StaticResource Text.CardCaption}" Text="UPLOAD"/><TextBlock Grid.Column="3" Style="{StaticResource Text.CardCaption}" Text="TOTAL"/><TextBlock Grid.Column="4" Style="{StaticResource Text.CardCaption}" Text="PACKETS"/><TextBlock Grid.Column="5" Style="{StaticResource Text.CardCaption}" Text="ACCESS" />
+                        </Grid>
+                        <DataGrid MaxHeight="220" MinHeight="180" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserResizeRows="False" CanUserSortColumns="True" IsReadOnly="True" ItemsSource="{Binding AllApplicationsView}" EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}" MouseDoubleClick="AllApplications_MouseDoubleClick" Visibility="{Binding HasAllApplications, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Width="*" Header="Application" Binding="{Binding DisplayName}" SortMemberPath="DisplayName" />
+                                <DataGridTextColumn Width="110" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="DownloadBytes" />
+                                <DataGridTextColumn Width="110" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="UploadBytes" />
+                                <DataGridTextColumn Width="110" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="TotalBytes" />
+                                <DataGridTextColumn Width="90" Header="Packets" Binding="{Binding PacketCount, StringFormat=N0, TargetNullValue=—}" SortMemberPath="PacketCount" />
+                                <DataGridTemplateColumn Width="120" Header="Access"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <Grid ToolTip="{Binding ProtectionStateDisplay}">
+                                        <Button Style="{StaticResource RouterPilot.CompactToggleSwitch}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DisplayName, StringFormat={}{0} application access}" AutomationProperties.HelpText="{Binding ProtectionStateDisplay}" ToolTip="{Binding ProtectionMessage, TargetNullValue=Access state is unknown}" IsEnabled="{Binding CanChangeProtection}" presentation:ToggleSwitchVisual.IsOn="{Binding IsAllowed, Mode=OneWay}" presentation:ToggleSwitchVisual.IsBusy="{Binding IsProtectionPending, Mode=OneWay}" Click="ApplicationProtectionSwitch_Click">
+                                            <Button.Visibility><Binding Path="HasKnownProtectionState" Converter="{StaticResource BooleanToVisibilityConverter}" /></Button.Visibility>
+                                        </Button>
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.Muted}" Text="{Binding ProtectionStateDisplay}" IsHitTestVisible="False"><TextBlock.Visibility><Binding Path="HasKnownProtectionState" Converter="{StaticResource InverseBooleanToVisibilityConverter}" /></TextBlock.Visibility></TextBlock>
+                                    </Grid>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Muted}" Text="{Binding AllApplicationsEmptyText}" Visibility="{Binding HasNoAllApplications, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                        <Border Margin="0,14,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Visibility="{Binding HasDetailArea, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Style="{StaticResource Text.SectionTitle}" Text="{Binding SelectedDetail.Label}"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Muted}" Text="{Binding SelectedDetail.ApplicationName}"/></StackPanel>
+                                    <Button Grid.Column="1" Style="{DynamicResource Button.Secondary}" Content="Refresh details" Click="RefreshApplicationDetail_Click" />
+                                </Grid>
+                                <TextBlock Margin="0,0,0,6" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Text="{Binding SelectedDetail.Description}" />
+                                <TextBlock Margin="0,0,0,6" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding SelectedDetail.Url}" />
+                                <TextBlock Margin="0,0,0,6" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding DetailPeriodWarning}" Visibility="{Binding HasDetailPeriodWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="PERIOD"/><TextBlock Margin="0,2,0,0" Text="{Binding DetailPeriod}"/></StackPanel><StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="DOWNLOADED"/><TextBlock Margin="0,2,0,0" Text="{Binding DetailDownload}"/></StackPanel><StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="UPLOADED"/><TextBlock Margin="0,2,0,0" Text="{Binding DetailUpload}"/></StackPanel><StackPanel Grid.Column="3"><TextBlock Style="{StaticResource Text.CardCaption}" Text="TOTAL"/><TextBlock Margin="0,2,0,0" Text="{Binding DetailTotal}"/></StackPanel><StackPanel Grid.Column="4"><TextBlock Style="{StaticResource Text.CardCaption}" Text="ACCESS STATE"/><TextBlock Margin="0,2,0,0" Text="{Binding DetailBlockState}"/></StackPanel>
+                                </Grid>
+                                <lvc:CartesianChart MinHeight="150" MaxHeight="190" Margin="0,0,0,8" Background="Transparent" LegendPosition="Top" Series="{Binding DetailTrafficSeries}" XAxes="{Binding TrafficXAxes}" YAxes="{Binding TrafficYAxes}" />
+                                <TextBlock Margin="0,0,0,6" Style="{StaticResource Text.SectionTitle}" Text="Devices using this application" />
+                                <TextBlock Margin="0,0,0,6" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding DetailError}" />
+                                <DataGrid MaxHeight="220" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" IsReadOnly="True" ItemsSource="{Binding DetailDevicesView}" EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="{DynamicResource Brush.WindowBackground}" BorderBrush="{DynamicResource Brush.Border}" Foreground="{DynamicResource Brush.TextPrimary}" Visibility="{Binding HasDetailDevices, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <DataGrid.Columns><DataGridTextColumn Width="*" Header="Device" Binding="{Binding DisplayName}"/><DataGridTextColumn Width="100" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}"/><DataGridTextColumn Width="100" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}"/><DataGridTextColumn Width="100" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}"/><DataGridTextColumn Width="90" Header="Packets" Binding="{Binding PacketCount, StringFormat=N0, TargetNullValue=—}"/><DataGridTextColumn Width="135" Header="Last active" Binding="{Binding LastActiveDisplay}"/><DataGridTemplateColumn Width="95" Header="Action"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Content="View client" Style="{DynamicResource Button.Secondary}" Padding="7,3" Tag="{Binding NormalizedMac}" Click="ViewDetailDeviceClient_Click" Visibility="{Binding CanViewClient, Converter={StaticResource BooleanToVisibilityConverter}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn></DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Style="{StaticResource Text.Muted}" Text="No device traffic is available for this application in the current period." Visibility="{Binding HasNoDetailDevices, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             <StackPanel x:Name="OverviewContent">
 
 
