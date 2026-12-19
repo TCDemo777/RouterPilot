@@ -170,6 +170,7 @@ namespace RouterPilot
             serviceCollection.AddSingleton<IInternetSpeedTestService, InternetSpeedTestService>();
             serviceCollection.AddSingleton<IDataStatisticsReader, RouterManagerDataStatisticsReader>();
             serviceCollection.AddSingleton<DataStatisticsService>();
+            serviceCollection.AddSingleton<IApplicationTrafficControlClientFactory, RouterManagerApplicationTrafficControlClientFactory>();
             serviceCollection.AddTransient<ApplicationTrafficDetailsViewModel>();
             serviceCollection.AddSingleton<DhcpReservationValidator>();
             serviceCollection.AddSingleton<IDhcpReservationService, DhcpReservationService>();

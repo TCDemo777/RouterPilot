@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using RouterPilot.Models;
@@ -10,14 +11,16 @@ public sealed class DataStatisticsService
     private readonly IRouterManagerProvider _routerManagerProvider;
     private readonly IDataStatisticsReader _reader;
     private readonly IActiveRouterContext _activeRouter;
-    private readonly SemaphoreSlim _applicationProtectionGate = new(1, 1);
+    private readonly IApplicationTrafficControlClientFactory? _applicationControlFactory;
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _applicationProtectionGates = new(StringComparer.OrdinalIgnoreCase);
 
     public DataStatisticsService(IRouterManagerProvider routerManagerProvider, IDataStatisticsReader reader,
-        IActiveRouterContext activeRouter)
+        IActiveRouterContext activeRouter, IApplicationTrafficControlClientFactory? applicationControlFactory = null)
     {
         _routerManagerProvider = routerManagerProvider;
         _reader = reader;
         _activeRouter = activeRouter;
+        _applicationControlFactory = applicationControlFactory;
     }
 
     public async Task<DataStatisticsReadResult> ReadAsync(
@@ -113,6 +116,7 @@ public sealed class DataStatisticsService
     public async Task<FullApplicationStatisticsReadResult> ReadFullApplicationsAsync(
         CancellationToken cancellationToken = default)
     {
+        DataStatisticsContextStamp context = CaptureContext();
         try
         {
             RouterManager routerManager = await _routerManagerProvider
@@ -121,6 +125,8 @@ public sealed class DataStatisticsService
             FullApplicationStatisticsSnapshot snapshot = await routerManager
                 .GetFlowStatisticsAsync(cancellationToken)
                 .ConfigureAwait(false);
+            if (!IsContextCurrent(context))
+                return new FullApplicationStatisticsReadResult { Availability = FullApplicationStatisticsAvailability.TemporarilyUnavailable };
             return new FullApplicationStatisticsReadResult
             {
                 Availability = FullApplicationStatisticsAvailability.Available,
@@ -146,11 +152,14 @@ public sealed class DataStatisticsService
     public async Task<ApplicationTrafficDetailReadResult> ReadApplicationDetailAsync(
         string applicationId, string applicationName, CancellationToken cancellationToken = default)
     {
+        DataStatisticsContextStamp context = CaptureContext();
         try
         {
             RouterManager routerManager = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false);
             ApplicationTrafficDetail detail = await routerManager
                 .GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
+            if (!IsContextCurrent(context))
+                return new ApplicationTrafficDetailReadResult { Availability = ApplicationTrafficDetailAvailability.TemporarilyUnavailable };
             return new ApplicationTrafficDetailReadResult
             {
                 Availability = ApplicationTrafficDetailAvailability.Available,
@@ -168,21 +177,43 @@ public sealed class DataStatisticsService
     }
 
     public async Task<ApplicationProtectionMutationResult> SetApplicationContentProtectionAsync(
-        string applicationId, string applicationName, bool blocked, CancellationToken cancellationToken = default)
+        string applicationId, string applicationName, bool blocked, bool? expectedCurrentBlocked,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(applicationId) || string.IsNullOrWhiteSpace(applicationName))
+        if (string.IsNullOrWhiteSpace(applicationId) || string.IsNullOrWhiteSpace(applicationName) ||
+            expectedCurrentBlocked is null)
             return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.InvalidApplication };
 
-        if (!await _applicationProtectionGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        DataStatisticsContextStamp context = CaptureContext();
+        // The GL.iNet mutation targets the application name, so serialize by
+        // that actual rule identity (and router profile), not the traffic ID.
+        string gateKey = string.Concat(context.RouterProfileId, "\u001f", applicationName);
+        SemaphoreSlim gate = _applicationProtectionGates.GetOrAdd(gateKey, static _ => new SemaphoreSlim(1, 1));
+        if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.Busy };
 
         bool writeAccepted = false;
         try
         {
-            RouterManager routerManager = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false);
+            IApplicationTrafficControlClient client = _applicationControlFactory is not null
+                ? await _applicationControlFactory.OpenAsync(cancellationToken).ConfigureAwait(false)
+                : new RouterManagerApplicationTrafficControlClient(
+                    await _routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false));
+            // Authentication/confirmation in the view is only advisory. This
+            // check is at the final command boundary immediately before RPC.
+            if (!IsContextCurrent(context))
+                return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.ContextChanged };
+
+            ApplicationTrafficDetail currentDetail = await client
+                .GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
+            if (!IsContextCurrent(context))
+                return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.ContextChanged };
+            if (!ApplicationProtectionVerification.MatchesCurrentState(currentDetail.IsBlocked, expectedCurrentBlocked))
+                return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.StateChanged };
+
             try
             {
-                await routerManager.SetApplicationContentProtectionAsync(applicationName, blocked, cancellationToken).ConfigureAwait(false);
+                await client.SetApplicationContentProtectionAsync(applicationName, blocked, cancellationToken).ConfigureAwait(false);
                 writeAccepted = true;
             }
             catch (DataStatisticsRpcException exception) when (exception.IsMethodOrServiceUnavailable)
@@ -197,15 +228,21 @@ public sealed class DataStatisticsService
             ApplicationTrafficDetail detail;
             try
             {
-                detail = await routerManager.GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
+                detail = await client.GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken).ConfigureAwait(false);
             }
             catch (DataStatisticsRpcException)
             {
                 return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.VerificationFailed };
             }
-            return ApplicationProtectionVerification.Matches(detail, blocked)
+            if (!ApplicationProtectionVerification.Matches(detail, blocked))
+                return new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.VerificationFailed };
+
+            // Read back through the same manager which dispatched the write so
+            // an already-dispatched operation can finish verification safely.
+            // Never present that old-router result as current after a switch.
+            return IsContextCurrent(context)
                 ? new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.Succeeded, VerifiedDetail = detail }
-                : new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.VerificationFailed };
+                : new ApplicationProtectionMutationResult { Availability = ApplicationProtectionMutationAvailability.ContextChanged };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -222,7 +259,68 @@ public sealed class DataStatisticsService
         }
         finally
         {
-            _applicationProtectionGate.Release();
+            gate.Release();
         }
     }
+
+    private DataStatisticsContextStamp CaptureContext()
+    {
+        try
+        {
+            return _activeRouter.TryGetCurrentProfileId(out string profileId)
+                ? new DataStatisticsContextStamp(profileId, _activeRouter.Version)
+                : new DataStatisticsContextStamp(string.Empty, _activeRouter.Version);
+        }
+        catch
+        {
+            return new DataStatisticsContextStamp(string.Empty, _activeRouter.Version);
+        }
+    }
+
+    private bool IsContextCurrent(DataStatisticsContextStamp captured)
+    {
+        try
+        {
+            return ApplicationProtectionVerification.IsSameRouterContext(
+                captured, _activeRouter.CurrentProfileId, _activeRouter.Version);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+public interface IApplicationTrafficControlClientFactory
+{
+    Task<IApplicationTrafficControlClient> OpenAsync(CancellationToken cancellationToken = default);
+}
+
+public interface IApplicationTrafficControlClient
+{
+    Task<ApplicationTrafficDetail> GetAppFlowStatisticsAsync(
+        string applicationId, string applicationName, CancellationToken cancellationToken = default);
+
+    Task SetApplicationContentProtectionAsync(
+        string applicationName, bool blocked, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Delegates application rule operations to the existing authenticated router RPC implementation.</summary>
+public sealed class RouterManagerApplicationTrafficControlClient(RouterManager manager) : IApplicationTrafficControlClient
+{
+    public Task<ApplicationTrafficDetail> GetAppFlowStatisticsAsync(
+        string applicationId, string applicationName, CancellationToken cancellationToken = default) =>
+        manager.GetAppFlowStatisticsAsync(applicationId, applicationName, cancellationToken);
+
+    public Task SetApplicationContentProtectionAsync(
+        string applicationName, bool blocked, CancellationToken cancellationToken = default) =>
+        manager.SetApplicationContentProtectionAsync(applicationName, blocked, cancellationToken);
+}
+
+public sealed class RouterManagerApplicationTrafficControlClientFactory(
+    IRouterManagerProvider routerManagerProvider) : IApplicationTrafficControlClientFactory
+{
+    public async Task<IApplicationTrafficControlClient> OpenAsync(CancellationToken cancellationToken = default) =>
+        new RouterManagerApplicationTrafficControlClient(
+            await routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false));
 }

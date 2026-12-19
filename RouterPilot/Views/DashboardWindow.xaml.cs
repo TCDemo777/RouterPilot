@@ -78,6 +78,7 @@ namespace RouterPilot.Views
         private readonly PassLockService _passLock;
         private readonly PassLockLifecycleService _passLockLifecycle;
         private readonly PassLockNavigationState _passLockNavigationState = new();
+        private readonly PassLockAreaNavigator _passLockAreaNavigator;
         private PassLockDiagnostics? _passLockDiagnostics;
         private bool _routerOnline = true;
         private int _vpnNetworkContextRefreshQueued;
@@ -141,6 +142,11 @@ namespace RouterPilot.Views
                 .GetRequiredService<IRouterSwitchCoordinator>();
             _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
             _passLockLifecycle = ((App)Application.Current).Services.GetRequiredService<PassLockLifecycleService>();
+            _passLockAreaNavigator = new PassLockAreaNavigator(
+                _passLock,
+                _passLockLifecycle,
+                _passLockNavigationState,
+                PrepareLeavingProtectedArea);
             _passLockDiagnostics = ((App)Application.Current).Services.GetService<PassLockDiagnostics>();
             _passLockDiagnostics?.StartDispatcherProbe(Dispatcher);
             _passLock.Locked += PassLock_Locked;
@@ -1586,6 +1592,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             PageContent.Content = CreateOverviewView();
 
             SelectNavigationButton(
@@ -1669,19 +1676,20 @@ namespace RouterPilot.Views
 
         public void NavigateToProtectionQueryLog(string? domain = null, string? clientAddress = null)
         {
+            SetProtectedArea(null);
             ProtectionView view = _protectionView ??= new ProtectionView();
             view.NavigateToQueryLog(domain, clientAddress);
             PageContent.Content = view;
             SelectNavigationButton(ProtectionButton);
         }
 
-        public void NavigateToNetworkSection(string section)
+        public bool NavigateToNetworkSection(string section)
         {
-            bool returningToCachedPortForwardTab = section != "port-forward" &&
+            bool returningToCachedPortForwardTab = section == "network" &&
                 _networkView?.IsPortForwardingTabSelected == true;
-            if (section == "wireless-networks" && !EnsurePassLock(PassLockArea.WirelessNetworks, "Wireless Networks")) return;
+            if (section == "wireless-networks" && !EnsurePassLock(PassLockArea.WirelessNetworks, "Wireless Networks")) return false;
             if ((section == "port-forward" || returningToCachedPortForwardTab) &&
-                !EnsurePassLock(PassLockArea.PortForwarding, "Port Forwarding")) return;
+                !EnsurePassLock(PassLockArea.PortForwarding, "Port Forwarding")) return false;
             PassLockArea? destinationArea = section == "wireless-networks"
                 ? PassLockArea.WirelessNetworks
                 : (section == "port-forward" || returningToCachedPortForwardTab) &&
@@ -1694,11 +1702,13 @@ namespace RouterPilot.Views
             bool wifiDestination = section is "wifi" or "wireless-networks" or "radios";
             SelectNavigationButton(wifiDestination ? WifiButton : NetworkButton);
             network.NavigateToSection(section);
+            return true;
         }
 
         public void NavigateToRouterOverview() => Router_Click(this, new RoutedEventArgs());
         public void NavigateToRouterLogs()
         {
+            SetProtectedArea(null);
             RouterView router = PageContent.Content as RouterView ?? new RouterView();
             PageContent.Content = router;
             SelectNavigationButton(RouterButton);
@@ -1707,6 +1717,7 @@ namespace RouterPilot.Views
 
         public void NavigateToRouterFirmware()
         {
+            SetProtectedArea(null);
             RouterView router = PageContent.Content as RouterView ?? new RouterView();
             PageContent.Content = router;
             SelectNavigationButton(RouterButton);
@@ -1722,6 +1733,7 @@ namespace RouterPilot.Views
 
         public void NavigateToMaintenanceTab(MaintenanceTab tab)
         {
+            SetProtectedArea(null);
             MaintenanceView maintenance = PageContent.Content as MaintenanceView ?? new MaintenanceView(
                 _maintenanceViewModel,
                 _viewModel,
@@ -1779,8 +1791,8 @@ namespace RouterPilot.Views
                 case "network-map": NavigateToNetworkSection("map"); break;
                 case "vpn": Vpn_Click(this, new RoutedEventArgs()); break;
                 case "wifi": case "wireless-networks": case "radios": case "dhcp": case "port-forward":
-                    NavigateToNetworkSection(result.NavigationTarget);
-                    var network = (NetworkView)PageContent.Content;
+                    if (!NavigateToNetworkSection(result.NavigationTarget) || PageContent.Content is not NetworkView network)
+                        break;
                     if (result.NavigationTarget == "dhcp" &&
                         string.Equals(result.Category, "DHCP Reservation", StringComparison.Ordinal))
                     {
@@ -1807,6 +1819,7 @@ namespace RouterPilot.Views
         /// </summary>
         public bool OpenClientDetailsForDeviceIdentity(string? deviceIdentity)
         {
+            SetProtectedArea(null);
             ClientInventoryState inventory =
                 ((App)Application.Current).Services.GetRequiredService<ClientInventoryState>();
             ClientDetailsNavigationTarget? target = ClientDetailsNavigationPreparation.Resolve(
@@ -1819,6 +1832,7 @@ namespace RouterPilot.Views
         /// <summary>Ensures the existing shared client reconciliation once before resolving a deep link.</summary>
         public async Task<bool> OpenClientDetailsForDeviceIdentityAsync(string? deviceIdentity)
         {
+            SetProtectedArea(null);
             ClientInventoryState inventory = ((App)Application.Current).Services
                 .GetRequiredService<ClientInventoryState>();
             ClientInventoryCoordinator coordinator = ((App)Application.Current).Services
@@ -1834,6 +1848,7 @@ namespace RouterPilot.Views
         /// <summary>Navigates from a live map observation to the corresponding Clients entry and its details.</summary>
         public async Task<bool> NavigateToClientAndOpenDetailsAsync(string? deviceIdentity)
         {
+            SetProtectedArea(null);
             string profileId = _activeRouter.CurrentProfileId;
             long contextVersion = _activeRouter.Version;
             string macKey = ClientIdentity.NormalizeMac(deviceIdentity);
@@ -1882,6 +1897,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             PageContent.Content = _protectionView ??= new ProtectionView();
 
             SelectNavigationButton(
@@ -1892,6 +1908,7 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             var analyticsView = new AnalyticsView(
                 ((App)Application.Current).Services.GetRequiredService<IInternetSpeedTestService>(),
                 ((App)Application.Current).Services.GetRequiredService<SettingsService>(),
@@ -1912,7 +1929,6 @@ namespace RouterPilot.Views
 
         private void Wifi_Click(object sender, RoutedEventArgs e)
         {
-            if (!EnsurePassLock(PassLockArea.WirelessNetworks, "Wireless Networks")) return;
             NavigateToNetworkSection("wifi");
         }
 
@@ -1953,12 +1969,14 @@ namespace RouterPilot.Views
 
         public void ShowClients()
         {
+            SetProtectedArea(null);
             PageContent.Content = new ClientsView();
             SelectNavigationButton(ClientsButton);
         }
 
         public void ShowKnownDevices()
         {
+            SetProtectedArea(null);
             PageContent.Content = new ClientsView(knownDevicesMode: true);
             SelectNavigationButton(ClientsButton);
         }
@@ -1967,12 +1985,14 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             PageContent.Content = new TimelineView();
             SelectNavigationButton(TimelineButton);
         }
 
         public void NavigateToActivity(string? quickFilter = null, string? category = null)
         {
+            SetProtectedArea(null);
             TimelineView activity = new();
             activity.ApplyFilters(quickFilter, category);
             PageContent.Content = activity;
@@ -1988,6 +2008,7 @@ namespace RouterPilot.Views
 
         private void OpenGlobalSearch()
         {
+            SetProtectedArea(null);
             var search = new GlobalSearchView();
             PageContent.Content = search;
             SelectNavigationButton(SearchButton);
@@ -2030,61 +2051,104 @@ namespace RouterPilot.Views
                 NavigationSettingsButton);
         }
 
-        private bool EnsurePassLock(PassLockArea area, string name)
+        private bool EnsurePassLock(PassLockArea area, string name) =>
+            EnsurePassLockForArea(area, name, navigateToOverviewOnCancel: true);
+
+        internal bool EnsurePassLockForArea(
+            PassLockArea area,
+            string name,
+            bool navigateToOverviewOnCancel)
         {
             _passLockDiagnostics?.Record("navigation.request", source: _passLockNavigationState.ActiveArea?.ToString() ?? "unprotected", destination: area.ToString());
-            if (_passLockNavigationState.ActiveArea is PassLockArea currentArea && currentArea != area)
-                SetProtectedArea(null);
-            try { _passLock.RequireConsistentState(); }
+            bool leavingDifferentProtectedArea = _passLockNavigationState.ActiveArea is PassLockArea currentArea && currentArea != area;
+            bool authenticated;
+            try
+            {
+                authenticated = _passLockAreaNavigator.TryNavigate(
+                    area,
+                    requestedArea =>
+                    {
+                        bool result = new PassLockUnlockWindow(_passLock, name) { Owner = this }.ShowDialog() == true &&
+                            !_passLock.RequiresUnlock(requestedArea);
+                        _passLockDiagnostics?.Record("navigation.authentication.completed", destination: requestedArea.ToString(),
+                            reason: result ? null : "authentication-rejected-or-cancelled", succeeded: result);
+                        return result;
+                    },
+                    out _);
+            }
             catch (InvalidOperationException exception)
             {
                 _passLockDiagnostics?.Record("navigation.cancelled", source: area.ToString(), reason: "inconsistent-state", succeeded: false);
                 MessageBox.Show(exception.Message + "\n\nRecovery: close RouterPilot, remove its entire local application profile, then sign in again. This never changes router configuration.", "PassLock recovery", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
-            if (!_passLock.RequiresUnlock(area))
-            {
-                _passLockDiagnostics?.Record("navigation.complete", destination: area.ToString(), succeeded: true);
-                return true;
-            }
-            bool authenticated = new PassLockUnlockWindow(_passLock, name) { Owner = this }.ShowDialog() == true;
             _passLockDiagnostics?.Record(authenticated ? "navigation.complete" : "navigation.cancelled", destination: area.ToString(), reason: authenticated ? null : "authentication-rejected-or-cancelled", succeeded: authenticated);
+            if (!authenticated && leavingDifferentProtectedArea && navigateToOverviewOnCancel)
+                Overview_Click(this, new RoutedEventArgs());
             return authenticated;
         }
 
         internal void SetProtectedArea(PassLockArea? next)
         {
-            bool changed = _passLockNavigationState.Transition(next, previous =>
-            {
-                _passLockDiagnostics?.Record("navigation.area.transition", source: previous.ToString(), destination: next?.ToString() ?? "unprotected");
-                bool leftInitialPrivacySession = previous == PassLockArea.PrivacyAndSecurity &&
-                    _passLock.PrivacySettingsExited();
-                if (!leftInitialPrivacySession)
-                    _passLockLifecycle.LeftProtectedArea();
-            });
+            PassLockArea? previousArea = _passLockAreaNavigator.ActiveArea;
+            bool changed = _passLockAreaNavigator.SetActiveArea(next);
             if (changed)
+            {
+                _passLockDiagnostics?.Record("navigation.area.transition", source: previousArea?.ToString() ?? "unprotected", destination: _passLockAreaNavigator.ActiveArea?.ToString() ?? "unprotected");
                 _passLockDiagnostics?.Record("navigation.complete", destination: next?.ToString() ?? "unprotected", succeeded: true);
+            }
+        }
+
+        private bool PrepareLeavingProtectedArea(PassLockArea area)
+        {
+            ConcealLeavingProtectedArea(area);
+            return area == PassLockArea.PrivacyAndSecurity && _passLock.PrivacySettingsExited();
+        }
+
+        private void ConcealLeavingProtectedArea(PassLockArea area)
+        {
+            if (area == PassLockArea.Vpn && PageContent.Content is VpnView)
+            {
+                // VPN has no separate tab content host. Replace the whole view
+                // before the old shared authentication session is invalidated.
+                PageContent.Content = CreateOverviewView();
+                SelectNavigationButton(OverviewButton);
+            }
         }
 
         private void PassLock_Locked(object? sender, EventArgs e)
         {
+            PassLockArea? lockedArea = _passLockNavigationState.ActiveArea;
+            long transitionVersion = _passLockNavigationState.Version;
             _passLockDiagnostics?.Record("lock.event.received", reason: "dashboard-content-security");
-            _ = Dispatcher.BeginInvoke(() =>
+            void ConcealLockedArea()
             {
+                // Ignore callbacks queued for an area that the user has since
+                // left or re-entered; stale lock events must not redirect a
+                // newly authenticated destination.
+                if (lockedArea is null ||
+                    _passLockNavigationState.Version != transitionVersion ||
+                    _passLockNavigationState.ActiveArea != lockedArea)
+                    return;
                 // Self-protected Settings remains open so safe sibling tabs
                 // stay usable. SettingsView conceals the protected tab itself.
-                if (_passLockNavigationState.ActiveArea == PassLockArea.PrivacyAndSecurity &&
+                if (lockedArea == PassLockArea.PrivacyAndSecurity &&
                     PageContent.Content is SettingsView)
                     return;
-                if (_passLockNavigationState.ActiveArea is not null)
-                    Overview_Click(this, new RoutedEventArgs());
-            });
+                Overview_Click(this, new RoutedEventArgs());
+            }
+
+            if (Dispatcher.CheckAccess())
+                ConcealLockedArea();
+            else
+                _ = Dispatcher.BeginInvoke(new Action(ConcealLockedArea));
         }
 
         private void About_Click(
             object sender,
             RoutedEventArgs e)
         {
+            SetProtectedArea(null);
             PageContent.Content = new AboutView();
             SelectNavigationButton(AboutButton);
         }

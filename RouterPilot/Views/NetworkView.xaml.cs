@@ -31,7 +31,9 @@ namespace RouterPilot.Views
         private readonly DhcpReservationValidator _dhcpReservationValidator;
         private readonly IPortForwardService _portForwardService;
         private readonly PortForwardDetailsExpansion _portForwardDetails = new();
-        private readonly PassLockNetworkTabSelection _passLockNetworkTabSelection = new();
+        private readonly PassLockProtectedTabSelection _networkTabProtection = new();
+        private readonly PassLockProtectedTabSelection _wifiTabProtection = new();
+        private bool _passLockSubscriptionActive;
         private readonly IPublicIpService _publicIpService;
         private DashboardViewModel? _portForwardRulesOwner;
         private DashboardViewModel? _wifiPresentationOwner;
@@ -90,7 +92,7 @@ namespace RouterPilot.Views
         }
 
         internal bool IsPortForwardingTabSelected =>
-            NetworkTabs?.SelectedIndex == PassLockNetworkTabSelection.PortForwardingTabIndex;
+            NetworkTabs?.SelectedIndex == PassLockProtectedTabSelection.PortForwardingTabIndex;
 
         public void NavigateToSection(string section)
         {
@@ -98,21 +100,27 @@ namespace RouterPilot.Views
             _dedicatedWifiDestination = section is "wifi" or "wireless-networks" or "radios";
             if (section is "wireless-networks" or "radios")
             {
-                WifiTabs.SelectedIndex = section == "wireless-networks" ? 1 : 2;
+                WifiTabs.SelectedIndex = section == "wireless-networks"
+                    ? PassLockProtectedTabSelection.WirelessNetworksTabIndex
+                    : 2;
+            }
+            else if (section == "wifi")
+            {
+                WifiTabs.SelectedIndex = 0;
             }
 
             int? networkTab = section switch
             {
                 "map" => 1,
                 "dhcp" => 2,
-                "port-forward" => 3,
+                "port-forward" => PassLockProtectedTabSelection.PortForwardingTabIndex,
                 _ => null
             };
             if (networkTab.HasValue) NetworkTabs.SelectedIndex = networkTab.Value;
-            int restoreIndex = previousNetworkTab == PassLockNetworkTabSelection.PortForwardingTabIndex
+            int restoreIndex = previousNetworkTab == PassLockProtectedTabSelection.PortForwardingTabIndex
                 ? 0
                 : Math.Max(0, previousNetworkTab);
-            if (!ApplyNetworkTabProtection(restoreIndex)) return;
+            if (!_dedicatedWifiDestination && !ApplyNetworkTabProtection(restoreIndex)) return;
             UpdateNetworkTabVisibility();
         }
 
@@ -143,6 +151,11 @@ namespace RouterPilot.Views
         private async void NetworkView_Loaded(object sender, RoutedEventArgs e)
         {
             _routerSwitchCoordinator.Switched += RouterSwitchCoordinator_Switched;
+            if (!_passLockSubscriptionActive)
+            {
+                _passLock.Locked += PassLock_Locked;
+                _passLockSubscriptionActive = true;
+            }
             AttachPortForwardRuleViewUpdates();
             AttachWifiPresentationUpdates();
             RefreshPortForwardRuleFilter();
@@ -166,6 +179,11 @@ namespace RouterPilot.Views
         private void NetworkView_Unloaded(object sender, RoutedEventArgs e)
         {
             _routerSwitchCoordinator.Switched -= RouterSwitchCoordinator_Switched;
+            if (_passLockSubscriptionActive)
+            {
+                _passLock.Locked -= PassLock_Locked;
+                _passLockSubscriptionActive = false;
+            }
             CloseMapDeviceDetails();
             DetachPortForwardRuleViewUpdates();
             DetachWifiPresentationUpdates();
@@ -510,6 +528,7 @@ namespace RouterPilot.Views
         private void NetworkTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!ReferenceEquals(e.Source, NetworkTabs)) return;
+            if (_dedicatedWifiDestination) return;
             int previousIndex = e.RemovedItems.Count > 0
                 ? NetworkTabs.Items.IndexOf(e.RemovedItems[0])
                 : 0;
@@ -521,10 +540,13 @@ namespace RouterPilot.Views
         private bool ApplyNetworkTabProtection(int fallbackIndex)
         {
             if (_passLock is null) return true;
-            return _passLockNetworkTabSelection.TrySelect(
+            return _networkTabProtection.TrySelect(
                 NetworkTabs.SelectedIndex,
                 fallbackIndex,
-                EnsurePortForwardPassLock,
+                index => index == PassLockProtectedTabSelection.PortForwardingTabIndex
+                    ? PassLockArea.PortForwarding
+                    : null,
+                area => EnsurePassLockForNetworkCommand(area),
                 _passLock.IsAreaProtected,
                 area =>
                 {
@@ -537,7 +559,44 @@ namespace RouterPilot.Views
         private void WifiTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!ReferenceEquals(e.Source, WifiTabs)) return;
+            int previousIndex = e.RemovedItems.Count > 0
+                ? WifiTabs.Items.IndexOf(e.RemovedItems[0])
+                : 0;
+            if (previousIndex < 0) previousIndex = 0;
+            bool authorized = _wifiTabProtection.TrySelect(
+                WifiTabs.SelectedIndex,
+                previousIndex,
+                index => index == PassLockProtectedTabSelection.WirelessNetworksTabIndex
+                    ? PassLockArea.WirelessNetworks
+                    : null,
+                area => EnsurePassLockForNetworkCommand(area),
+                _passLock.IsAreaProtected,
+                area =>
+                {
+                    if (Window.GetWindow(this) is DashboardWindow dashboard)
+                        dashboard.SetProtectedArea(area);
+                },
+                index => WifiTabs.SelectedIndex = index);
+            if (!authorized) return;
             UpdateNetworkTabVisibility();
+        }
+
+        private bool EnsurePassLockForNetworkCommand(PassLockArea area) =>
+            Window.GetWindow(this) is DashboardWindow dashboard
+                ? dashboard.EnsurePassLockForArea(area, area == PassLockArea.PortForwarding
+                    ? "Port Forwarding"
+                    : "Wireless Networks", navigateToOverviewOnCancel: false)
+                : !_passLock.RequiresUnlock(area) ||
+                  new PassLockUnlockWindow(_passLock, area == PassLockArea.PortForwarding
+                      ? "Port Forwarding"
+                      : "Wireless Networks") { Owner = Window.GetWindow(this) }.ShowDialog() == true;
+
+        private void PassLock_Locked(object? sender, EventArgs e)
+        {
+            if (Dispatcher.CheckAccess())
+                UpdateNetworkTabVisibility();
+            else
+                _ = Dispatcher.BeginInvoke(new Action(UpdateNetworkTabVisibility));
         }
 
         private void UpdateNetworkTabVisibility()
@@ -555,9 +614,11 @@ namespace RouterPilot.Views
             bool showWifi = _dedicatedWifiDestination;
             bool showMap = !showWifi && NetworkTabs.SelectedIndex == 1;
             bool showDhcp = !showWifi && NetworkTabs.SelectedIndex == 2;
-            bool showPortForward = !showWifi && NetworkTabs.SelectedIndex == 3;
+            bool showPortForward = !showWifi && NetworkTabs.SelectedIndex == PassLockProtectedTabSelection.PortForwardingTabIndex &&
+                !_passLock.RequiresUnlock(PassLockArea.PortForwarding);
             bool showWifiOverview = showWifi && WifiTabs.SelectedIndex == 0;
-            bool showWifiNetworks = showWifi && WifiTabs.SelectedIndex == 1;
+            bool showWifiNetworks = showWifi && WifiTabs.SelectedIndex == PassLockProtectedTabSelection.WirelessNetworksTabIndex &&
+                !_passLock.RequiresUnlock(PassLockArea.WirelessNetworks);
             bool showWifiRadios = showWifi && WifiTabs.SelectedIndex == 2;
             bool showNetworkOverview = !showMap && !showWifi && !showDhcp && !showPortForward;
 
@@ -632,10 +693,8 @@ namespace RouterPilot.Views
             share.ShowDialog();
         }
 
-        private bool EnsureWirelessPassLock() => !_passLock.RequiresUnlock(PassLockArea.WirelessNetworks) ||
-            new PassLockUnlockWindow(_passLock, "Wireless Networks") { Owner = Window.GetWindow(this) }.ShowDialog() == true;
-        private bool EnsurePortForwardPassLock() => !_passLock.RequiresUnlock(PassLockArea.PortForwarding) ||
-            new PassLockUnlockWindow(_passLock, "Port Forwarding") { Owner = Window.GetWindow(this) }.ShowDialog() == true;
+        private bool EnsureWirelessPassLock() => EnsurePassLockForNetworkCommand(PassLockArea.WirelessNetworks);
+        private bool EnsurePortForwardPassLock() => EnsurePassLockForNetworkCommand(PassLockArea.PortForwarding);
 
         private void UpdateMapSummary()
         {

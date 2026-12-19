@@ -44,9 +44,19 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
     public string Label => string.IsNullOrWhiteSpace(Detail?.Label) ? _applicationName : Detail.Label;
     public string ApplicationName => _applicationName;
     public bool IsProtectionBlocked => Detail?.IsBlocked == true;
-    public string ProtectionState => Detail is null ? "Protection unavailable" : IsProtectionBlocked ? "Blocked" : "Not blocked";
-    public string ProtectionActionText => IsProtectionBlocked ? "Unblock application" : "Block application";
-    public bool CanChangeProtection => !_disposed && !IsLoading && !IsMutatingProtection && Detail is not null && !string.IsNullOrWhiteSpace(Detail.ApplicationName);
+    public string ProtectionState => Detail?.IsBlocked switch
+    {
+        true => "Blocked",
+        false => "Allowed",
+        _ => "Status unknown"
+    };
+    public string ProtectionActionText => Detail?.IsBlocked switch
+    {
+        true => "Allow application",
+        false => "Block application",
+        _ => "Control unavailable"
+    };
+    public bool CanChangeProtection => !_disposed && !IsLoading && !IsMutatingProtection && Detail?.IsBlocked.HasValue == true && !string.IsNullOrWhiteSpace(Detail.ApplicationName);
     public string Period => Detail?.PeriodSeconds switch { 3600 => "Past Hour", 86400 => "Past Day", > 0 => $"Current period ({TimeSpan.FromSeconds(Detail.PeriodSeconds.Value):g})", _ => "Current period unavailable" };
     public string Download => Detail is null ? "—" : DataStatisticsViewModel.FormatBytes(Detail.TotalDownloadBytes);
     public string Upload => Detail is null ? "—" : DataStatisticsViewModel.FormatBytes(Detail.TotalUploadBytes);
@@ -112,7 +122,7 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
             IsMutatingProtection = true;
             StatusMessage = "Updating application protection…";
             ApplicationProtectionMutationResult result = await _service.SetApplicationContentProtectionAsync(
-                _applicationId, Detail.ApplicationName, blocked, _lifetime.Token);
+                _applicationId, Detail.ApplicationName, blocked, Detail.IsBlocked, _lifetime.Token);
             switch (result.Availability)
             {
                 case ApplicationProtectionMutationAvailability.Succeeded when result.VerifiedDetail is not null:
@@ -127,6 +137,12 @@ public sealed partial class ApplicationTrafficDetailsViewModel : ObservableObjec
                     break;
                 case ApplicationProtectionMutationAvailability.InvalidApplication:
                     StatusMessage = "Application protection is unavailable for this application.";
+                    break;
+                case ApplicationProtectionMutationAvailability.StateChanged:
+                    StatusMessage = "The application protection state changed. Refresh details before trying again.";
+                    break;
+                case ApplicationProtectionMutationAvailability.ContextChanged:
+                    StatusMessage = "The active router changed. Refresh the application details before making another change.";
                     break;
                 default:
                     StatusMessage = "Unable to update application protection. Check the router connection and try again.";

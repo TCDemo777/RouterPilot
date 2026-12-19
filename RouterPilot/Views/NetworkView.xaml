@@ -575,22 +575,69 @@
                                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                                 <StackPanel>
                                     <TextBlock FontWeight="SemiBold" Text="Configured radio capabilities"/>
-                                    <TextBlock Margin="0,4,0,8" Style="{DynamicResource Text.Muted}" Text="Configured values and live operational status are reported separately. Read access does not confirm that a setting can be changed."/>
+                                    <TextBlock Margin="0,4,0,2" Style="{DynamicResource Text.Muted}" Text="Configured selection and live operating channel are shown separately."/>
+                                    <TextBlock Margin="0,0,0,8" Style="{DynamicResource Text.Muted}" Text="{Binding WifiConfigurationSnapshot.FreshnessDisplay, TargetNullValue=Waiting for radio data}"/>
                                     <ItemsControl ItemsSource="{Binding WifiConfigurationSnapshot.Radios}">
                                         <ItemsControl.ItemTemplate><DataTemplate>
-                                            <StackPanel Margin="0,3"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <StackPanel><TextBlock FontWeight="SemiBold" Text="{Binding Band, TargetNullValue=Unknown band}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Device}"/></StackPanel>
-                                                <StackPanel Grid.Column="1"><TextBlock Text="{Binding Channel, StringFormat=Configured channel: {0}}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding OperationalChannel, StringFormat=Operational channel: {0}}"/></StackPanel>
-                                                <StackPanel Grid.Column="2"><TextBlock Text="{Binding ChannelWidth, StringFormat=Width: {0}}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding OperationalState, StringFormat=Runtime: {0}}"/></StackPanel>
-                                            </Grid>
-                                            <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding SupportedOptionsDisplay}" TextWrapping="Wrap"/>
-                                            </StackPanel>
+                                            <Border Margin="0,3,0,3" Padding="9" Background="{DynamicResource Brush.SurfaceMuted}"
+                                                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" Text="{Binding BandDisplay, TargetNullValue=Unknown band}"/>
+                                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding DeviceDisplay}"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1">
+                                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Operating channel"/>
+                                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding OperatingChannelDisplay}"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Current width"/>
+                                                        <TextBlock FontWeight="SemiBold" Text="{Binding ChannelWidthDisplay}"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Row="1" Margin="0,7,0,0">
+                                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Configured selection"/>
+                                                        <TextBlock FontWeight="SemiBold" Text="{Binding ConfiguredChannelMode}"/>
+                                                        <TextBlock Text="{Binding ConfiguredManualChannelDisplay}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers><DataTrigger Binding="{Binding IsManualChannel}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,7,0,0">
+                                                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Operational status"/>
+                                                        <TextBlock Text="{Binding OperationalStatusDisplay}"/>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Margin="0,6,0,0"
+                                                               Text="{Binding FirmwareAdvertisedChannelsDisplay}" TextWrapping="Wrap">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers><DataTrigger Binding="{Binding HasFirmwareAdvertisedChannels}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Row="3" Grid.ColumnSpan="3" Margin="0,2,0,0"
+                                                               Text="{Binding SupportedWidthsDisplay}" TextWrapping="Wrap">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers><DataTrigger Binding="{Binding HasSupportedWidths}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </Border>
                                         </DataTemplate></ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding WifiConfigurationSnapshot.DiagnosticEvidence}">
                                         <ItemsControl.ItemTemplate><DataTemplate><TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding Display}"/></DataTemplate></ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Muted}" Text="Channel/mode options, MLO and subnet support are recorded only when the router API returns them. No write capability is inferred."/>
+                                    <TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Muted}" Text="Advertised channels do not establish regulatory eligibility. Airtime utilization is not available here."/>
                                 </StackPanel>
                             </Border>
 

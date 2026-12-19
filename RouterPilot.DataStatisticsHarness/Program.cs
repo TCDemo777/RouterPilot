@@ -72,6 +72,37 @@ Require(fullHourSnapshot.Applications.Count == 3, "Aggregate or malformed rows w
 Require(fullHourSnapshot.Applications.Count(row => row.ApplicationId == "0") == 2, "Duplicate application ID rows collided in full table.");
 Require(fullHourSnapshot.Applications.Single(row => row.ApplicationName == "quic").PacketCount is null, "Missing packets were not tolerated.");
 Require(fullHourSnapshot.Applications.Single(row => row.ApplicationName == "partial").TotalBytes == 0, "Malformed numeric field was not tolerated.");
+using JsonDocument policyTable = JsonDocument.Parse("""
+{ "time":"hour", "applications":[
+  {"application_id":"a","application_name":"allowed_app","label":"Allowed App","application_block":false},
+  {"application_id":"b","application_name":"blocked_app","label":"Blocked App","application_block":true},
+  {"application_id":"c","application_name":"unknown_app","label":"Unknown App"}
+] }
+""");
+ApplicationTrafficRow[] policyRows = DataStatisticsParser.ParseFullSnapshot(policyTable.RootElement).Applications.ToArray();
+Require(policyRows.Single(row => row.ApplicationName == "allowed_app").IsBlocked == false &&
+        policyRows.Single(row => row.ApplicationName == "blocked_app").IsBlocked == true &&
+        policyRows.Single(row => row.ApplicationName == "unknown_app").IsBlocked is null,
+    "Full table block state distinguishes authoritative allowed, blocked and unknown values.");
+ApplicationTrafficTableSummary appSummary = DataStatisticsViewModel.SummarizeApplications(policyRows);
+Require(appSummary is { Detected: 3, Allowed: 1, Blocked: 1, Unknown: 1 },
+    "Application traffic summary counts unknown policy separately without assuming Allowed.");
+ApplicationTrafficRow allowedApplication = policyRows.Single(row => row.ApplicationName == "allowed_app");
+ApplicationTrafficRow blockedApplication = policyRows.Single(row => row.ApplicationName == "blocked_app");
+ApplicationTrafficRow unknownApplication = policyRows.Single(row => row.ApplicationName == "unknown_app");
+Require(DataStatisticsViewModel.MatchesApplicationSearch(allowedApplication, "allowed_app") &&
+        DataStatisticsViewModel.MatchesApplicationSearch(allowedApplication, "Allowed App") &&
+        !DataStatisticsViewModel.MatchesApplicationSearch(allowedApplication, "Blocked App"),
+    "Application search matches canonical names and labels without cross-matching rows.");
+Require(DataStatisticsViewModel.MatchesApplicationFilter(allowedApplication, "Allowed") &&
+        !DataStatisticsViewModel.MatchesApplicationFilter(allowedApplication, "Blocked") &&
+        DataStatisticsViewModel.MatchesApplicationFilter(blockedApplication, "Blocked") &&
+        DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Unknown") &&
+        DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "All"),
+    "All, Allowed, Blocked and Unknown filters use authoritative nullable state.");
+allowedApplication.IsProtectionPending = true;
+Require(allowedApplication.IsProtectionPending && !blockedApplication.IsProtectionPending,
+    "Application mutation pending state is independent per row.");
 Require(DataStatisticsViewModel.ArePeriodsAligned(3600, fullHourSnapshot.Period), "Hour periods should align.");
 Require(DataStatisticsViewModel.ArePeriodsAligned(86400, "day"), "Day periods should align.");
 Require(!DataStatisticsViewModel.ArePeriodsAligned(3600, "day"), "Period mismatch was not detected.");
@@ -106,6 +137,15 @@ Require(detailSnapshot.Devices.First(device => device.Hostname == string.Empty &
 Require(ClientIdentity.NormalizeMac("aa-bb-cc-dd-ee-ff") == "AABBCCDDEEFF", "ClientIdentity MAC normalization failed.");
 Require(ApplicationProtectionVerification.Matches(detailSnapshot, false), "Block verification should accept the requested unblocked state.");
 Require(!ApplicationProtectionVerification.Matches(detailSnapshot, true), "Verification mismatch should not report success.");
+Require(ApplicationProtectionVerification.MatchesCurrentState(false, false) &&
+        !ApplicationProtectionVerification.MatchesCurrentState(null, false) &&
+        !ApplicationProtectionVerification.MatchesCurrentState(true, false),
+    "Mutation dispatch requires a known current state matching the observed state.");
+var capturedApplicationContext = new DataStatisticsContextStamp("router-a", 8);
+Require(ApplicationProtectionVerification.IsSameRouterContext(capturedApplicationContext, "router-a", 8) &&
+        !ApplicationProtectionVerification.IsSameRouterContext(capturedApplicationContext, "router-b", 8) &&
+        !ApplicationProtectionVerification.IsSameRouterContext(capturedApplicationContext, "router-a", 9),
+    "Application operation context checks reject profile changes and session invalidation.");
 
 var blockedDetail = new ApplicationTrafficDetail { ApplicationId = "0", ApplicationName = "example_protocol", IsBlocked = true };
 Require(ApplicationProtectionVerification.Matches(blockedDetail, true), "Block verification should accept the requested blocked state.");
@@ -167,7 +207,74 @@ Require(traffic.SampleCount == 0 && traffic.History.Count == 0 && traffic.Add(ne
 Console.WriteLine("Traffic session fixtures passed.");
 
 await RunReadSeamFixturesAsync();
+await RunApplicationMutationFixturesAsync();
 RunViewModelPresentationFixtures();
+
+static async Task RunApplicationMutationFixturesAsync()
+{
+    var context = new HarnessActiveRouterContext("router-a", 1);
+    var allowed = new ApplicationTrafficDetail { ApplicationId = "a", ApplicationName = "synthetic-app", IsBlocked = false };
+    var client = new FakeApplicationTrafficControlClient(allowed);
+    var service = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(), context,
+        new FakeApplicationTrafficControlClientFactory(client));
+    ApplicationProtectionMutationResult success = await service.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
+    Require(success.Availability == ApplicationProtectionMutationAvailability.Succeeded && success.VerifiedDetail?.IsBlocked == true &&
+            client.DispatchCount == 1 && client.ReadCount == 2,
+        "Mocked application mutation checks authoritative state, dispatches once and verifies readback.");
+
+    var staleClient = new FakeApplicationTrafficControlClient(allowed);
+    var staleService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        new HarnessActiveRouterContext("router-a", 1), new FakeApplicationTrafficControlClientFactory(staleClient));
+    ApplicationProtectionMutationResult stale = await staleService.SetApplicationContentProtectionAsync("a", "synthetic-app", true, true);
+    Require(stale.Availability == ApplicationProtectionMutationAvailability.StateChanged && staleClient.DispatchCount == 0,
+        "A stale switch state is rejected before any router mutation dispatch.");
+
+    var changedContext = new HarnessActiveRouterContext("router-a", 1);
+    var preDispatchClient = new FakeApplicationTrafficControlClient(allowed);
+    var preDispatchFactory = new FakeApplicationTrafficControlClientFactory(preDispatchClient) { OnOpen = () => changedContext.Switch("router-b") };
+    var preDispatchService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(), changedContext, preDispatchFactory);
+    ApplicationProtectionMutationResult beforeDispatch = await preDispatchService.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
+    Require(beforeDispatch.Availability == ApplicationProtectionMutationAvailability.ContextChanged && preDispatchClient.DispatchCount == 0,
+        "A router-context change immediately before dispatch prevents the operation.");
+
+    var duringContext = new HarnessActiveRouterContext("router-a", 1);
+    var inFlightClient = new FakeApplicationTrafficControlClient(allowed) { OnWrite = () => duringContext.Switch("router-b") };
+    var inFlightService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(), duringContext,
+        new FakeApplicationTrafficControlClientFactory(inFlightClient));
+    ApplicationProtectionMutationResult afterDispatch = await inFlightService.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
+    Require(afterDispatch.Availability == ApplicationProtectionMutationAvailability.ContextChanged &&
+            inFlightClient.DispatchCount == 1 && inFlightClient.ReadCount == 2,
+        "An already-dispatched operation completes readback but its stale-router result is not presented as current.");
+
+    var failedVerificationClient = new FakeApplicationTrafficControlClient(allowed) { ForceReadback = allowed };
+    var failedVerificationService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        new HarnessActiveRouterContext("router-a", 1), new FakeApplicationTrafficControlClientFactory(failedVerificationClient));
+    ApplicationProtectionMutationResult failedVerification = await failedVerificationService.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
+    Require(failedVerification.Availability == ApplicationProtectionMutationAvailability.VerificationFailed &&
+            failedVerificationClient.DispatchCount == 1,
+        "A write without matching router readback is not reported as successful.");
+
+    var failedWriteClient = new FakeApplicationTrafficControlClient(allowed) { FailWrite = true };
+    var failedWriteService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        new HarnessActiveRouterContext("router-a", 1), new FakeApplicationTrafficControlClientFactory(failedWriteClient));
+    ApplicationProtectionMutationResult failedWrite = await failedWriteService.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
+    Require(failedWrite.Availability == ApplicationProtectionMutationAvailability.WriteFailed &&
+            failedWriteClient.DispatchCount == 1 && failedWriteClient.ReadCount == 1,
+        "Failed application mutation is reported as failed and is never represented as verified success.");
+
+    var gateClient = new FakeApplicationTrafficControlClient(allowed) { BlockFirstRead = true };
+    var gateService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        new HarnessActiveRouterContext("router-a", 1), new FakeApplicationTrafficControlClientFactory(gateClient));
+    Task<ApplicationProtectionMutationResult> firstOperation = gateService.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
+    await gateClient.FirstReadEntered.Task;
+    ApplicationProtectionMutationResult duplicate = await gateService.SetApplicationContentProtectionAsync("other-id", "SYNTHETIC-APP", true, false);
+    Require(duplicate.Availability == ApplicationProtectionMutationAvailability.Busy && gateClient.DispatchCount == 0,
+        "Concurrent requests for the same router application rule are rejected before dispatch.");
+    gateClient.ReleaseFirstRead.TrySetResult();
+    ApplicationProtectionMutationResult firstResult = await firstOperation;
+    Require(firstResult.Availability == ApplicationProtectionMutationAvailability.Succeeded && gateClient.DispatchCount == 1,
+        "The serialized application operation dispatches once and completes readback.");
+}
 
 static async Task RunReadSeamFixturesAsync()
 {
@@ -634,6 +741,58 @@ sealed class ThrowingRouterManagerProvider : IRouterManagerProvider
     {
         GetManagerCalls++;
         return new InvalidOperationException("Normal Data Statistics reads must use IDataStatisticsReader.");
+    }
+}
+
+sealed class FakeApplicationTrafficControlClientFactory(IApplicationTrafficControlClient client) : IApplicationTrafficControlClientFactory
+{
+    public Action? OnOpen { get; init; }
+
+    public Task<IApplicationTrafficControlClient> OpenAsync(CancellationToken cancellationToken = default)
+    {
+        OnOpen?.Invoke();
+        return Task.FromResult(client);
+    }
+}
+
+sealed class FakeApplicationTrafficControlClient(ApplicationTrafficDetail initial) : IApplicationTrafficControlClient
+{
+    private int _blockedReadWaitUsed;
+    public int DispatchCount { get; private set; }
+    public int ReadCount { get; private set; }
+    public ApplicationTrafficDetail Current { get; private set; } = initial;
+    public ApplicationTrafficDetail? ForceReadback { get; init; }
+    public Action? OnWrite { get; init; }
+    public bool FailWrite { get; init; }
+    public bool BlockFirstRead { get; init; }
+    public TaskCompletionSource FirstReadEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource ReleaseFirstRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<ApplicationTrafficDetail> GetAppFlowStatisticsAsync(
+        string applicationId, string applicationName, CancellationToken cancellationToken = default)
+    {
+        ReadCount++;
+        if (BlockFirstRead && Interlocked.Exchange(ref _blockedReadWaitUsed, 1) == 0)
+        {
+            FirstReadEntered.TrySetResult();
+            await ReleaseFirstRead.Task.WaitAsync(cancellationToken);
+        }
+        return ReadCount > 1 && ForceReadback is not null ? ForceReadback : Current;
+    }
+
+    public Task SetApplicationContentProtectionAsync(string applicationName, bool blocked, CancellationToken cancellationToken = default)
+    {
+        DispatchCount++;
+        if (FailWrite)
+            throw new InvalidOperationException("Synthetic write failure.");
+        Current = new ApplicationTrafficDetail
+        {
+            ApplicationId = Current.ApplicationId,
+            ApplicationName = Current.ApplicationName,
+            IsBlocked = blocked
+        };
+        OnWrite?.Invoke();
+        return Task.CompletedTask;
     }
 }
 

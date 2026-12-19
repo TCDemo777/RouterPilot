@@ -48,9 +48,14 @@ public static class WifiConfigurationParser
                 string band = Text(radio, "band");
                 string device = Text(radio, "device");
                 JsonElement runtime = FindBy(status, "band", band);
+                WifiDiscoveryState runtimeState = evidence.FirstOrDefault(item => item.Method == "wifi.get_status")?.State
+                    ?? WifiDiscoveryState.Unknown;
                 radios.Add(new WifiConfiguredRadio(device, band, Text(radio, "channel"), Text(radio, "htmode"),
                     Text(radio, "hwmode"), Text(radio, "txpower"), Text(runtime, "state"), Text(runtime, "channel"),
-                    IntArray(radio, "channels", "channel"), StringArray(radio, "htmodes"), StringArray(radio, "hwmodes"), StringArray(radio, "encryptions")));
+                    IntArray(radio, "channels", "channel"), StringArray(radio, "htmodes"), StringArray(radio, "hwmodes"), StringArray(radio, "encryptions"))
+                {
+                    OperationalReadState = runtimeState
+                });
                 AddField(fields, "Band", band, "wifi.get_config", "Band support is model/firmware-specific; verify write API and allowed values.", "May disconnect clients on the affected radio.");
                 AddField(fields, "Radio channel", Text(radio, "channel"), "wifi.get_config", "Readback does not establish write support; validate against advertised channels and DFS rules.", "Channel changes may restart the radio and disconnect clients.");
                 AddField(fields, "Channel width", Text(radio, "htmode"), "wifi.get_config", "Readback does not establish write support; validate against htmodes.", "Width changes may restart the radio.");

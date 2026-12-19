@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace RouterPilot.Models;
 
@@ -55,7 +56,7 @@ public sealed class FullApplicationStatisticsSnapshot
     public IReadOnlyList<ApplicationTrafficRow> Applications { get; init; } = [];
 }
 
-public sealed class ApplicationTrafficRow
+public sealed partial class ApplicationTrafficRow : ObservableObject
 {
     public string ApplicationId { get; init; } = string.Empty;
     public string ApplicationName { get; init; } = string.Empty;
@@ -65,6 +66,32 @@ public sealed class ApplicationTrafficRow
     public long DownloadBytes { get; init; }
     public long TotalBytes { get; init; }
     public long? PacketCount { get; init; }
+
+    // The full-table RPC does not guarantee that this field is present. Null
+    // deliberately means Unknown; missing policy data must never imply Allowed.
+    [ObservableProperty] private bool? isBlocked;
+    [ObservableProperty] private bool isProtectionPending;
+    [ObservableProperty] private string protectionMessage = string.Empty;
+
+    public bool HasKnownProtectionState => IsBlocked.HasValue;
+    public bool IsAllowed => IsBlocked == false;
+    public bool CanChangeProtection => HasKnownProtectionState && !IsProtectionPending;
+    public string ProtectionStateDisplay => IsBlocked switch
+    {
+        true => "Blocked",
+        false => "Allowed",
+        _ => "Unknown"
+    };
+
+    partial void OnIsBlockedChanged(bool? value)
+    {
+        OnPropertyChanged(nameof(HasKnownProtectionState));
+        OnPropertyChanged(nameof(IsAllowed));
+        OnPropertyChanged(nameof(ProtectionStateDisplay));
+        OnPropertyChanged(nameof(CanChangeProtection));
+    }
+
+    partial void OnIsProtectionPendingChanged(bool value) => OnPropertyChanged(nameof(CanChangeProtection));
 
     public string DisplayName => !string.IsNullOrWhiteSpace(Label)
         ? Label
@@ -150,9 +177,11 @@ public enum ApplicationProtectionMutationAvailability
     Succeeded,
     Busy,
     InvalidApplication,
+    StateChanged,
     Unsupported,
     WriteFailed,
-    VerificationFailed
+    VerificationFailed,
+    ContextChanged
 }
 
 public sealed class ApplicationProtectionMutationResult
@@ -165,6 +194,13 @@ public static class ApplicationProtectionVerification
 {
     public static bool Matches(ApplicationTrafficDetail? detail, bool expectedBlocked) =>
         detail is not null && detail.IsBlocked == expectedBlocked;
+
+    public static bool MatchesCurrentState(bool? observedBlocked, bool? expectedBlocked) =>
+        expectedBlocked.HasValue && observedBlocked == expectedBlocked;
+
+    public static bool IsSameRouterContext(DataStatisticsContextStamp captured, string currentProfileId, long currentVersion) =>
+        captured.Version == currentVersion &&
+        string.Equals(captured.RouterProfileId, currentProfileId, StringComparison.Ordinal);
 }
 
 public enum ApplicationTrafficDetailAvailability

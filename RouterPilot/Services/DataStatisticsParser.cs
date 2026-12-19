@@ -124,7 +124,10 @@ public static class DataStatisticsParser
         UploadBytes = ReadNullableInt64(app, "upload") ?? 0,
         DownloadBytes = ReadNullableInt64(app, "download") ?? 0,
         TotalBytes = ReadNullableInt64(app, "total") ?? 0,
-        PacketCount = ReadNullableInt64(app, "packets")
+        PacketCount = ReadNullableInt64(app, "packets"),
+        IsBlocked = app.TryGetProperty("application_block", out JsonElement blocked)
+            ? ReadNullableBool(blocked)
+            : null
     };
 
     private static ApplicationDeviceTraffic ParseDevice(string macAddress, JsonElement device) => new()

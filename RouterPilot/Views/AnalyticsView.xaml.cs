@@ -286,6 +286,23 @@ namespace RouterPilot.Views
                 OpenApplicationTrafficDetails(app.ApplicationId, app.ApplicationName);
         }
 
+        private async void ApplicationProtectionSwitch_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { DataContext: ApplicationTrafficRow app } ||
+                app.IsBlocked is not bool currentBlocked || app.IsProtectionPending)
+                return;
+
+            bool block = !currentBlocked;
+            string action = block ? "Block" : "Allow";
+            string message = block
+                ? $"Block {app.DisplayName}?\n\nThis changes the router's DPI application rule. Its enforcement scope depends on the router firmware."
+                : $"Allow {app.DisplayName}?\n\nThis removes the router's DPI application block rule. Its enforcement scope depends on the router firmware.";
+            if (MessageBox.Show(message, $"{action} application", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            await _dataStatistics.ChangeApplicationProtectionAsync(app);
+        }
+
         private void OpenApplicationTrafficDetails(string applicationId, string applicationName)
         {
             if (string.IsNullOrWhiteSpace(applicationId) || string.IsNullOrWhiteSpace(applicationName))

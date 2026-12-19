@@ -6,6 +6,7 @@ namespace RouterPilot.Services;
 internal sealed class PassLockNavigationState
 {
     public PassLockArea? ActiveArea { get; private set; }
+    public long Version { get; private set; }
     private bool _transitionInProgress;
 
     public bool Transition(PassLockArea? destination, Action<PassLockArea> leaving)
@@ -21,6 +22,7 @@ internal sealed class PassLockNavigationState
         // conceal Settings content. Publish the new state first so that
         // re-entrant callbacks observe the committed destination.
         ActiveArea = destination;
+        Version++;
         if (previous is PassLockArea leavingArea)
         {
             _transitionInProgress = true;

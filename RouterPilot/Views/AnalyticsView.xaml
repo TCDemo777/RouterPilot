@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:RouterPilot.Controls"
     xmlns:local="clr-namespace:RouterPilot.Converters"
+    xmlns:presentation="clr-namespace:RouterPilot.Presentation"
     xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
     Background="{DynamicResource Brush.WindowBackground}"
     Foreground="{DynamicResource Brush.TextPrimary}">
@@ -410,8 +411,11 @@
                                        Style="{StaticResource Text.Muted}"
                                        Text="{Binding FullTablePeriod, StringFormat=Current period: {0}}" />
                         </StackPanel>
-                        <Grid Grid.Column="1"
-                              Width="128"
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox Width="112" Margin="0,0,8,0" ItemsSource="{Binding ApplicationFilters}"
+                                  SelectedItem="{Binding SelectedApplicationFilter, UpdateSourceTrigger=PropertyChanged}"
+                                  ToolTip="Filter by verified application access state" />
+                        <Grid Width="128"
                               Margin="16,0,0,0"
                               Visibility="{Binding HasApplicationSearch, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <TextBox x:Name="AllApplicationsSearchBox"
@@ -446,7 +450,15 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
+                        </StackPanel>
                     </Grid>
+
+                    <UniformGrid Margin="0,0,0,10" Columns="4">
+                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="DETECTED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding DetectedApplicationsDisplay}"/></StackPanel>
+                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="ALLOWED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding AllowedApplicationsDisplay}"/></StackPanel>
+                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="BLOCKED"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding BlockedApplicationsDisplay}"/></StackPanel>
+                        <StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="UNKNOWN"/><TextBlock Margin="0,3,0,0" Style="{StaticResource Text.Body}" Text="{Binding UnknownApplicationsDisplay}"/></StackPanel>
+                    </UniformGrid>
 
                     <TextBlock Margin="0,0,0,10"
                                Style="{StaticResource Text.Muted}"
@@ -501,6 +513,31 @@
                               Visibility="{Binding HasAllApplications, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <DataGrid.Columns>
                             <DataGridTextColumn Width="*" Header="Application" Binding="{Binding DisplayName}" SortMemberPath="DisplayName" />
+                            <DataGridTemplateColumn Width="120" Header="Access">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Grid ToolTip="{Binding ProtectionMessage, TargetNullValue=Current access state is unknown}">
+                                            <Button Style="{StaticResource RouterPilot.CompactToggleSwitch}"
+                                                    HorizontalAlignment="Left"
+                                                    AutomationProperties.Name="Change application access"
+                                                    IsEnabled="{Binding CanChangeProtection}"
+                                                    presentation:ToggleSwitchVisual.IsOn="{Binding IsAllowed, Mode=OneWay}"
+                                                    presentation:ToggleSwitchVisual.IsBusy="{Binding IsProtectionPending, Mode=OneWay}"
+                                                    Click="ApplicationProtectionSwitch_Click">
+                                                <Button.Visibility>
+                                                    <Binding Path="HasKnownProtectionState" Converter="{StaticResource BooleanToVisibilityConverter}" />
+                                                </Button.Visibility>
+                                            </Button>
+                                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.Muted}"
+                                                       Text="Unknown" IsHitTestVisible="False">
+                                                <TextBlock.Visibility>
+                                                    <Binding Path="HasKnownProtectionState" Converter="{StaticResource InverseBooleanToVisibilityConverter}" />
+                                                </TextBlock.Visibility>
+                                            </TextBlock>
+                                        </Grid>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Width="110" Header="Download" Binding="{Binding DownloadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="DownloadBytes" />
                             <DataGridTextColumn Width="110" Header="Upload" Binding="{Binding UploadBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="UploadBytes" />
                             <DataGridTextColumn Width="110" Header="Total" Binding="{Binding TotalBytes, Converter={x:Static local:DataStatisticsValueConverter.Instance}}" SortMemberPath="TotalBytes" />

@@ -30,6 +30,7 @@ internal static class Program
             await TestAuthenticationAsync(root);
             await TestVpnAndPortForwardGatesAsync(root);
             TestLifecycle(root);
+            TestAreaScopedSessions(root);
             TestWifiEditorAccessAndLifecycle(root);
             TestWifiEditorXamlCrashRegression();
             TestBackupMigrationRecovery(root);
@@ -80,8 +81,10 @@ internal static class Program
               dashboardSource.Contains("EnsurePassLock(PassLockArea.PortForwarding, \"Port Forwarding\")", StringComparison.Ordinal) &&
               dashboardSource.Contains("case \"port-forward\":", StringComparison.Ordinal) &&
               dashboardSource.Contains("NavigateToNetworkSection(result.NavigationTarget)", StringComparison.Ordinal) &&
-              networkSource.Contains("if (!ApplyNetworkTabProtection(restoreIndex)) return;", StringComparison.Ordinal),
-            "Direct and Global Search Port Forwarding routes must continue through the central navigation gate.");
+              networkSource.Contains("_wifiTabProtection.TrySelect(", StringComparison.Ordinal) &&
+              networkSource.Contains("PassLockProtectedTabSelection.WirelessNetworksTabIndex", StringComparison.Ordinal) &&
+              networkSource.Contains("if (!_dedicatedWifiDestination && !ApplyNetworkTabProtection(restoreIndex)) return;", StringComparison.Ordinal),
+            "Wireless Networks and Port Forwarding routes must use the central area gate, without stale hidden-tab transitions.");
 
         Exception? failure = null;
         int fixtureChecks = 0;
@@ -145,7 +148,7 @@ internal static class Program
                 portPanel.Children.Add(portContent);
                 portOwner.Show();
                 PumpWpf(25);
-                var portTabSelection = new PassLockNetworkTabSelection();
+                var portTabSelection = new PassLockProtectedTabSelection();
                 var portLifecycle = new PassLockLifecycleService(portForwardRestarted);
                 PassLockArea? portActiveArea = null;
                 bool portTabVisible = false;
@@ -170,9 +173,12 @@ internal static class Program
                     bool entered = portTabSelection.TrySelect(
                         portTabs.SelectedIndex,
                         previousIndex,
-                        () => !portForwardRestarted.RequiresUnlock(PassLockArea.PortForwarding) ||
-                              ShowUnlockDialog(portOwner, portForwardRestarted,
-                                  closeWithoutInput: portPromptCancelled, pin: portPromptPin) == true,
+                        index => index == PassLockProtectedTabSelection.PortForwardingTabIndex
+                            ? PassLockArea.PortForwarding
+                            : null,
+                        area => !portForwardRestarted.RequiresUnlock(area) ||
+                                ShowUnlockDialog(portOwner, portForwardRestarted,
+                                    closeWithoutInput: portPromptCancelled, pin: portPromptPin) == true,
                         portForwardRestarted.IsAreaProtected,
                         area =>
                         {
@@ -183,16 +189,16 @@ internal static class Program
                         },
                         index => portTabs.SelectedIndex = index);
                     if (!entered) return;
-                    portTabVisible = portTabs.SelectedIndex == PassLockNetworkTabSelection.PortForwardingTabIndex;
+                    portTabVisible = portTabs.SelectedIndex == PassLockProtectedTabSelection.PortForwardingTabIndex;
                     portContent.Visibility = portTabVisible ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
                 };
 
-                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                portTabs.SelectedIndex = PassLockProtectedTabSelection.PortForwardingTabIndex;
                 CheckWpf(portTabs.SelectedIndex == 0 && !portTabVisible && portForwardRestarted.IsLocked,
                     "Cancelled Port Forwarding tab authentication exposed protected content.");
                 portPromptCancelled = false;
                 portPromptPin = "5217";
-                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                portTabs.SelectedIndex = PassLockProtectedTabSelection.PortForwardingTabIndex;
                 CheckWpf(!portForwardRestarted.IsLocked && portTabVisible && portActiveArea == PassLockArea.PortForwarding &&
                          portContent.Visibility == System.Windows.Visibility.Visible,
                     "Correct PIN authentication did not gate and reveal the Port Forwarding tab.");
@@ -202,7 +208,7 @@ internal static class Program
                     "Leaving Port Forwarding did not lock the session and conceal its content.");
                 portPromptCancelled = true;
                 portPromptPin = null;
-                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                portTabs.SelectedIndex = PassLockProtectedTabSelection.PortForwardingTabIndex;
                 CheckWpf(portTabs.SelectedIndex == 1 && !portTabVisible && portForwardRestarted.IsLocked,
                     "Cancelled Port Forwarding re-entry changed tabs or exposed its content.");
 
@@ -212,13 +218,16 @@ internal static class Program
                 var cachedPortTabs = new System.Windows.Controls.TabControl();
                 foreach (string title in new[] { "Overview", "Network Map", "DHCP", "Port Forwarding" })
                     cachedPortTabs.Items.Add(new System.Windows.Controls.TabItem { Header = title });
-                cachedPortTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
-                var cachedSelection = new PassLockNetworkTabSelection();
+                cachedPortTabs.SelectedIndex = PassLockProtectedTabSelection.PortForwardingTabIndex;
+                var cachedSelection = new PassLockProtectedTabSelection();
                 bool cachedSensitiveContentVisible = false;
                 bool cachedRouteAuthorized = cachedSelection.TrySelect(
                     cachedPortTabs.SelectedIndex,
                     previousIndex: 0,
-                    authorizePortForwarding: () => ShowUnlockDialog(portOwner, portForwardRestarted,
+                    resolveArea: index => index == PassLockProtectedTabSelection.PortForwardingTabIndex
+                        ? PassLockArea.PortForwarding
+                        : null,
+                    authorizeArea: _ => ShowUnlockDialog(portOwner, portForwardRestarted,
                         closeWithoutInput: true, pin: null) == true,
                     isAreaProtected: portForwardRestarted.IsAreaProtected,
                     setActiveArea: _ => { },
@@ -231,7 +240,7 @@ internal static class Program
 
                 portPromptCancelled = false;
                 portPromptPin = "5217";
-                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                portTabs.SelectedIndex = PassLockProtectedTabSelection.PortForwardingTabIndex;
                 CheckWpf(!portForwardRestarted.IsLocked && portTabVisible,
                     "Port Forwarding did not accept the shared PIN on re-entry.");
                 portLifecycle.MinimizedToTray();
@@ -241,7 +250,7 @@ internal static class Program
                     "Minimising while Port Forwarding was visible left protected content exposed.");
 
                 portPromptPin = "0000";
-                portTabs.SelectedIndex = PassLockNetworkTabSelection.PortForwardingTabIndex;
+                portTabs.SelectedIndex = PassLockProtectedTabSelection.PortForwardingTabIndex;
                 CheckWpf(portTabs.SelectedIndex == 0 && !portTabVisible && portForwardRestarted.IsLocked,
                     "Incorrect PIN authentication exposed the Port Forwarding tab.");
                 portOwner.Close();
@@ -296,6 +305,8 @@ internal static class Program
                 setup.Lock.Lock();
                 var lifecycle = new PassLockLifecycleService(setup.Lock);
                 var navigation = new PassLockNavigationState();
+                var navigator = new PassLockAreaNavigator(setup.Lock, lifecycle, navigation);
+                var protectedTabSelection = new PassLockProtectedTabSelection();
                 var tabs = new System.Windows.Controls.TabControl();
                 foreach ((string title, PassLockArea? area) in new (string, PassLockArea?)[]
                 {
@@ -311,7 +322,16 @@ internal static class Program
                     });
                 }
 
-                var owner = new System.Windows.Window { Width = 520, Height = 360, Content = tabs };
+                var protectedTabContent = new System.Windows.Controls.Border
+                {
+                    Height = 80,
+                    Visibility = System.Windows.Visibility.Collapsed
+                };
+                var contentPanel = new System.Windows.Controls.DockPanel();
+                System.Windows.Controls.DockPanel.SetDock(tabs, System.Windows.Controls.Dock.Top);
+                contentPanel.Children.Add(tabs);
+                contentPanel.Children.Add(protectedTabContent);
+                var owner = new System.Windows.Window { Width = 520, Height = 360, Content = contentPanel };
                 owner.Show();
                 PumpWpf(40);
 
@@ -319,42 +339,56 @@ internal static class Program
                 int authentications = 0;
                 bool handling = false;
                 Exception? navigationFailure = null;
-                PassLockArea? AreaForSelectedItem() =>
-                    tabs.SelectedItem is System.Windows.Controls.TabItem { Tag: string tag } &&
+                PassLockArea? AreaForIndex(int index) =>
+                    index >= 0 && index < tabs.Items.Count &&
+                    tabs.Items[index] is System.Windows.Controls.TabItem { Tag: string tag } &&
                     Enum.TryParse(tag, out PassLockArea area) ? area : null;
 
-                setup.Lock.Locked += (_, _) =>
-                {
-                    lockEvents++;
-                    // Mirrors SettingsView's synchronous visibility/policy sync
-                    // that is invoked from its Locked event subscriber.
-                    navigation.Transition(AreaForSelectedItem(), _ => lifecycle.LeftProtectedArea());
-                };
+                setup.Lock.Locked += (_, _) => lockEvents++;
 
-                tabs.SelectionChanged += async (_, _) =>
+                tabs.SelectionChanged += (sender, args) =>
                 {
+                    if (!ReferenceEquals(args.Source, tabs)) return;
                     if (handling) return;
                     handling = true;
                     try
                     {
-                        PassLockArea? target = AreaForSelectedItem();
-                        if (navigation.ActiveArea is not null && navigation.ActiveArea != target)
-                            navigation.Transition(null, _ => lifecycle.LeftProtectedArea());
-                        if (target is PassLockArea targetArea && setup.Lock.RequiresUnlock(targetArea))
-                        {
-                            authentications++;
-                            if (!await setup.Lock.TryUnlockAsync("2468"))
-                                throw new InvalidOperationException("Synthetic authenticated navigation was rejected.");
-                        }
-                        navigation.Transition(target, _ => lifecycle.LeftProtectedArea());
+                        int previousIndex = args.RemovedItems.Count > 0
+                            ? tabs.Items.IndexOf(args.RemovedItems[0])
+                            : 0;
+                        if (previousIndex < 0) previousIndex = 0;
+                        bool selected = protectedTabSelection.TrySelect(
+                            tabs.SelectedIndex,
+                            previousIndex,
+                            AreaForIndex,
+                            area =>
+                            {
+                                authentications++;
+                                return navigator.TryNavigate(
+                                    area,
+                                    requestedArea => setup.Lock.TryUnlock("2468"),
+                                    out _);
+                            },
+                            setup.Lock.IsAreaProtected,
+                            area =>
+                            {
+                                if (!navigator.TryNavigate(area, requestedArea => setup.Lock.TryUnlock("2468"), out _))
+                                    throw new InvalidOperationException("Synthetic protected-area transition was rejected.");
+                            },
+                            index => tabs.SelectedIndex = index);
+                        PassLockArea? selectedArea = AreaForIndex(tabs.SelectedIndex);
+                        protectedTabContent.Visibility = selected && selectedArea is PassLockArea visibleArea &&
+                            !setup.Lock.RequiresUnlock(visibleArea)
+                                ? System.Windows.Visibility.Visible
+                                : System.Windows.Visibility.Collapsed;
                         fixtureChecks++;
                     }
                     catch (Exception exception) { navigationFailure = exception; }
                     finally { handling = false; }
                 };
 
-                // The actual WPF TabControl emits SelectionChanged for a rapid
-                // sequence through all four protected areas and an unprotected tab.
+                // The actual WPF TabControl and production tab-selection helper
+                // drive the central area navigator through every protected area.
                 // Exercise repeated rapid navigation without making the stress
                 // fixture's fixed 600k-round PBKDF2 latency a false timeout.
                 for (int pass = 0; pass < 5; pass++)
@@ -636,6 +670,148 @@ internal static class Program
         Check(provider.Calls == 1, "Authenticated Port Forwarding operation did not pass the security boundary.");
         Check(typeof(VpnService).GetConstructors().Single().GetParameters().Any(parameter => parameter.ParameterType == typeof(PassLockService)),
             "Production VpnService construction can omit PassLockService.");
+    }
+
+    private static void TestAreaScopedSessions(string root)
+    {
+        var setup = Create(root, "area-scoped-navigation");
+        setup.Lock.Configure("2468", new PassLockSettings
+        {
+            Enabled = true,
+            WirelessNetworks = true,
+            Vpn = true,
+            PortForwarding = true
+        });
+        setup.Lock.Lock();
+        var lifecycle = new PassLockLifecycleService(setup.Lock);
+        var state = new PassLockNavigationState();
+        var navigator = new PassLockAreaNavigator(setup.Lock, lifecycle, state);
+        int authenticationRequests = 0;
+        int lockedEvents = 0;
+        setup.Lock.Locked += (_, _) => lockedEvents++;
+        bool Authenticate(PassLockArea _) { authenticationRequests++; return setup.Lock.TryUnlock("2468"); }
+
+        PassLockArea[] protectedAreas =
+        [
+            PassLockArea.WirelessNetworks,
+            PassLockArea.Vpn,
+            PassLockArea.PortForwarding,
+            PassLockArea.PrivacyAndSecurity
+        ];
+
+        foreach (PassLockArea source in protectedAreas)
+        foreach (PassLockArea destination in protectedAreas)
+        {
+            if (source == destination) continue;
+            Check(navigator.TryNavigate(source, Authenticate, out _), $"Could not enter protected source area {source}.");
+            int beforeDestinationAuthentication = authenticationRequests;
+            int beforeLeavingLock = lockedEvents;
+            Check(navigator.TryNavigate(destination, Authenticate, out bool leftProtectedArea) && leftProtectedArea,
+                $"Navigation from {source} to {destination} did not complete a protected-area transition.");
+            Check(authenticationRequests == beforeDestinationAuthentication + 1 &&
+                  lockedEvents > beforeLeavingLock && navigator.ActiveArea == destination &&
+                  !setup.Lock.RequiresUnlock(destination),
+                $"Protected-area transition {source} to {destination} carried authentication across areas.");
+
+            int sameAreaRequests = authenticationRequests;
+            int sameAreaLocks = lockedEvents;
+            Check(navigator.TryNavigate(destination, Authenticate, out bool sameAreaLeft) && !sameAreaLeft &&
+                  authenticationRequests == sameAreaRequests && lockedEvents == sameAreaLocks,
+                $"Repeated navigation within {destination} unnecessarily locked or authenticated again.");
+        }
+
+        Check(navigator.TryNavigate(PassLockArea.WirelessNetworks, Authenticate, out _),
+            "Could not enter Wireless Networks before testing an unprotected destination.");
+        int beforeUnprotected = authenticationRequests;
+        Check(navigator.TryNavigate(null, Authenticate, out bool leftForUnprotected) && leftForUnprotected &&
+              navigator.ActiveArea is null && setup.Lock.IsLocked &&
+              authenticationRequests == beforeUnprotected,
+            "Leaving a protected area for an unprotected area did not invalidate its session immediately.");
+        Check(navigator.TryNavigate(PassLockArea.Vpn, Authenticate, out _) &&
+              authenticationRequests == beforeUnprotected + 1,
+            "Returning to a protected area through an unprotected area reused the old authentication.");
+
+        int beforeCancelled = authenticationRequests;
+        bool cancelled = navigator.TryNavigate(PassLockArea.PortForwarding, _ =>
+        {
+            authenticationRequests++;
+            return false;
+        }, out bool cancelledAfterLeaving);
+        Check(!cancelled && cancelledAfterLeaving && navigator.ActiveArea is null && setup.Lock.IsLocked &&
+              authenticationRequests == beforeCancelled + 1 && setup.Lock.RequiresUnlock(PassLockArea.PortForwarding),
+            "Cancelled authentication after leaving a protected area retained the previous authorization or destination.");
+
+        int beforeRapidSequence = authenticationRequests;
+        for (int pass = 0; pass < 4; pass++)
+        foreach (PassLockArea area in protectedAreas)
+            Check(navigator.TryNavigate(area, Authenticate, out _), $"Rapid navigation to {area} failed.");
+        Check(authenticationRequests == beforeRapidSequence + 1 + (4 * protectedAreas.Length - 1),
+            "Rapid protected-area switching did not request a new PIN for every area transition.");
+
+        lifecycle.MinimizedToTray();
+        Check(setup.Lock.IsLocked && setup.Lock.RequiresUnlock(PassLockArea.PrivacyAndSecurity),
+            "Minimisation did not invalidate the currently authorised area session.");
+        int beforeRestore = authenticationRequests;
+        Check(navigator.TryNavigate(PassLockArea.PrivacyAndSecurity, Authenticate, out bool sameAreaRestore) &&
+              !sameAreaRestore && authenticationRequests == beforeRestore + 1,
+            "Re-entering the same area after minimisation did not require fresh authentication.");
+
+        var independent = Create(root, "area-scoped-independent-policy");
+        independent.Lock.Configure("1357", new PassLockSettings
+        {
+            Enabled = true,
+            WirelessNetworks = true,
+            Vpn = false,
+            PortForwarding = true
+        });
+        independent.Lock.Lock();
+        var independentNavigator = new PassLockAreaNavigator(
+            independent.Lock,
+            new PassLockLifecycleService(independent.Lock),
+            new PassLockNavigationState());
+        int independentPrompts = 0;
+        Check(independentNavigator.TryNavigate(PassLockArea.Vpn, _ =>
+        {
+            independentPrompts++;
+            return false;
+        }, out _) && independentPrompts == 0 && independentNavigator.ActiveArea is null &&
+              !independent.Lock.RequiresUnlock(PassLockArea.Vpn),
+            "An independently unprotected VPN area requested authentication.");
+
+        var disabled = Create(root, "area-scoped-disabled");
+        var disabledNavigator = new PassLockAreaNavigator(
+            disabled.Lock,
+            new PassLockLifecycleService(disabled.Lock),
+            new PassLockNavigationState());
+        int disabledPrompts = 0;
+        Check(disabledNavigator.TryNavigate(PassLockArea.WirelessNetworks, _ =>
+        {
+            disabledPrompts++;
+            return false;
+        }, out _) && disabledPrompts == 0 && disabledNavigator.ActiveArea is null,
+            "Disabled PassLock requested authentication or marked an area active.");
+
+        var nested = Create(root, "area-scoped-nested-authentication");
+        nested.Lock.Configure("9753", new PassLockSettings { Enabled = true, WirelessNetworks = true, Vpn = true });
+        nested.Lock.Lock();
+        var nestedNavigator = new PassLockAreaNavigator(
+            nested.Lock,
+            new PassLockLifecycleService(nested.Lock),
+            new PassLockNavigationState());
+        bool nestedNavigationAccepted = true;
+        int nestedAuthenticationRequests = 0;
+        bool outerNavigationAccepted = nestedNavigator.TryNavigate(PassLockArea.WirelessNetworks, requestedArea =>
+        {
+            nestedNavigationAccepted = nestedNavigator.TryNavigate(PassLockArea.Vpn, nextArea =>
+            {
+                nestedAuthenticationRequests++;
+                return true;
+            }, out _);
+            return nested.Lock.TryUnlock("9753");
+        }, out _);
+        Check(outerNavigationAccepted && !nestedNavigationAccepted && nestedAuthenticationRequests == 0 &&
+              nestedNavigator.ActiveArea == PassLockArea.WirelessNetworks,
+            "Re-entrant navigation opened a second authentication request or replaced the pending destination.");
     }
 
     private static void TestLifecycle(string root)

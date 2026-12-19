@@ -47,6 +47,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     [ObservableProperty] private string currentPeriod = "Current period unavailable";
     [ObservableProperty] private string dpiLibrary = "Unavailable";
     [ObservableProperty] private string allApplicationsSearchText = string.Empty;
+    [ObservableProperty] private string selectedApplicationFilter = "All";
     [ObservableProperty] private string fullTablePeriod = "Current period unavailable";
     [ObservableProperty] private string fullTableError = string.Empty;
     [ObservableProperty] private string fullTablePeriodWarning = string.Empty;
@@ -68,6 +69,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
     public ObservableCollection<ApplicationTrafficStat> TopApps { get; } = new();
     public ObservableCollection<ApplicationTrafficRow> AllApplications { get; } = new();
+    public IReadOnlyList<string> ApplicationFilters { get; } = ["All", "Allowed", "Blocked", "Unknown"];
     public ObservableCollection<ApplicationTrafficDistributionItem> ApplicationDistribution { get; } = new();
     public ICollectionView AllApplicationsView { get; }
     public ObservableCollection<ApplicationDeviceTraffic> DetailDevices { get; } = new();
@@ -101,14 +103,18 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         string.IsNullOrWhiteSpace(FullTableError) && AllApplicationsView.IsEmpty;
     public bool HasAggregate => Aggregate is not null;
     public bool HasFullTablePeriodWarning => !string.IsNullOrWhiteSpace(FullTablePeriodWarning);
-    public bool HasApplicationSearch => AllApplications.Count > 10;
+    public bool HasApplicationSearch => _fullTableLoaded;
     public string AggregateTotalTraffic => Aggregate is null ? "Unavailable" : FormatBytes(Aggregate.TotalBytes);
     public string AggregateDownload => Aggregate is null ? "Unavailable" : FormatBytes(Aggregate.DownloadBytes);
     public string AggregateUpload => Aggregate is null ? "Unavailable" : FormatBytes(Aggregate.UploadBytes);
     public string ApplicationCountDisplay => AllApplications.Count.ToString("N0");
+    public string DetectedApplicationsDisplay => SummarizeApplications(AllApplications).Detected.ToString("N0");
+    public string AllowedApplicationsDisplay => SummarizeApplications(AllApplications).Allowed.ToString("N0");
+    public string BlockedApplicationsDisplay => SummarizeApplications(AllApplications).Blocked.ToString("N0");
+    public string UnknownApplicationsDisplay => SummarizeApplications(AllApplications).Unknown.ToString("N0");
     public string AllApplicationsEmptyText => AllApplications.Count == 0
         ? "No application traffic is available for the current period."
-        : "No applications match the current search.";
+        : "No applications match the current search or filter.";
     public bool HasDetail => SelectedDetail is not null;
     public bool HasDetailArea => HasDetail || !string.IsNullOrWhiteSpace(DetailError);
     public bool HasDetailPeriodWarning => !string.IsNullOrWhiteSpace(DetailPeriodWarning);
@@ -496,7 +502,10 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         Aggregate = snapshot.Aggregate;
         FullTablePeriod = FormatFullTablePeriod(snapshot.Period);
         foreach (ApplicationTrafficRow app in snapshot.Applications)
+        {
+            app.PropertyChanged += ApplicationRow_PropertyChanged;
             AllApplications.Add(app);
+        }
 
         BuildApplicationDistribution(snapshot.Applications);
 
@@ -791,9 +800,106 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     }
 
     private bool FilterApplication(object item) => item is ApplicationTrafficRow application &&
-        (string.IsNullOrWhiteSpace(AllApplicationsSearchText) ||
-         application.Label.Contains(AllApplicationsSearchText, StringComparison.OrdinalIgnoreCase) ||
-         application.ApplicationName.Contains(AllApplicationsSearchText, StringComparison.OrdinalIgnoreCase));
+        MatchesApplicationSearch(application, AllApplicationsSearchText) &&
+        MatchesApplicationFilter(application, SelectedApplicationFilter);
+
+    public static bool MatchesApplicationSearch(ApplicationTrafficRow application, string? searchText) =>
+        string.IsNullOrWhiteSpace(searchText) ||
+        application.Label.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+        application.ApplicationName.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+        application.DisplayName.Contains(searchText, StringComparison.OrdinalIgnoreCase);
+
+    public static bool MatchesApplicationFilter(ApplicationTrafficRow application, string? filter) => filter switch
+    {
+        "Allowed" => application.IsBlocked == false,
+        "Blocked" => application.IsBlocked == true,
+        "Unknown" => application.IsBlocked is null,
+        _ => true
+    };
+
+    public static ApplicationTrafficTableSummary SummarizeApplications(IEnumerable<ApplicationTrafficRow> applications)
+    {
+        ApplicationTrafficRow[] rows = applications.ToArray();
+        return new ApplicationTrafficTableSummary(
+            rows.Length,
+            rows.Count(row => row.IsBlocked == false),
+            rows.Count(row => row.IsBlocked == true),
+            rows.Count(row => row.IsBlocked is null));
+    }
+
+    private void ApplicationRow_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ApplicationTrafficRow.IsBlocked) or nameof(ApplicationTrafficRow.HasKnownProtectionState)
+            or nameof(ApplicationTrafficRow.IsAllowed) or nameof(ApplicationTrafficRow.ProtectionStateDisplay))
+        {
+            AllApplicationsView.Refresh();
+            NotifyFullTablePresentationChanged();
+        }
+    }
+
+    public async Task ChangeApplicationProtectionAsync(ApplicationTrafficRow row)
+    {
+        if (_disposed || row.IsBlocked is not bool currentBlocked || row.IsProtectionPending)
+            return;
+
+        DataStatisticsContextStamp context = new(_activeRouter.CurrentProfileId, _activeRouter.Version);
+        row.IsProtectionPending = true;
+        row.ProtectionMessage = string.Empty;
+        try
+        {
+            ApplicationProtectionMutationResult result = await _dataStatisticsService.SetApplicationContentProtectionAsync(
+                row.ApplicationId, row.ApplicationName, !currentBlocked, currentBlocked, _disposeCancellation.Token);
+            if (!IsCurrentContext(context))
+            {
+                row.ProtectionMessage = "The active router changed; refresh to see current policy.";
+                return;
+            }
+
+            switch (result.Availability)
+            {
+                case ApplicationProtectionMutationAvailability.Succeeded when result.VerifiedDetail?.IsBlocked is bool verified:
+                    row.IsBlocked = verified;
+                    row.ProtectionMessage = verified ? "Blocked state verified." : "Allowed state verified.";
+                    break;
+                case ApplicationProtectionMutationAvailability.StateChanged:
+                    row.ProtectionMessage = "The router's policy changed. Refresh application data before trying again.";
+                    break;
+                case ApplicationProtectionMutationAvailability.ContextChanged:
+                    row.ProtectionMessage = "The active router changed; refresh to see current policy.";
+                    break;
+                case ApplicationProtectionMutationAvailability.VerificationFailed:
+                    row.ProtectionMessage = "The router did not confirm the requested state.";
+                    break;
+                case ApplicationProtectionMutationAvailability.Unsupported:
+                    row.ProtectionMessage = "Application controls are unsupported by this router.";
+                    break;
+                case ApplicationProtectionMutationAvailability.Busy:
+                    row.ProtectionMessage = "Another change for this application is in progress.";
+                    break;
+                default:
+                    row.ProtectionMessage = "Unable to change this application policy.";
+                    break;
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCancellation.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            row.IsProtectionPending = false;
+            NotifyFullTablePresentationChanged();
+        }
+    }
+
+    private bool IsCurrentContext(DataStatisticsContextStamp context)
+    {
+        try
+        {
+            return _activeRouter.Version == context.Version &&
+                string.Equals(_activeRouter.CurrentProfileId, context.RouterProfileId, StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
 
     private void NotifyFullTablePresentationChanged()
     {
@@ -804,6 +910,10 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         OnPropertyChanged(nameof(AggregateDownload));
         OnPropertyChanged(nameof(AggregateUpload));
         OnPropertyChanged(nameof(ApplicationCountDisplay));
+        OnPropertyChanged(nameof(DetectedApplicationsDisplay));
+        OnPropertyChanged(nameof(AllowedApplicationsDisplay));
+        OnPropertyChanged(nameof(BlockedApplicationsDisplay));
+        OnPropertyChanged(nameof(UnknownApplicationsDisplay));
         OnPropertyChanged(nameof(HasFullTablePeriodWarning));
         OnPropertyChanged(nameof(HasApplicationSearch));
         OnPropertyChanged(nameof(AllApplicationsEmptyText));
@@ -841,6 +951,12 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         NotifyFullTablePresentationChanged();
     }
 
+    partial void OnSelectedApplicationFilterChanged(string value)
+    {
+        AllApplicationsView.Refresh();
+        NotifyFullTablePresentationChanged();
+    }
+
     partial void OnAggregateChanged(ApplicationTrafficRow? value)
     {
         NotifyFullTablePresentationChanged();
@@ -862,6 +978,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         _detailGate.Dispose();
     }
 }
+
+public sealed record ApplicationTrafficTableSummary(int Detected, int Allowed, int Blocked, int Unknown);
 
 /// <summary>
 /// A deterministic presentation projection of the authoritative full

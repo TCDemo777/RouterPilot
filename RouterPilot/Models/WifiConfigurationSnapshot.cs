@@ -1,6 +1,7 @@
 namespace RouterPilot.Models;
 
 public enum WifiDiscoveryState { Supported, Unsupported, Unknown, TemporarilyUnavailable }
+public enum WifiConfigurationFreshness { Current, Stale, Unsupported, Unavailable, Unknown }
 
 public sealed record WifiRpcEvidence(string Method, WifiDiscoveryState State, string Detail)
 {
@@ -52,13 +53,51 @@ public sealed record WifiConfiguredRadio(
     IReadOnlyList<string> SupportedModes,
     IReadOnlyList<string> SupportedSecurityModes)
 {
-    public string SupportedOptionsDisplay => string.Join(" · ", new[]
+    public WifiDiscoveryState OperationalReadState { get; init; } = WifiDiscoveryState.Unknown;
+    public string BandDisplay => WifiConfigurationDisplay.Band(Band);
+    public string DeviceDisplay => string.IsNullOrWhiteSpace(Device) ? "Unknown radio" : $"Radio {Device.Trim()}";
+    public bool IsManualChannel => ConfiguredChannelMode == "Manual";
+    public string ConfiguredChannelMode =>
+        Channel.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) || Channel.Trim() == "0" ? "Automatic" :
+        int.TryParse(Channel.Trim(), out int channel) && channel > 0 ? "Manual" : "Unknown";
+    public string ConfiguredManualChannelDisplay => IsManualChannel ? $"Channel {Channel.Trim()}" : string.Empty;
+    public string OperatingChannelDisplay => OperationalReadState switch
     {
-        SupportedChannels.Count > 0 ? "Channels " + string.Join(", ", SupportedChannels) : string.Empty,
-        SupportedWidths.Count > 0 ? "Widths " + string.Join(", ", SupportedWidths) : string.Empty,
-        SupportedModes.Count > 0 ? "Modes " + string.Join(", ", SupportedModes) : string.Empty,
-        SupportedSecurityModes.Count > 0 ? "Security " + string.Join(", ", SupportedSecurityModes) : string.Empty
-    }.Where(value => value.Length > 0));
+        WifiDiscoveryState.Unsupported => "Unsupported",
+        WifiDiscoveryState.TemporarilyUnavailable => "Unavailable",
+        WifiDiscoveryState.Unknown => "Unknown",
+        _ when int.TryParse(OperationalChannel.Trim(), out int channel) && channel > 0 => $"Channel {channel}",
+        _ => "Unknown"
+    };
+    public string OperationalStatusDisplay => OperationalReadState switch
+    {
+        WifiDiscoveryState.Unsupported => "Unsupported",
+        WifiDiscoveryState.TemporarilyUnavailable => "Unavailable",
+        WifiDiscoveryState.Unknown => "Unknown",
+        _ when string.IsNullOrWhiteSpace(OperationalState) => "Unknown",
+        _ => char.ToUpperInvariant(OperationalState.Trim()[0]) + OperationalState.Trim()[1..]
+    };
+    public string ChannelWidthDisplay => FormatChannelWidth(ChannelWidth);
+    public string FirmwareAdvertisedChannelsDisplay => SupportedChannels.Count == 0
+        ? string.Empty
+        : "Firmware-advertised channels: " + string.Join(", ", SupportedChannels);
+    public bool HasFirmwareAdvertisedChannels => SupportedChannels.Count > 0;
+    public string SupportedWidthsDisplay => SupportedWidths.Count == 0
+        ? string.Empty
+        : "Supported widths: " + string.Join(", ", SupportedWidths);
+    public bool HasSupportedWidths => SupportedWidths.Count > 0;
+
+    private static string FormatChannelWidth(string? value)
+    {
+        string width = (value ?? string.Empty).Trim().ToUpperInvariant();
+        if (int.TryParse(width, out int numericWidth) && numericWidth > 0)
+            return $"{numericWidth} MHz";
+        foreach (string prefix in new[] { "EHT", "HE", "VHT", "HT" })
+            if (width.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(width[prefix.Length..], out numericWidth) && numericWidth > 0)
+                return $"{numericWidth} MHz";
+        return "Unknown";
+    }
 }
 
 public sealed record WifiMloInterface(string Name, string Enabled, string Band, string Ssid, string Security, string NetworkType, string Hidden);
@@ -93,6 +132,16 @@ public sealed record WifiConfigurationSnapshot(
     IReadOnlyList<WifiConfigurationField> Fields,
     string Availability)
 {
+    public WifiConfigurationFreshness Freshness => DetermineFreshness();
+    public string FreshnessDisplay => Freshness switch
+    {
+        WifiConfigurationFreshness.Current => $"Current · read {ObservedAt.ToLocalTime():t}",
+        WifiConfigurationFreshness.Stale => $"Stale · last successful read {ObservedAt.ToLocalTime():g}",
+        WifiConfigurationFreshness.Unsupported => "Unsupported by router",
+        WifiConfigurationFreshness.Unavailable => "Unavailable",
+        _ => "Unknown"
+    };
+
     /// <summary>Unknown unless a write endpoint and payload are validated for this model/firmware.</summary>
     public WifiDiscoveryState SetConfigWriteSupport { get; init; } = WifiDiscoveryState.Unknown;
     public bool CanEditNetworks => SetConfigWriteSupport == WifiDiscoveryState.Supported;
@@ -104,6 +153,25 @@ public sealed record WifiConfigurationSnapshot(
 
     public bool IsForContext(string profileId, long contextVersion) =>
         RouterProfileId == profileId && ContextVersion == contextVersion;
+
+    private WifiConfigurationFreshness DetermineFreshness()
+    {
+        if (Availability.Contains("last verified", StringComparison.OrdinalIgnoreCase) ||
+            Availability.Contains("stale", StringComparison.OrdinalIgnoreCase))
+            return WifiConfigurationFreshness.Stale;
+
+        WifiDiscoveryState? configState = Evidence.FirstOrDefault(item =>
+            string.Equals(item.Method, "wifi.get_config", StringComparison.Ordinal))?.State;
+        if (configState == WifiDiscoveryState.Unsupported) return WifiConfigurationFreshness.Unsupported;
+        if (configState == WifiDiscoveryState.TemporarilyUnavailable) return WifiConfigurationFreshness.Unavailable;
+        if (configState == WifiDiscoveryState.Unknown) return WifiConfigurationFreshness.Unknown;
+        if (configState == WifiDiscoveryState.Supported)
+            return Radios.Count > 0 ? WifiConfigurationFreshness.Current : WifiConfigurationFreshness.Unknown;
+        return Availability.Contains("unavailable", StringComparison.OrdinalIgnoreCase) ||
+               Availability.Contains("context changed", StringComparison.OrdinalIgnoreCase)
+            ? WifiConfigurationFreshness.Unavailable
+            : WifiConfigurationFreshness.Unknown;
+    }
 
     public static WifiConfigurationSnapshot Unavailable(string profileId, long contextVersion, string availability) =>
         new(profileId, contextVersion, DateTimeOffset.UtcNow, [], [], [], [], [], [], availability);
