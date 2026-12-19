@@ -283,12 +283,13 @@ namespace RouterPilot.Services
 
             lock (_adGuardCookieLock)
             {
-                // GL.iNet's built-in AdGuard Home proxy expects its
-                // Admin-Token regardless of which configured credentials
-                // obtained the router session.
-                _adGuardCookies.SetCookies(
-                    _adGuardBaseUri,
-                    $"Admin-Token={token}; Path=/");
+                if (_adGuardAuthentication.UseRouterCredentials)
+                {
+                    // GL.iNet's built-in proxy uses the router RPC session ID.
+                    _adGuardCookies.SetCookies(
+                        _adGuardBaseUri,
+                        $"Admin-Token={token}; Path=/");
+                }
             }
 
             Uri url = new Uri(
@@ -2469,14 +2470,30 @@ namespace RouterPilot.Services
                 }
 
                 Debug.WriteLine(
-                    "No cached GL.iNet Admin-Token is available. " +
+                    "No cached AdGuard Home session is available. " +
                     "Logging in automatically.");
 
-                // The separately entered credentials select a separate
-                // GL.iNet session; they do not change the built-in AdGuard
-                // hosting location or its Admin-Token API contract.
-                string token = await _adGuardSessionService
-                    .GetAdminTokenAsync(cancellationToken);
+                string token;
+                if (_adGuardAuthentication.UseRouterCredentials)
+                {
+                    token = await (_adGuardSessionService ?? _sessionService)
+                        .GetAdminTokenAsync(cancellationToken);
+                }
+                else
+                {
+                    // AdGuard Home accounts are independent of the GL.iNet
+                    // router account. Authenticate against the AdGuard HTTP
+                    // API using its own session cookie; never try these
+                    // credentials against the router's /rpc endpoint.
+                    await AdGuardNativeSessionAuthenticator.LoginAsync(
+                        _adGuardClient,
+                        _adGuardAuthentication.Username,
+                        _adGuardAuthentication.Password,
+                        cancellationToken).ConfigureAwait(false);
+                    // Use an opaque generation marker so a late 401 from an
+                    // older request cannot invalidate a newer cookie session.
+                    token = "native-session:" + Guid.NewGuid().ToString("N");
+                }
 
                 if (string.IsNullOrWhiteSpace(
                         token))
@@ -2489,7 +2506,7 @@ namespace RouterPilot.Services
 
                 Debug.WriteLine(_adGuardAuthentication.UseRouterCredentials
                     ? "GL.iNet Admin-Token obtained using router credentials."
-                    : "GL.iNet Admin-Token obtained using dedicated AdGuard credentials.");
+                    : "AdGuard Home session obtained using dedicated credentials.");
 
                 return token;
             }
@@ -2507,7 +2524,19 @@ namespace RouterPilot.Services
                 if (!_adminToken.TryInvalidate(rejectedToken))
                     return;
 
-                _adGuardSessionService.InvalidateSession();
+                if (_adGuardAuthentication.UseRouterCredentials)
+                {
+                    (_adGuardSessionService ?? _sessionService).InvalidateSession();
+                }
+                else
+                {
+                    lock (_adGuardCookieLock)
+                    {
+                        _adGuardCookies.SetCookies(
+                            _adGuardBaseUri,
+                            "session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
+                    }
+                }
             }
             finally
             {

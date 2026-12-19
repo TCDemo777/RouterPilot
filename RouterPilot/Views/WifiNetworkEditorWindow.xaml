@@ -7,11 +7,11 @@
         Background="{DynamicResource Brush.WindowBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
     <Window.Resources>
         <Style x:Key="WifiEditor.Label" TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}">
-            <Setter Property="Margin" Value="0,8,0,4"/>
+            <Setter Property="Margin" Value="0,5,0,2"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style x:Key="WifiEditor.Input" TargetType="TextBox">
-            <Setter Property="Height" Value="36"/><Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Height" Value="34"/><Setter Property="Padding" Value="9,5"/>
             <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
@@ -19,7 +19,7 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style x:Key="WifiEditor.Password" TargetType="PasswordBox">
-            <Setter Property="Height" Value="36"/><Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Height" Value="34"/><Setter Property="Padding" Value="9,5"/>
             <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
@@ -27,33 +27,34 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
     </Window.Resources>
-    <Grid Margin="18">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid Margin="14">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel>
             <TextBlock Style="{DynamicResource Text.PageTitle}" Text="Edit wireless network"/>
             <TextBlock x:Name="NetworkContextText" Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"/>
         </StackPanel>
-        <ScrollViewer Grid.Row="1" Margin="0,10,0,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="EditorScrollViewer" Grid.Row="1" Margin="0,6,0,4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid>
                 <StackPanel x:Name="EditPanel">
                     <TextBlock Style="{StaticResource WifiEditor.Label}" Text="Network name (SSID)"/>
                     <TextBox x:Name="SsidTextBox" Style="{StaticResource WifiEditor.Input}" TextChanged="DraftField_Changed" MaxLength="32" AutomationProperties.Name="Network name (SSID)"/>
 
                     <TextBlock Style="{StaticResource WifiEditor.Label}" Text="Security mode"/>
-                    <ComboBox x:Name="SecurityComboBox" Height="36" Style="{StaticResource RouterPilot.ComboBox}"
-                              DisplayMemberPath="Display" SelectedValuePath="Value" SelectionChanged="DraftField_Changed"
+                    <ComboBox x:Name="SecurityComboBox" Height="34" Style="{StaticResource RouterPilot.ComboBox}"
+                              SelectedValuePath="Value" SelectionChanged="DraftField_Changed"
                               AutomationProperties.Name="Wi-Fi security mode">
+                        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Display}" /></DataTemplate></ComboBox.ItemTemplate>
                     </ComboBox>
 
-                    <Grid Margin="0,8,0,2">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel><TextBlock Style="{DynamicResource Text.Secondary}" FontWeight="SemiBold" Text="Current password"/><TextBlock x:Name="CurrentPasswordText" Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="Not retrieved"/></StackPanel>
-                        <Button x:Name="ShowCurrentPasswordButton" Grid.Column="1" Margin="8,0,0,0" Padding="10,6" Style="{DynamicResource Button.Secondary}" Click="ShowCurrentPassword_Click" Content="Show" IsEnabled="False"/>
-                        <Button x:Name="CopyCurrentPasswordButton" Grid.Column="2" Margin="8,0,0,0" Padding="10,6" Style="{DynamicResource Button.Secondary}" Click="CopyCurrentPassword_Click" Content="Copy Password" IsEnabled="False"/>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="84"/><ColumnDefinition Width="62"/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center"><TextBlock Style="{DynamicResource Text.Secondary}" FontWeight="SemiBold" Text="Current password"/><TextBlock x:Name="CurrentPasswordText" Margin="0,1,8,0" Style="{DynamicResource Text.Muted}" Text="Not retrieved" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/></StackPanel>
+                        <Button x:Name="RetrieveCurrentPasswordButton" Grid.Column="1" Margin="6,0,0,0" Height="32" Padding="6,4" Style="{DynamicResource Button.Secondary}" Click="RetrieveCurrentPassword_Click" Content="Retrieve" ToolTip="Retrieve the current password from the router" AutomationProperties.Name="Retrieve current Wi-Fi password"/>
+                        <Button x:Name="ShowCurrentPasswordButton" Grid.Column="2" Margin="6,0,0,0" Height="32" Padding="6,4" Style="{DynamicResource Button.Secondary}" Click="ShowCurrentPassword_Click" Content="Show" ToolTip="Show or mask the retrieved current password" AutomationProperties.Name="Show or hide current Wi-Fi password" IsEnabled="False"/>
+                        <Button x:Name="CopyCurrentPasswordButton" Grid.Column="3" Margin="6,0,0,0" Height="32" Padding="6,4" Style="{DynamicResource Button.Secondary}" Click="CopyCurrentPassword_Click" Content="Copy" ToolTip="Copy the retrieved current password" AutomationProperties.Name="Copy current Wi-Fi password" IsEnabled="False"/>
                     </Grid>
-                    <Button x:Name="RetrieveCurrentPasswordButton" HorizontalAlignment="Left" Margin="0,2,0,0" Padding="10,5" Style="{DynamicResource Button.Secondary}" Click="RetrieveCurrentPassword_Click" Content="Retrieve Current Password"/>
 
-                    <Grid Margin="0,8,0,4">
+                    <Grid Margin="0,6,0,2">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" FontWeight="SemiBold" Text="New password"/>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -64,16 +65,16 @@
                                     ToolTip="Show or mask the new password"/>
                         </StackPanel>
                     </Grid>
-                    <TextBlock Margin="0,0,0,5" Style="{DynamicResource Text.Muted}" Text="Leave blank to keep the current password."/>
                     <Grid>
                         <PasswordBox x:Name="PasswordBox" Style="{StaticResource WifiEditor.Password}" PasswordChanged="PasswordField_Changed" AutomationProperties.Name="New Wi-Fi password"/>
                         <TextBox x:Name="VisiblePasswordBox" Style="{StaticResource WifiEditor.Input}" Visibility="Collapsed" TextChanged="PasswordField_Changed" AutomationProperties.Name="New Wi-Fi password"/>
+                        <TextBlock x:Name="NewPasswordWatermark" Margin="10,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextMuted}" Text="Leave blank to keep the current password"/>
                     </Grid>
 
-                    <Border Margin="0,10,0,0" Padding="12,3" Background="{DynamicResource Brush.SurfaceMuted}"
+                    <Border Margin="0,8,0,0" Padding="10,2" Background="{DynamicResource Brush.SurfaceMuted}"
                             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                         <StackPanel>
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,4">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel><TextBlock Style="{DynamicResource Text.Secondary}" FontWeight="SemiBold" Text="Hide network"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Hides the network name from normal scans."/></StackPanel>
                                 <Button x:Name="HiddenSwitch" Grid.Column="1" VerticalAlignment="Center" Style="{DynamicResource RouterPilot.CompactToggleSwitch}"
@@ -81,7 +82,7 @@
                                         AutomationProperties.Name="Hide network" AutomationProperties.HelpText="Controls whether the SSID is hidden from normal Wi-Fi scans."/>
                             </Grid>
                             <Separator Background="{DynamicResource Brush.Border}"/>
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,4">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel><TextBlock Style="{DynamicResource Text.Secondary}" FontWeight="SemiBold" Text="Network enabled"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Controls this wireless network only."/></StackPanel>
                                 <Button x:Name="EnabledSwitch" Grid.Column="1" VerticalAlignment="Center" Style="{DynamicResource RouterPilot.CompactToggleSwitch}"
@@ -91,40 +92,41 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock x:Name="NoChangesText" Margin="0,10,0,0" Style="{DynamicResource Text.Secondary}" Text="No changes have been made yet."/>
-                    <TextBlock x:Name="ValidationText" Margin="0,6,0,0" Foreground="{DynamicResource Brush.Danger}" TextWrapping="Wrap" Visibility="Collapsed"/>
-                    <TextBlock Margin="0,6,0,0" Style="{DynamicResource Text.Muted}" Text="Changes stay local until you review and apply them."/>
                 </StackPanel>
 
                 <StackPanel x:Name="ReviewPanel" Visibility="Collapsed">
                     <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Review changes"/>
-                    <TextBlock x:Name="ReviewNetworkContextText" Margin="0,4,0,10" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"/>
-                    <Border Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                    <TextBlock x:Name="ReviewNetworkContextText" Margin="0,3,0,6" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"/>
+                    <Border Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                         <StackPanel>
                             <TextBlock Style="{DynamicResource Text.CardCaption}" Text="CURRENT AND PROPOSED SETTINGS"/>
-                            <TextBlock x:Name="ReviewSummaryText" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ReviewSummaryText" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
-                    <Border Margin="0,10,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                    <Border Margin="0,7,0,0" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                         <StackPanel>
                             <TextBlock FontWeight="SemiBold" Text="Possible impact"/>
-                            <TextBlock x:Name="ImpactText" Margin="0,4,0,0" TextWrapping="Wrap" Style="{DynamicResource Text.Secondary}"/>
-                            <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap"
+                            <TextBlock x:Name="ImpactText" Margin="0,3,0,0" TextWrapping="Wrap" Style="{DynamicResource Text.Secondary}"/>
+                            <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap"
                                        Text="The router will be reread before the change is sent. If its response is lost, RouterPilot will verify without repeating the write."/>
                         </StackPanel>
                     </Border>
-                    <TextBlock x:Name="ProgressText" Margin="0,10,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"/>
                 </StackPanel>
             </Grid>
         </ScrollViewer>
-        <Grid Grid.Row="2">
+        <StackPanel Grid.Row="2" Margin="0,0,0,6">
+            <TextBlock x:Name="NoChangesText" Style="{DynamicResource Text.Muted}" Text="No changes have been made yet."/>
+            <TextBlock x:Name="ValidationText" Foreground="{DynamicResource Brush.Danger}" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <TextBlock x:Name="ProgressText" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Visibility="Collapsed"/>
+        </StackPanel>
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="CancelButton" HorizontalAlignment="Left" Padding="14,7" Style="{DynamicResource Button.Secondary}" Click="Cancel_Click" Content="Cancel" IsCancel="True" AutomationProperties.Name="Cancel Wi-Fi network edit"/>
-            <Button x:Name="BackButton" Grid.Column="1" Margin="0,0,8,0" Padding="14,7" Style="{DynamicResource Button.Secondary}" Click="Back_Click" Visibility="Collapsed" Content="Back" AutomationProperties.Name="Back to Wi-Fi network edit"/>
-            <Button x:Name="ShareButton" Grid.Column="2" Margin="0,0,8,0" Padding="14,7" Style="{DynamicResource Button.Secondary}" Click="Share_Click" Content="Share Network"/>
-            <Button x:Name="ReviewButton" Grid.Column="3" Margin="0,0,8,0" Padding="14,7" Style="{DynamicResource Button.Primary}" Click="Review_Click" Content="Review Changes" IsDefault="True" AutomationProperties.Name="Review Wi-Fi changes"/>
-            <Button x:Name="CheckStateButton" Grid.Column="4" Margin="0,0,8,0" Padding="14,7" Style="{DynamicResource Button.Secondary}" Click="CheckCurrentState_Click" Visibility="Collapsed" Content="Check Current State" AutomationProperties.Name="Check Wi-Fi state without writing"/>
-            <Button x:Name="ApplyButton" Grid.Column="5" Padding="14,7" Style="{DynamicResource Button.Primary}" Click="Apply_Click" Visibility="Collapsed" Content="Apply Changes" AutomationProperties.Name="Apply reviewed Wi-Fi changes"/>
+            <Button x:Name="CancelButton" MinWidth="76" Height="34" HorizontalAlignment="Left" Padding="10,5" Style="{DynamicResource Button.Secondary}" Click="Cancel_Click" Content="Cancel" IsCancel="True" AutomationProperties.Name="Cancel Wi-Fi network edit"/>
+            <Button x:Name="BackButton" Grid.Column="1" Margin="0,0,6,0" MinWidth="68" Height="34" Padding="10,5" Style="{DynamicResource Button.Secondary}" Click="Back_Click" Visibility="Collapsed" Content="Back" AutomationProperties.Name="Back to Wi-Fi network edit"/>
+            <Button x:Name="ShareButton" Grid.Column="2" Margin="0,0,6,0" MinWidth="112" Height="34" Padding="10,5" Style="{DynamicResource Button.Secondary}" Click="Share_Click" Content="Share Network"/>
+            <Button x:Name="ReviewButton" Grid.Column="3" Margin="0,0,6,0" MinWidth="120" Height="34" Padding="10,5" Style="{DynamicResource Button.Primary}" Click="Review_Click" Content="Review Changes" IsDefault="True" AutomationProperties.Name="Review Wi-Fi changes"/>
+            <Button x:Name="CheckStateButton" Grid.Column="4" Margin="0,0,6,0" MinWidth="124" Height="34" Padding="10,5" Style="{DynamicResource Button.Secondary}" Click="CheckCurrentState_Click" Visibility="Collapsed" Content="Check Current State" AutomationProperties.Name="Check Wi-Fi state without writing"/>
+            <Button x:Name="ApplyButton" Grid.Column="5" MinWidth="112" Height="34" Padding="10,5" Style="{DynamicResource Button.Primary}" Click="Apply_Click" Visibility="Collapsed" Content="Apply Changes" AutomationProperties.Name="Apply reviewed Wi-Fi changes"/>
         </Grid>
     </Grid>
 </Window>

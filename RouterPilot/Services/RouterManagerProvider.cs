@@ -6,9 +6,10 @@ using RouterPilot.Models;
 
 namespace RouterPilot.Services;
 
-public sealed class RouterManagerProvider : IRouterManagerProvider
+public sealed class RouterManagerProvider : IRouterManagerProvider, IEphemeralAdGuardCredentialProvider
 {
     private sealed record ConnectionSignature(
+        string ProfileId,
         string Host,
         string Username,
         string EncryptedPassword,
@@ -40,6 +41,9 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
     private long _managerInvalidationVersion = -1;
     private Task? _disposeTask;
     private volatile bool _disposed;
+    private string? _ephemeralAdGuardProfileId;
+    private string? _ephemeralAdGuardUsername;
+    private string? _ephemeralAdGuardPassword;
 
     public RouterManagerProvider(
         SettingsService settingsService,
@@ -70,7 +74,11 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
             ObjectDisposedException.ThrowIf(_disposed, this);
 
             RouterProfile settings = _activeRouter.CurrentProfile;
+            if (_ephemeralAdGuardProfileId is not null &&
+                !string.Equals(_ephemeralAdGuardProfileId, settings.Id, StringComparison.Ordinal))
+                ClearEphemeralAdGuardPassword();
             var signature = new ConnectionSignature(
+                settings.Id,
                 settings.RouterHost.Trim(),
                 settings.Username.Trim(),
                 settings.EncryptedPassword,
@@ -121,6 +129,11 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
                     settings.DedicatedAdGuardHttpCredentialsAcknowledged,
                     settings.UseRouterCredentialsForAdGuard,
                     settings.UseAdGuardHttps);
+            bool hasEphemeralPassword =
+                !settings.UseRouterCredentialsForAdGuard &&
+                string.Equals(_ephemeralAdGuardProfileId, settings.Id, StringComparison.Ordinal) &&
+                string.Equals(_ephemeralAdGuardUsername, settings.AdGuardUsername.Trim(), StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(_ephemeralAdGuardPassword);
             AdGuardAuthenticationConfiguration adGuardAuthentication =
                 settings.UseRouterCredentialsForAdGuard
                     ? AdGuardAuthenticationConfiguration.RouterCredentials
@@ -128,11 +141,13 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
                         ? new AdGuardAuthenticationConfiguration(
                             false,
                             settings.AdGuardUsername.Trim(),
-                            _settingsService.DecryptPassword(settings.EncryptedAdGuardPassword))
+                            hasEphemeralPassword
+                                ? _ephemeralAdGuardPassword!
+                                : _settingsService.DecryptPassword(settings.EncryptedAdGuardPassword))
                         : new AdGuardAuthenticationConfiguration(false, string.Empty, string.Empty, false);
             _devLog?.Write(RouterPilotDevLogCategory.AdGuard,
                 "AdGuardAuth",
-                $"Authentication mode={(settings.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedRouterSession")}; dedicatedCredentialSaved={!string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword)}; dedicatedCredentialDecrypted={!string.IsNullOrEmpty(adGuardAuthentication.Password)}; transport={((settings.UseAdGuardHttps ? "HTTPS" : "HTTP"))}; port={settings.AdGuardPort}",
+                $"Authentication mode={(settings.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedAdGuardSession")}; dedicatedCredentialSaved={!string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword)}; dedicatedCredentialDecrypted={!string.IsNullOrEmpty(adGuardAuthentication.Password)}; transport={((settings.UseAdGuardHttps ? "HTTPS" : "HTTP"))}; port={settings.AdGuardPort}",
                 RouterPilotDevLogLevel.Info);
             var sshSettings = new SshConnectionSettings
             {
@@ -179,6 +194,24 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
         Interlocked.Increment(ref _invalidationVersion);
     }
 
+    public void SetEphemeralAdGuardPassword(string profileId, string username, string password)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        ArgumentException.ThrowIfNullOrEmpty(password);
+        _ephemeralAdGuardProfileId = profileId;
+        _ephemeralAdGuardUsername = username.Trim();
+        _ephemeralAdGuardPassword = password;
+        Invalidate();
+    }
+
+    public void ClearEphemeralAdGuardPassword()
+    {
+        _ephemeralAdGuardPassword = null;
+        _ephemeralAdGuardUsername = null;
+        _ephemeralAdGuardProfileId = null;
+    }
+
     public RouterManager CreateTransientAdGuardTestManager(
         RouterProfile profile,
         string routerPassword,
@@ -201,7 +234,7 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
                 ? _settingsService.DecryptPassword(profile.EncryptedPrivateKeyPassphrase) : string.Empty
         };
         _devLog?.Write(RouterPilotDevLogCategory.AdGuard, "AdGuardTest",
-            $"Creating isolated test context mode={(profile.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedRouterSession")} transport={(profile.UseAdGuardHttps ? "HTTPS" : "HTTP")} port={profile.AdGuardPort}", RouterPilotDevLogLevel.Info);
+            $"Creating isolated test context mode={(profile.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedAdGuardSession")} transport={(profile.UseAdGuardHttps ? "HTTPS" : "HTTP")} port={profile.AdGuardPort}", RouterPilotDevLogLevel.Info);
         return new RouterManager(profile.RouterHost, profile.Username, routerPassword, ssh,
             _sshConnectionFactory, _hostKeyTrustService, _certificateTrustService,
             profile.AdGuardPort, profile.UseAdGuardHttps, _adGuardTransportSecurity, auth, _devLog);
@@ -242,6 +275,7 @@ public sealed class RouterManagerProvider : IRouterManagerProvider
                 return;
 
             _disposed = true;
+            ClearEphemeralAdGuardPassword();
             manager = _manager;
             _manager = null;
             _signature = null;

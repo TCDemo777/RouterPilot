@@ -59,6 +59,7 @@ public partial class WifiNetworkEditorWindow : Window
     private void PasswordField_Changed(object sender, RoutedEventArgs e)
     {
         _passwordBuffer = _showPassword ? VisiblePasswordBox.Text : PasswordBox.Password;
+        UpdatePasswordWatermark();
         UpdateReviewButton();
     }
 
@@ -79,7 +80,17 @@ public partial class WifiNetworkEditorWindow : Window
             VisiblePasswordBox.Visibility = Visibility.Collapsed;
             PasswordBox.Focus();
         }
+        UpdatePasswordWatermark();
         UpdateReviewButton();
+    }
+
+    private void UpdatePasswordWatermark()
+    {
+        if (NewPasswordWatermark is null || PasswordBox is null || VisiblePasswordBox is null) return;
+        bool empty = _showPassword
+            ? string.IsNullOrEmpty(VisiblePasswordBox.Text)
+            : string.IsNullOrEmpty(PasswordBox.Password);
+        NewPasswordWatermark.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private WifiNetworkEditDraft CreateDraft() => new()
@@ -142,9 +153,10 @@ public partial class WifiNetworkEditorWindow : Window
         ApplyButton.IsEnabled = false;
         BackButton.IsEnabled = false;
         CancelButton.IsEnabled = false;
+        SetProgress("Applying reviewed changes…");
         WifiNetworkMutationResult result = await _mutationService.ApplyAsync(_snapshot, _draft,
-            explicitlyConfirmed: true, new Progress<string>(message => ProgressText.Text = message));
-        ProgressText.Text = result.Message;
+            explicitlyConfirmed: true, new Progress<string>(SetProgress));
+        SetProgress(result.Message);
         if (result.Outcome == WifiNetworkMutationOutcome.AppliedAndVerified)
         {
             DialogResult = true;
@@ -162,9 +174,10 @@ public partial class WifiNetworkEditorWindow : Window
     {
         if (_draft is null) return;
         CheckStateButton.IsEnabled = false;
+        SetProgress("Checking the current router state…");
         WifiNetworkMutationResult result = await _mutationService.VerifyReadOnlyAsync(_snapshot, _draft,
-            new Progress<string>(message => ProgressText.Text = message));
-        ProgressText.Text = result.Message;
+            new Progress<string>(SetProgress));
+        SetProgress(result.Message);
         if (result.Outcome == WifiNetworkMutationOutcome.AppliedAndVerified)
         {
             DialogResult = true;
@@ -177,10 +190,17 @@ public partial class WifiNetworkEditorWindow : Window
     {
         ReviewPanel.Visibility = Visibility.Collapsed;
         EditPanel.Visibility = Visibility.Visible;
+        SetProgress(string.Empty);
         ApplyButton.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Collapsed;
         ReviewButton.Visibility = Visibility.Visible;
         UpdateReviewButton();
+    }
+
+    private void SetProgress(string message)
+    {
+        ProgressText.Text = message;
+        ProgressText.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private string BuildReviewSummary(WifiNetworkEditDraft draft)

@@ -16,7 +16,7 @@
                 <Border Padding="12" Background="White" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" HorizontalAlignment="Center" VerticalAlignment="Top">
                     <StackPanel HorizontalAlignment="Center">
                         <Border Width="264" Height="264" Background="White" ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Image x:Name="QrImage" Width="240" Height="240" Margin="12" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" StretchDirection="DownOnly" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                            <Image x:Name="QrImage" Width="216" Height="216" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" StretchDirection="DownOnly" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                         </Border>
                         <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" Foreground="#303030" Text="Scan to join this network"/>
                     </StackPanel>

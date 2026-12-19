@@ -62,7 +62,30 @@ internal static class AdGuardNativeSessionAuthenticator
                 Timeout = TimeSpan.FromSeconds(10)
             };
             client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            return await TestConnectionAsync(client, username, password, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AdGuardAuthenticationException)
+        {
+            return AdGuardConnectionTestResult.AuthenticationFailed;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return AdGuardConnectionTestResult.Unavailable;
+        }
+        catch (HttpRequestException)
+        {
+            return AdGuardConnectionTestResult.Unavailable;
+        }
+    }
 
+    internal static async Task<AdGuardConnectionTestResult> TestConnectionAsync(
+        HttpClient client,
+        string username,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
             await LoginAsync(client, username, password, cancellationToken).ConfigureAwait(false);
             using HttpResponseMessage response = await client.GetAsync(
                 "control/status", cancellationToken).ConfigureAwait(false);

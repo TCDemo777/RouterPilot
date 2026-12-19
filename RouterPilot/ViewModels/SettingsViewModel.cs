@@ -701,6 +701,21 @@ namespace RouterPilot.ViewModels
                     _devLog.Write(RouterPilotDevLogCategory.AdGuard, "AdGuardPersistence",
                         $"Dedicated credential save remember={RememberAdGuardPassword} inputPresent={!string.IsNullOrEmpty(expected)} encryptedPresent={!string.IsNullOrWhiteSpace(settings.EncryptedAdGuardPassword)} reloadPresent={!string.IsNullOrEmpty(reloaded)} roundTripMatchesInput={SecretsMatch(expected, reloaded)}", RouterPilotDevLogLevel.Info);
                 }
+                if (_routerManagerProvider is IEphemeralAdGuardCredentialProvider ephemeralCredentials)
+                {
+                    if (UseRouterCredentialsForAdGuard || RememberAdGuardPassword)
+                    {
+                        ephemeralCredentials.ClearEphemeralAdGuardPassword();
+                    }
+                    else if (_adGuardPasswordChanged && !string.IsNullOrEmpty(AdGuardPassword) &&
+                             !string.IsNullOrWhiteSpace(settings.ActiveRouterProfileId))
+                    {
+                        ephemeralCredentials.SetEphemeralAdGuardPassword(
+                            settings.ActiveRouterProfileId,
+                            AdGuardUsername.Trim(),
+                            AdGuardPassword);
+                    }
+                }
                 _dashboard.IncludeAdGuardHomeInRouterHealth = IncludeAdGuardHomeInRouterHealth;
                 _routerManagerProvider.Invalidate();
                 _adGuardPasswordChanged = false;
@@ -769,7 +784,7 @@ namespace RouterPilot.ViewModels
                 {
                     _devLog.Write(RouterPilotDevLogCategory.AdGuard,
                         "AdGuardTest",
-                        $"Dedicated GL.iNet session selected; inputPasswordPresent={_adGuardPasswordChanged && !string.IsNullOrEmpty(AdGuardPassword)} storedCredentialSelected={!_adGuardPasswordChanged} decryptedCredentialPresent={!string.IsNullOrEmpty(testPassword)} transport={(_useAdGuardHttps ? "HTTPS" : "HTTP")}",
+                        $"Dedicated AdGuard Home credentials selected; inputPasswordPresent={_adGuardPasswordChanged && !string.IsNullOrEmpty(AdGuardPassword)} storedCredentialSelected={!_adGuardPasswordChanged} decryptedCredentialPresent={!string.IsNullOrEmpty(testPassword)} transport={(_useAdGuardHttps ? "HTTPS" : "HTTP")}",
                         RouterPilotDevLogLevel.Info);
                     if (string.IsNullOrWhiteSpace(AdGuardUsername) ||
                         string.IsNullOrEmpty(testPassword))

@@ -7,6 +7,10 @@ using System.Text.Json;
 using System.IO;
 using System.Xml.Linq;
 using System.Text;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using RouterPilot.Views;
@@ -17,6 +21,7 @@ static class Program
     static async Task<int> Main(string[] args)
     {
         await VerifyAdGuardAuthenticationRecoveryStateAsync();
+        await VerifyIndependentCredentialsAcrossBackgroundReadsAsync();
         await VerifyRouterSessionCoordinationAsync();
         VerifyAdGuardStatisticsCompatibilityFixtures();
         if (args.Contains("--live-pty-input", StringComparer.Ordinal))
@@ -327,6 +332,114 @@ static class Program
         Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
     };
 
+    static async Task VerifyIndependentCredentialsAcrossBackgroundReadsAsync()
+    {
+        const string routerUser = "router-fixture-user";
+        const string routerPassword = "router-only-fixture-secret";
+        const string adGuardUser = "adguard-fixture-user";
+        const string adGuardPassword = "adguard-only-fixture-secret";
+        using var fixture = new IndependentAdGuardHttpFixture(adGuardUser, adGuardPassword);
+        fixture.Start();
+
+        AdGuardConnectionTestResult wrongCredentialResult =
+            await AdGuardNativeSessionAuthenticator.TestConnectionAsync(
+                fixture.BaseUri, routerUser, routerPassword, CancellationToken.None);
+        Assert(wrongCredentialResult == AdGuardConnectionTestResult.AuthenticationFailed &&
+               fixture.StatusRequests == 0,
+            "AdGuard endpoint rejects the router's distinct credentials");
+
+        string profilePath = Path.Combine(Path.GetTempPath(), $"RouterPilot-AdGuardEndToEnd-{Guid.NewGuid():N}");
+        try
+        {
+            var settingsService = new SettingsService(profilePath);
+            string profileId = Guid.NewGuid().ToString("N");
+            var profile = new RouterProfile
+            {
+                Id = profileId,
+                DisplayName = "Synthetic Router",
+                RouterHost = "127.0.0.1",
+                Username = routerUser,
+                EncryptedPassword = settingsService.EncryptPassword(routerPassword),
+                UseRouterCredentialsForAdGuard = false,
+                UseAdGuardHttps = false,
+                AdGuardPort = fixture.Port,
+                DedicatedAdGuardHttpCredentialsAcknowledged = true,
+                AdGuardUsername = adGuardUser,
+                EncryptedAdGuardPassword = string.Empty,
+                RememberAdGuardPassword = false
+            };
+            settingsService.Save(new AppSettings
+            {
+                RouterProfiles = [profile],
+                ActiveRouterProfileId = profileId,
+                UseRouterCredentialsForAdGuard = false,
+                UseAdGuardHttps = false,
+                AdGuardPort = fixture.Port,
+                DedicatedAdGuardHttpCredentialsAcknowledged = true,
+                AdGuardUsername = adGuardUser,
+                EncryptedAdGuardPassword = string.Empty,
+                RememberAdGuardPassword = false
+            });
+
+            var provider = new RouterManagerProvider(
+                settingsService,
+                new ActiveRouterContext(new RouterProfileService(settingsService)),
+                new SshHostKeyTrustService(settingsService),
+                new RouterCertificateTrustService(settingsService),
+                new AdGuardTransportSecurityService(),
+                new SshConnectionFactory());
+            provider.SetEphemeralAdGuardPassword(profileId, adGuardUser, adGuardPassword);
+            try
+            {
+                RouterManager manager = await provider.GetRouterManagerAsync();
+                Assert(await manager.TestAdGuardConnectionAsync() == AdGuardConnectionTestResult.Connected,
+                    "the manager connection test authenticates with the independent AdGuard account");
+                AdGuardStatistics statistics = await manager.GetAdGuardStatisticsAsync();
+                Assert(statistics.TotalQueries == 17 && statistics.BlockedQueries == 4 &&
+                       statistics.QueryHistory.Count == 2 && statistics.TopClients.Count == 1,
+                    "background statistics authenticate with the same AdGuard session and populate graph data");
+                List<QueryLogEntry> queryLog = await manager.GetQueryLogAsync(20);
+                Assert(queryLog.Count == 1 && queryLog[0].Domain == "synthetic.example.",
+                    "background query-log retrieval uses the independent AdGuard session");
+                Assert(fixture.LoginRequests == 2 && fixture.StatusRequests == 1 &&
+                       fixture.StatisticsRequests == 1 && fixture.QueryLogRequests == 1 &&
+                       fixture.RejectedCredentials == 1 && fixture.UnprotectedRequests == 0,
+                    "connection test, statistics and query log share the native session; router credentials are rejected and never accepted as fallback");
+
+                RouterProfile secondProfile = profile.Clone();
+                secondProfile.Id = Guid.NewGuid().ToString("N");
+                secondProfile.DisplayName = "Other Synthetic Router";
+                AppSettings withSecondProfile = settingsService.Load();
+                withSecondProfile.RouterProfiles.Add(secondProfile);
+                settingsService.Save(withSecondProfile);
+                // The provider's ephemeral credential is profile-scoped and is
+                // discarded as soon as the active profile changes.
+                new RouterProfileService(settingsService).SetActiveProfile(secondProfile.Id);
+                RouterManager secondManager = await provider.GetRouterManagerAsync();
+                bool secondProfileAuthenticationRejected = false;
+                try { _ = await secondManager.GetAdGuardStatisticsAsync(); }
+                catch (AdGuardAuthenticationException) { secondProfileAuthenticationRejected = true; }
+                Assert(secondProfileAuthenticationRejected && fixture.LoginRequests == 2,
+                    "unremembered AdGuard credentials do not leak into another router profile");
+            }
+            finally
+            {
+                await provider.DisposeAsync();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(profilePath)) Directory.Delete(profilePath, recursive: true);
+        }
+
+        string settingsSource = File.ReadAllText(Path.Combine(
+            Directory.GetCurrentDirectory(), "RouterPilot", "ViewModels", "SettingsViewModel.cs"));
+        Assert(settingsSource.Contains("SetEphemeralAdGuardPassword(", StringComparison.Ordinal) &&
+               settingsSource.IndexOf("_settingsService.Save(", StringComparison.Ordinal) <
+               settingsSource.IndexOf("SetEphemeralAdGuardPassword(", StringComparison.Ordinal),
+            "the Save workflow hands an unremembered password to the process-only provider only after persistence succeeds");
+    }
+
     static async Task VerifyAdGuardAuthenticationRecoveryStateAsync()
     {
         AdGuardAuthenticationConfiguration routerCredentials =
@@ -340,11 +453,93 @@ static class Program
 
         string routerManagerSource = File.ReadAllText(Path.Combine(
             Directory.GetCurrentDirectory(), "RouterPilot", "Services", "RouterManager.AdGuard.cs"));
-        Assert(routerManagerSource.Contains("_adGuardSessionService", StringComparison.Ordinal) &&
-               routerManagerSource.Contains(".GetAdminTokenAsync(cancellationToken)", StringComparison.Ordinal) &&
+        string routerManagerCoreSource = File.ReadAllText(Path.Combine(
+            Directory.GetCurrentDirectory(), "RouterPilot", "Services", "RouterManager.cs"));
+        Assert(routerManagerSource.Contains("_adGuardAuthentication.UseRouterCredentials", StringComparison.Ordinal) &&
+               routerManagerSource.Contains("AdGuardNativeSessionAuthenticator.LoginAsync", StringComparison.Ordinal) &&
                routerManagerSource.Contains("Admin-Token={token}; Path=/", StringComparison.Ordinal) &&
-               !routerManagerSource.Contains("AdGuardNativeSessionAuthenticator.LoginAsync", StringComparison.Ordinal),
-            "both built-in credential modes use the GL.iNet Admin-Token API path");
+               routerManagerCoreSource.Contains("? _sessionService", StringComparison.Ordinal) &&
+               routerManagerCoreSource.Contains(": null;", StringComparison.Ordinal) &&
+               routerManagerSource.Contains("session=; Expires=Thu, 01 Jan 1970", StringComparison.Ordinal),
+            "router credentials use the coordinated GL.iNet Admin-Token path; dedicated credentials use native AdGuard login and are never sent to router RPC authentication");
+
+        const string routerUser = "router-fixture-user";
+        const string routerPassword = "router-fixture-password";
+        const string adGuardUser = "adguard-fixture-user";
+        const string adGuardPassword = "adguard-fixture-password";
+        var routerOnlyEndpoint = new AdGuardCredentialFixtureHandler(routerUser, routerPassword);
+        using (var client = new HttpClient(routerOnlyEndpoint) { BaseAddress = new Uri("http://router.fixture:3000/") })
+        {
+            AdGuardConnectionTestResult result = await AdGuardNativeSessionAuthenticator.TestConnectionAsync(
+                client, adGuardUser, adGuardPassword, CancellationToken.None);
+            Assert(result == AdGuardConnectionTestResult.AuthenticationFailed && routerOnlyEndpoint.StatusRequests == 0,
+                "router-only fixture rejects genuinely independent AdGuard credentials before status access");
+        }
+
+        var independentEndpoint = new AdGuardCredentialFixtureHandler(adGuardUser, adGuardPassword);
+        using (var client = new HttpClient(independentEndpoint) { BaseAddress = new Uri("http://router.fixture:3000/") })
+        {
+            AdGuardConnectionTestResult result = await AdGuardNativeSessionAuthenticator.TestConnectionAsync(
+                client, adGuardUser, adGuardPassword, CancellationToken.None);
+            Assert(result == AdGuardConnectionTestResult.Connected && independentEndpoint.StatusRequests == 1 &&
+                   independentEndpoint.LoginRequests == 1,
+                "independent AdGuard credentials authenticate to AdGuard Home and permit its status request");
+        }
+
+        string statisticsSource = routerManagerSource[
+            routerManagerSource.IndexOf("GetAdGuardStatisticsAsync", StringComparison.Ordinal)..];
+        string queryLogSource = routerManagerSource[
+            routerManagerSource.IndexOf("GetQueryLogResultAsync", StringComparison.Ordinal)..];
+        Assert(statisticsSource.Contains("GetAdminTokenAsync", StringComparison.Ordinal) &&
+               queryLogSource.Contains("GetAdminTokenAsync", StringComparison.Ordinal),
+            "statistics and query-log retrieval share the same selected credential-session acquisition path");
+
+        string isolatedProfilePath = Path.Combine(Path.GetTempPath(), $"RouterPilot-AdGuardCredentials-{Guid.NewGuid():N}");
+        try
+        {
+            var settingsService = new SettingsService(isolatedProfilePath);
+            foreach (bool rememberAdGuardPassword in new[] { true, false })
+            {
+                var profile = new RouterProfile
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    RouterHost = "router.fixture",
+                    Username = routerUser,
+                    EncryptedPassword = settingsService.EncryptPassword(routerPassword),
+                    UseRouterCredentialsForAdGuard = false,
+                    UseAdGuardHttps = true,
+                    AdGuardUsername = adGuardUser,
+                    EncryptedAdGuardPassword = rememberAdGuardPassword
+                        ? settingsService.EncryptPassword(adGuardPassword)
+                        : string.Empty,
+                    RememberAdGuardPassword = rememberAdGuardPassword
+                };
+                settingsService.Save(new AppSettings
+                {
+                    RouterHost = profile.RouterHost,
+                    Username = profile.Username,
+                    EncryptedPassword = profile.EncryptedPassword,
+                    UseRouterCredentialsForAdGuard = false,
+                    UseAdGuardHttps = true,
+                    AdGuardUsername = profile.AdGuardUsername,
+                    EncryptedAdGuardPassword = profile.EncryptedAdGuardPassword,
+                    RememberAdGuardPassword = rememberAdGuardPassword,
+                    RouterProfiles = [profile],
+                    ActiveRouterProfileId = profile.Id
+                });
+                RouterProfile persisted = settingsService.Load().RouterProfiles.Single();
+                Assert(!persisted.UseRouterCredentialsForAdGuard && persisted.Username == routerUser &&
+                       settingsService.DecryptPassword(persisted.EncryptedPassword) == routerPassword &&
+                       persisted.AdGuardUsername == adGuardUser && persisted.RememberAdGuardPassword == rememberAdGuardPassword &&
+                       settingsService.DecryptPassword(persisted.EncryptedAdGuardPassword) ==
+                       (rememberAdGuardPassword ? adGuardPassword : string.Empty),
+                    $"isolated profile round-trip preserves independent router and AdGuard credentials (remember={rememberAdGuardPassword})");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(isolatedProfilePath)) Directory.Delete(isolatedProfilePath, recursive: true);
+        }
 
         string settingsXaml = File.ReadAllText(Path.Combine(
             Directory.GetCurrentDirectory(), "RouterPilot", "Views", "SettingsView.xaml"));
@@ -827,5 +1022,151 @@ static class Program
         public Func<int, CancellationToken, Task<HttpResponseMessage>> Responder { get; set; } = responder;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Responder(Interlocked.Increment(ref _callCount), cancellationToken);
+    }
+
+    sealed class AdGuardCredentialFixtureHandler(string acceptedUsername, string acceptedPassword) : HttpMessageHandler
+    {
+        private bool _authenticated;
+        public int LoginRequests { get; private set; }
+        public int StatusRequests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/control/login")
+            {
+                LoginRequests++;
+                string body = await request.Content!.ReadAsStringAsync(cancellationToken);
+                using JsonDocument payload = JsonDocument.Parse(body);
+                _authenticated = payload.RootElement.GetProperty("name").GetString() == acceptedUsername &&
+                                 payload.RootElement.GetProperty("password").GetString() == acceptedPassword;
+                return new HttpResponseMessage(_authenticated ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized);
+            }
+
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/control/status")
+            {
+                StatusRequests++;
+                return new HttpResponseMessage(_authenticated ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized)
+                {
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        }
+    }
+
+    sealed class IndependentAdGuardHttpFixture(string acceptedUsername, string acceptedPassword) : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly CancellationTokenSource _shutdown = new();
+        private Task? _serverTask;
+        private int _loginRequests;
+        private int _statusRequests;
+        private int _statisticsRequests;
+        private int _queryLogRequests;
+        private int _rejectedCredentials;
+        private int _unprotectedRequests;
+        private int _port;
+
+        public int Port => _port;
+        public Uri BaseUri => new($"http://127.0.0.1:{_port}/");
+        public int LoginRequests => Volatile.Read(ref _loginRequests);
+        public int StatusRequests => Volatile.Read(ref _statusRequests);
+        public int StatisticsRequests => Volatile.Read(ref _statisticsRequests);
+        public int QueryLogRequests => Volatile.Read(ref _queryLogRequests);
+        public int RejectedCredentials => Volatile.Read(ref _rejectedCredentials);
+        public int UnprotectedRequests => Volatile.Read(ref _unprotectedRequests);
+
+        public void Start()
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            _port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            _listener.Prefixes.Add(BaseUri.ToString());
+            _listener.Start();
+            _serverTask = RunAsync();
+        }
+
+        private async Task RunAsync()
+        {
+            try
+            {
+                while (!_shutdown.IsCancellationRequested)
+                {
+                    HttpListenerContext context = await _listener.GetContextAsync().ConfigureAwait(false);
+                    _ = RespondAsync(context);
+                }
+            }
+            catch (HttpListenerException) when (_shutdown.IsCancellationRequested) { }
+            catch (ObjectDisposedException) when (_shutdown.IsCancellationRequested) { }
+        }
+
+        private async Task RespondAsync(HttpListenerContext context)
+        {
+            HttpListenerRequest request = context.Request;
+            HttpListenerResponse response = context.Response;
+            response.KeepAlive = false;
+            string body = string.Empty;
+            if (request.HasEntityBody)
+            {
+                using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
+                body = await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+
+            string path = request.Url?.AbsolutePath ?? string.Empty;
+            string responseBody = "{}";
+            bool allowed = false;
+            if (path == "/control/login" && request.HttpMethod == "POST")
+            {
+                Interlocked.Increment(ref _loginRequests);
+                using JsonDocument json = JsonDocument.Parse(body);
+                allowed = json.RootElement.GetProperty("name").GetString() == acceptedUsername &&
+                          json.RootElement.GetProperty("password").GetString() == acceptedPassword;
+                if (allowed)
+                    response.AppendHeader("Set-Cookie", "session=synthetic-adguard-session; Path=/");
+                else
+                    Interlocked.Increment(ref _rejectedCredentials);
+            }
+            else
+            {
+                allowed = request.Cookies["session"]?.Value == "synthetic-adguard-session";
+                if (!allowed)
+                    Interlocked.Increment(ref _unprotectedRequests);
+                if (path == "/control/status")
+                    Interlocked.Increment(ref _statusRequests);
+                else if (path == "/control/stats")
+                {
+                    Interlocked.Increment(ref _statisticsRequests);
+                    responseBody = """{"time_units":"hours","num_dns_queries":17,"num_blocked_filtering":4,"avg_processing_time":0.003,"dns_queries":[8,9],"blocked_filtering":[1,3],"top_clients":[{"192.0.2.9":17}],"top_queried_domains":[],"top_blocked_domains":[]}""";
+                }
+                else if (path == "/control/querylog")
+                {
+                    Interlocked.Increment(ref _queryLogRequests);
+                    responseBody = """{"data":[{"time":"2026-01-01T00:00:00Z","client":"192.0.2.9","question":{"name":"synthetic.example.","type":"A"},"reason":"NotFiltered"}]}""";
+                }
+                else
+                {
+                    response.StatusCode = (int)HttpStatusCode.NotFound;
+                    response.Close();
+                    return;
+                }
+            }
+
+            response.StatusCode = allowed ? (int)HttpStatusCode.OK : (int)HttpStatusCode.Unauthorized;
+            byte[] payload = Encoding.UTF8.GetBytes(responseBody);
+            response.ContentType = "application/json";
+            response.ContentLength64 = payload.Length;
+            await response.OutputStream.WriteAsync(payload).ConfigureAwait(false);
+            response.Close();
+        }
+
+        public void Dispose()
+        {
+            _shutdown.Cancel();
+            _listener.Close();
+            try { _serverTask?.GetAwaiter().GetResult(); } catch (HttpListenerException) { }
+            _shutdown.Dispose();
+        }
     }
 }

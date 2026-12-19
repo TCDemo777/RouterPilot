@@ -568,12 +568,20 @@
                                 CornerRadius="{StaticResource Radius.Small}">
                             <Grid>
                                 <ContentPresenter x:Name="SelectionPresenter"
+                                                  Visibility="Collapsed"
                                                   Margin="{TemplateBinding Padding}"
                                                   VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                                   HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                   Content="{TemplateBinding SelectionBoxItem}"
                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                   ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
+                                <ContentPresenter x:Name="ItemTemplateSelectionPresenter"
+                                                  Margin="{TemplateBinding Padding}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  Content="{TemplateBinding SelectedItem}"
+                                                  ContentTemplate="{TemplateBinding ItemTemplate}"
+                                                  ContentStringFormat="{TemplateBinding ItemStringFormat}" />
                                 <TextBox x:Name="PART_EditableTextBox"
                                          Margin="{TemplateBinding Padding}"
                                          Padding="0,0,32,0"
@@ -629,6 +637,10 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="ItemTemplate" Value="{x:Null}">
+                            <Setter TargetName="SelectionPresenter" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ItemTemplateSelectionPresenter" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="ControlBorder" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
                         </Trigger>
@@ -640,6 +652,7 @@
                         </Trigger>
                         <Trigger Property="IsEditable" Value="True">
                             <Setter TargetName="SelectionPresenter" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="ItemTemplateSelectionPresenter" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">

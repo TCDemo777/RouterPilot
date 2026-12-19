@@ -22,11 +22,10 @@ namespace RouterPilot.Services
     {
         private readonly GLInetSshService _ssh;
         private readonly GLInetSessionService _sessionService;
-        // AdGuard Home built into a GL.iNet router is fronted by the router's
-        // Admin-Token authentication.  This may be a second session when the
-        // profile intentionally supplies credentials other than the router's
-        // general RouterPilot credentials.
-        private readonly GLInetSessionService _adGuardSessionService;
+        // Router-login mode reuses the coordinated router session. Dedicated
+        // AdGuard credentials authenticate to AdGuard Home's own /control/login
+        // endpoint and must never be sent to the router RPC login endpoint.
+        private readonly GLInetSessionService? _adGuardSessionService;
         private readonly string _routerIp;
         private readonly RouterInfoService _routerInfo;
         private readonly NetworkService _network;
@@ -117,12 +116,7 @@ namespace RouterPilot.Services
 
             _adGuardSessionService = _adGuardAuthentication.UseRouterCredentials
                 ? _sessionService
-                : new GLInetSessionService(
-                    _routerIp,
-                    _adGuardAuthentication.Username,
-                    _adGuardAuthentication.Password,
-                    certificateTrustService,
-                    devLog);
+                : null;
 
             _routerInfo =
                 new RouterInfoService(
@@ -2327,10 +2321,10 @@ namespace RouterPilot.Services
                 sessionDisposable.Dispose();
             }
 
-            if (!ReferenceEquals(_adGuardSessionService, _sessionService) &&
-                _adGuardSessionService is IDisposable adGuardSessionDisposable)
+            if (_adGuardSessionService is not null &&
+                !ReferenceEquals(_adGuardSessionService, _sessionService))
             {
-                adGuardSessionDisposable.Dispose();
+                _adGuardSessionService.Dispose();
             }
 
             if (_ssh is IDisposable sshDisposable)

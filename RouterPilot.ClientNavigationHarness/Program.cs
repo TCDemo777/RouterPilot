@@ -72,13 +72,19 @@ using (JsonDocument subnetFixture = JsonDocument.Parse("""{"result":{"subnets":[
         wifiEditorXaml.Contains("presentation:ToggleSwitchVisual.IsOn", StringComparison.Ordinal) &&
         !wifiEditorXaml.Contains("<CheckBox", StringComparison.Ordinal) &&
         wifiEditorCode.Contains("SecurityComboBox.SelectedValue as string", StringComparison.Ordinal) &&
-        wifiEditorXaml.Contains("DisplayMemberPath=\"Display\"", StringComparison.Ordinal) &&
+        wifiEditorXaml.Contains("<ComboBox.ItemTemplate><DataTemplate><TextBlock Text=\"{Binding Display}\"", StringComparison.Ordinal) &&
+        !wifiEditorXaml.Contains("DisplayMemberPath=", StringComparison.Ordinal) &&
         wifiEditorXaml.Contains("SelectedValuePath=\"Value\"", StringComparison.Ordinal) &&
         wifiEditorXaml.Contains("Current password", StringComparison.Ordinal) &&
         wifiEditorCode.Contains("NoChangesText.Visibility", StringComparison.Ordinal) &&
         wifiEditorCode.Contains("RetrieveCurrentPassword_Click", StringComparison.Ordinal) &&
         wifiEditorCode.Contains("private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false", StringComparison.Ordinal),
         "Wi-Fi editor uses theme-aware switch controls, preserves RPC security values, distinguishes neutral no-change state, and cancels without applying");
+    IReadOnlyList<WifiSecurityOption> securityOptions = WifiConfigurationDisplay.SecurityOptions(["psk2", "sae", "sae-mixed", "open"]);
+    Require(securityOptions.Select(option => option.Display).SequenceEqual(["WPA2 Personal", "WPA3 Personal", "WPA2/WPA3 Personal", "Open (No security)"]) &&
+        securityOptions.Select(option => option.Value).SequenceEqual(["psk2", "sae", "sae-mixed", "open"]) &&
+        securityOptions[2].ToString() == "WPA2/WPA3 Personal",
+        "Wi-Fi security options display friendly labels while preserving supported router values");
     WifiConfiguredInterface sharingNetwork = configuredDisplay with { Ssid = "Test;SSID: \\\\", Hidden = "Enabled", Security = "sae-mixed" };
     string? sharingPayload = WifiNetworkSharing.BuildPayload(sharingNetwork, "p;ass:word,\\\"");
     Require(sharingPayload == "WIFI:T:WPA;S:Test\\;SSID\\: \\\\\\\\;P:p\\;ass\\:word\\,\\\\\\\";H:true;;" &&
@@ -93,11 +99,23 @@ using (JsonDocument subnetFixture = JsonDocument.Parse("""{"result":{"subnets":[
         var decoder = new BarcodeReader();
         Require(decoder.Decode(qrBitmap)?.Text == sharingPayload, "synthetic Wi-Fi QR image decodes to the escaped payload");
     }
+    string longSsid = new('S', 32);
+    string longPassword = new('p', 63);
+    string? longPayload = WifiNetworkSharing.BuildPayload(sharingNetwork with { Ssid = longSsid, Hidden = "Disabled" }, longPassword);
+    byte[]? longQrPng = longPayload is null ? null : WifiNetworkSharing.CreatePng(longPayload);
+    using (var longQrStream = longQrPng is null ? null : new MemoryStream(longQrPng))
+    using (var longQrBitmap = longQrStream is null ? null : new Bitmap(longQrStream))
+    {
+        Require(longQrBitmap is not null && new BarcodeReader().Decode(longQrBitmap)?.Text == longPayload,
+            "maximum-length synthetic SSID and password remain readable in the exported QR image");
+    }
     string shareWindowXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "WifiNetworkShareWindow.xaml"));
     string shareWindowCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "WifiNetworkShareWindow.xaml.cs"));
     Require(shareWindowXaml.Contains("Anyone with this QR code", StringComparison.Ordinal) &&
         shareWindowXaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal) &&
-        shareWindowXaml.Contains("Width=\"240\" Height=\"240\" Margin=\"12\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("Width=\"264\" Height=\"264\" Background=\"White\" ClipToBounds=\"True\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("Width=\"216\" Height=\"216\" HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Stretch=\"Uniform\"", StringComparison.Ordinal) &&
+        shareWindowXaml.Contains("Border Padding=\"12\" Background=\"White\"", StringComparison.Ordinal) &&
         shareWindowXaml.Contains("StretchDirection=\"DownOnly\"", StringComparison.Ordinal) &&
         shareWindowXaml.Contains("ClipToBounds=\"True\"", StringComparison.Ordinal) &&
         shareWindowXaml.Contains("RenderOptions.BitmapScalingMode=\"NearestNeighbor\"", StringComparison.Ordinal) &&

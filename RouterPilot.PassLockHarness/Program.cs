@@ -941,11 +941,13 @@ internal static class Program
         XDocument sharing = XDocument.Load(sharingPath);
         XElement? securityCombo = editor.Descendants(wpf + "ComboBox")
             .SingleOrDefault(element => (string?)element.Attribute(xaml + "Name") == "SecurityComboBox");
+        XElement? securityDisplay = securityCombo?.Element(wpf + "ComboBox.ItemTemplate")?
+            .Element(wpf + "DataTemplate")?.Element(wpf + "TextBlock");
         Check(securityCombo is not null &&
-              (string?)securityCombo.Attribute("DisplayMemberPath") == "Display" &&
               (string?)securityCombo.Attribute("SelectedValuePath") == "Value" &&
-              securityCombo.Element(wpf + "ComboBox.ItemTemplate") is null,
-            "The security ComboBox still has the DisplayMemberPath/ItemTemplate WPF initialization conflict.");
+              securityCombo.Attribute("DisplayMemberPath") is null &&
+              (string?)securityDisplay?.Attribute("Text") == "{Binding Display}",
+            "The security ComboBox must show friendly labels from its item template and preserve raw SelectedValue values.");
 
         bool HasConflictingCombo(XDocument document) => document.Descendants(wpf + "ComboBox")
             .Any(element => element.Attribute("DisplayMemberPath") is not null &&

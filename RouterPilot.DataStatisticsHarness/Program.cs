@@ -863,6 +863,14 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
             serviceCollection.AddSingleton<ClientInventoryState>();
             serviceCollection.AddSingleton<ClientProfileService>();
             serviceCollection.AddSingleton<IActiveRouterContext>(context);
+            string isolatedProfile = Path.Combine(Path.GetTempPath(), $"RouterPilot-WifiEditorWpf-{Guid.NewGuid():N}");
+            var isolatedPaths = new ApplicationDataPathProvider(isolatedProfile, isolatedProfile + "-legacy");
+            var isolatedSettings = new SettingsService(applicationDataPaths: isolatedPaths);
+            var isolatedPassLock = new PassLockService(isolatedSettings, isolatedPaths);
+            serviceCollection.AddSingleton(isolatedPaths);
+            serviceCollection.AddSingleton(isolatedSettings);
+            serviceCollection.AddSingleton(isolatedPassLock);
+            serviceCollection.AddSingleton<PassLockLifecycleService>();
             var appServices = serviceCollection.BuildServiceProvider();
             typeof(RouterPilot.App).GetField("_services", System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.NonPublic)!.SetValue(app, appServices);
@@ -937,6 +945,11 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                 Require(WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.CartesianChart>(analyticsView)
                             .Any(chart => BindingOperations.GetBinding(chart, LiveChartsCore.SkiaSharpView.WPF.CartesianChart.SeriesProperty)?.Path.Path == "TrafficSeries"),
                     "The Applications subtab retains the interactive application time-series chart and its existing legend binding.");
+                Require(!WpfHarnessHelpers.FindVisualChildren<TextBlock>(analyticsView)
+                            .Any(text => string.Equals(text.Text, "MOST ACTIVE APPLICATIONS", StringComparison.Ordinal)) &&
+                        !WpfHarnessHelpers.FindVisualChildren<ItemsControl>(analyticsView)
+                            .Any(control => BindingOperations.GetBinding(control, ItemsControl.ItemsSourceProperty)?.Path.Path == "TopApps"),
+                    "The redundant Most Active Applications heading and list are removed while the underlying statistics remain available.");
                 pageScroll = analyticsView.FindName("AnalyticsPageScrollViewer") as ScrollViewer
                     ?? throw new InvalidOperationException("The Analytics outer scroll viewport is available for responsive-layout measurement.");
                 Require(pageScroll.ViewportWidth > 0 && applicationGrid.ActualWidth > 0 && applicationGrid.MaxHeight <= 320,
@@ -1114,6 +1127,8 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                     Require(!viewModel.IsLoadingApplicationAccessStates && viewModel.AllApplications.Count == 0 &&
                             viewModel.SelectedDetail is null,
                         "Leaving Analytics and changing router context cancels pending retrieval and clears stale application presentation.");
+
+                    await ValidateWifiEditorPresentationAsync(window, app, context);
                 }
                 catch (Exception exception)
                 {
@@ -1216,6 +1231,179 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
     if (failure is not null)
         throw new InvalidOperationException("Virtualized Analytics WPF responsiveness fixture failed.", failure);
     Console.WriteLine($"Virtualized Analytics WPF fixture passed (92 synthetic applications; {finalHeartbeatCount} dispatcher beats; max gap {finalMaxHeartbeatGapMs:F0} ms; max {finalMaxConcurrentReads} concurrent access-state reads; 1920x1080 logical layout: scroll {finalOuterScrollHeight:F0} DIP, viewport {finalOuterViewportHeight:F0} DIP, extent {finalOuterExtentHeight:F0} DIP at host DPI {finalDpiScale:F2}; smaller window: table {finalSmallWindowGridHeight:F0} DIP, outer scroll {finalSmallWindowOuterScrollHeight:F0} DIP).");
+}
+
+static async Task ValidateWifiEditorPresentationAsync(Window owner, HeadlessAnalyticsApp app, HarnessActiveRouterContext context)
+{
+    app.Resources.MergedDictionaries.RemoveAt(0);
+    app.Resources.MergedDictionaries.Insert(0, new ResourceDictionary
+    {
+        Source = new Uri("pack://application:,,,/RouterPilot;component/Themes/LightTheme.xaml", UriKind.Absolute)
+    });
+    var network = new WifiConfiguredInterface("wifi-iface-1", "Synthetic network", "2g", "Enabled", "ap",
+        "sae-mixed", "Disabled", true) { OperationalStatus = "Up" };
+    var snapshot = new WifiConfigurationSnapshot(
+        context.CurrentProfileId, context.Version, DateTimeOffset.UtcNow,
+        [new WifiConfiguredRadio("radio-2g", "2g", "auto", "20", "11ax", "20 dBm", "up", "6", [1, 6, 11], [], [], ["sae-mixed", "psk2"])],
+        [network], [], [], [], [], "Available")
+    {
+        SetConfigWriteSupport = WifiDiscoveryState.Supported
+    };
+    var mutation = new WifiNetworkMutationService(new NoOpWifiMutationTransport(), context);
+    var credentials = new WifiNetworkCredentialService(new ThrowingRouterManagerProvider(), context, new NoOpRouterSwitchCoordinator());
+    var editor = new RouterPilot.Views.WifiNetworkEditorWindow(snapshot, network, mutation, credentials, 3)
+    {
+        Owner = owner,
+        ShowInTaskbar = false
+    };
+
+    try
+    {
+        editor.Show();
+        await Task.Delay(120);
+        editor.UpdateLayout();
+        var scroll = (ScrollViewer)editor.FindName("EditorScrollViewer");
+        var security = (ComboBox)editor.FindName("SecurityComboBox");
+        var currentPassword = (TextBlock)editor.FindName("CurrentPasswordText");
+        var retrieve = (Button)editor.FindName("RetrieveCurrentPasswordButton");
+        var showCurrent = (Button)editor.FindName("ShowCurrentPasswordButton");
+        var copyCurrent = (Button)editor.FindName("CopyCurrentPasswordButton");
+        var review = (Button)editor.FindName("ReviewButton");
+        var share = (Button)editor.FindName("ShareButton");
+        var cancel = (Button)editor.FindName("CancelButton");
+        var noChangesStatus = (TextBlock)editor.FindName("NoChangesText");
+        var password = (PasswordBox)editor.FindName("PasswordBox");
+        var watermark = (TextBlock)editor.FindName("NewPasswordWatermark");
+        double initialHeight = editor.ActualHeight;
+        double retrieveY = retrieve.TransformToAncestor(editor).Transform(new Point(0, 0)).Y;
+        double reviewY = review.TransformToAncestor(editor).Transform(new Point(0, 0)).Y;
+        Require(Math.Abs(editor.Width - 620) < 1 && Math.Abs(editor.Height - 650) < 1 && scroll.ScrollableHeight <= 1 && scroll.ScrollableWidth <= 1,
+            $"The default 620x650 WPF editor fits without scrollbars (size={editor.Width:F2}x{editor.Height:F2}, actual={editor.ActualWidth:F2}x{editor.ActualHeight:F2}, scroll={scroll.ScrollableWidth:F2}x{scroll.ScrollableHeight:F2}, DPI={VisualTreeHelper.GetDpi(editor).DpiScaleX:F2}).");
+        var selectedPresenter = security.Template.FindName("ItemTemplateSelectionPresenter", security) as ContentPresenter;
+        bool friendlySelected = security.SelectedValue as string == "sae-mixed" && security.SelectedItem is WifiSecurityOption selectedOption &&
+                selectedOption.Display == "WPA2/WPA3 Personal" && selectedOption.ToString() == "WPA2/WPA3 Personal" &&
+                selectedPresenter is { Visibility: Visibility.Visible, ContentTemplate: not null } &&
+                ReferenceEquals(selectedPresenter.Content, selectedOption) && security.Items.Count == 2 &&
+                WpfHarnessHelpers.FindVisualChildren<TextBlock>(security).Any(text => text.Text == "WPA2/WPA3 Personal") &&
+                WpfHarnessHelpers.FindVisualChildren<TextBlock>(security).All(text => !text.Text.StartsWith("WifiSecurityOption", StringComparison.Ordinal));
+        Require(friendlySelected,
+            $"The selected security presenter uses the friendly item template while preserving the exact sae-mixed RPC value and supported-only option list (value={security.SelectedValue}, display={security.SelectedItem}, presenter={selectedPresenter?.Visibility}/{selectedPresenter?.ContentTemplate is not null}/{ReferenceEquals(selectedPresenter?.Content, security.SelectedItem)}, texts={string.Join("|", WpfHarnessHelpers.FindVisualChildren<TextBlock>(security).Select(text => text.Text))}).");
+
+        security.IsDropDownOpen = true;
+        await Task.Delay(60);
+        editor.UpdateLayout();
+        object selectedItem = security.SelectedItem;
+        var container = security.ItemContainerGenerator.ContainerFromItem(selectedItem) as ComboBoxItem;
+        Require(container is not null && WpfHarnessHelpers.FindVisualChildren<TextBlock>(container)
+                    .Any(text => text.Text == "WPA2/WPA3 Personal"),
+            "The dropdown item template also shows the friendly security label.");
+        Require(WifiConfigurationDisplay.Security("none") == "Open (No security)" &&
+                WifiConfigurationDisplay.SecurityOptions(["none", "sae", "psk2"]).Select(option => option.Display)
+                    .SequenceEqual(["Open (No security)", "WPA3 Personal", "WPA2 Personal"]),
+            "Open and secured modes use friendly labels without adding modes outside the router-advertised set.");
+        security.IsDropDownOpen = false;
+
+        Require(watermark.Visibility == Visibility.Visible && retrieve.IsVisible && showCurrent.IsVisible && copyCurrent.IsVisible &&
+                !showCurrent.IsEnabled && !copyCurrent.IsEnabled && review.IsVisible && share.IsVisible && cancel.IsVisible &&
+                noChangesStatus.IsVisible && noChangesStatus.ActualHeight > 0 &&
+                noChangesStatus.Parent is StackPanel statusPanel && Grid.GetRow(statusPanel) == 2,
+            "The blank-password watermark, current-password row, fixed status area and footer render in the initial state.");
+
+        retrieve.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(120);
+        editor.UpdateLayout();
+        Require(currentPassword.Text.Contains("could not be retrieved", StringComparison.OrdinalIgnoreCase) &&
+                !showCurrent.IsEnabled && !copyCurrent.IsEnabled && scroll.ScrollableHeight <= 1,
+            "A failed synthetic router read stays unavailable and does not resize the editor or create scrolling.");
+
+        typeof(RouterPilot.Views.WifiNetworkEditorWindow).GetField("_currentPassword",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(editor, "SyntheticCurrentWifiPassword-123");
+        currentPassword.Text = "••••••••";
+        showCurrent.IsEnabled = copyCurrent.IsEnabled = true;
+        double retrieveWidth = retrieve.ActualWidth;
+        double showWidth = showCurrent.ActualWidth;
+        double copyWidth = copyCurrent.ActualWidth;
+        showCurrent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        editor.UpdateLayout();
+        Require(currentPassword.Text == "SyntheticCurrentWifiPassword-123" && showCurrent.Content?.ToString() == "Hide" &&
+                editor.ActualHeight == initialHeight && scroll.ScrollableHeight <= 1 &&
+                Math.Abs(retrieve.ActualWidth - retrieveWidth) < 0.5 && Math.Abs(showCurrent.ActualWidth - showWidth) < 0.5 &&
+                Math.Abs(copyCurrent.ActualWidth - copyWidth) < 0.5 &&
+                Math.Abs(retrieve.TransformToAncestor(editor).Transform(new Point(0, 0)).Y - retrieveY) < 0.5 &&
+                Math.Abs(review.TransformToAncestor(editor).Transform(new Point(0, 0)).Y - reviewY) < 0.5,
+            "Revealing a long synthetic current password keeps button sizes, footer positions, window size and scrolling stable.");
+        showCurrent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        editor.UpdateLayout();
+        Require(currentPassword.Text == "••••••••" && showCurrent.Content?.ToString() == "Show" && scroll.ScrollableHeight <= 1,
+            "Hiding the current password restores the mask without layout movement.");
+
+        password.Password = "SyntheticNewPassword-456";
+        Require(watermark.Visibility == Visibility.Collapsed,
+            "The new-password keep-current watermark disappears when an input is staged.");
+        password.Clear();
+        Require(watermark.Visibility == Visibility.Visible,
+            "The new-password keep-current watermark returns when the field is cleared.");
+        security.SelectedValue = "psk2";
+        Require(security.SelectedValue as string == "psk2" &&
+                WpfHarnessHelpers.FindVisualChildren<TextBlock>(security).Any(text => text.Text == "WPA2 Personal"),
+            "Selecting another friendly security mode retains its exact underlying RPC value.");
+
+        var hiddenSwitch = (Button)editor.FindName("HiddenSwitch");
+        var enabledSwitch = (Button)editor.FindName("EnabledSwitch");
+        bool enabledBefore = RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(enabledSwitch);
+        hiddenSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(hiddenSwitch) != network.Hidden.Equals("Enabled", StringComparison.Ordinal) &&
+                RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(enabledSwitch) == enabledBefore,
+            "The compact standard Hide network switch remains independent from Network enabled.");
+        enabledSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(RouterPilot.Presentation.ToggleSwitchVisual.GetIsOn(enabledSwitch) != enabledBefore,
+            "The Network enabled switch stages independently.");
+
+        ((TextBox)editor.FindName("SsidTextBox")).Text = "Synthetic network updated";
+        editor.UpdateLayout();
+        review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        editor.UpdateLayout();
+        Require(((FrameworkElement)editor.FindName("EditPanel")).Visibility == Visibility.Collapsed &&
+                ((FrameworkElement)editor.FindName("ReviewPanel")).Visibility == Visibility.Visible &&
+                ((Button)editor.FindName("ApplyButton")).IsVisible && cancel.IsVisible && scroll.ScrollableHeight <= 1,
+            "The staged review state keeps the status and footer visible without requiring scrolling at default size.");
+
+        var lightBackground = ((SolidColorBrush)app.Resources["Brush.WindowBackground"]).Color;
+        app.Resources.MergedDictionaries.RemoveAt(0);
+        app.Resources.MergedDictionaries.Insert(0, new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/RouterPilot;component/Themes/DarkTheme.xaml", UriKind.Absolute)
+        });
+        await Task.Delay(60);
+        editor.UpdateLayout();
+        var darkBackground = ((SolidColorBrush)app.Resources["Brush.WindowBackground"]).Color;
+        var darkSelectedPresenter = security.Template.FindName("ItemTemplateSelectionPresenter", security) as ContentPresenter;
+        var darkSelectedOption = security.SelectedItem as WifiSecurityOption;
+        Require(lightBackground != darkBackground && scroll.ScrollableHeight <= 1 && share.IsVisible && cancel.IsVisible &&
+                darkSelectedPresenter is { Visibility: Visibility.Visible, ContentTemplate: not null } &&
+                darkSelectedOption?.Value == "psk2" && darkSelectedOption.Display == "WPA2 Personal" &&
+                WpfHarnessHelpers.FindVisualChildren<TextBlock>(security).Any(text => text.Text == "WPA2 Personal"),
+            $"The compact editor retains the selected friendly label, no-scroll layout and visible footer in dark theme (light={lightBackground}, dark={darkBackground}, scroll={scroll.ScrollableHeight:F2}, share={share.IsVisible}, cancel={cancel.IsVisible}).");
+        security.IsDropDownOpen = true;
+        await Task.Delay(60);
+        editor.UpdateLayout();
+        container = security.ItemContainerGenerator.ContainerFromItem(darkSelectedOption) as ComboBoxItem;
+        Require(container is not null && WpfHarnessHelpers.FindVisualChildren<TextBlock>(container)
+                    .Any(text => text.Text == "WPA2 Personal"),
+            "The expanded security dropdown retains friendly item labels in dark theme.");
+        security.IsDropDownOpen = false;
+
+        editor.Height = 560;
+        editor.Width = 540;
+        editor.UpdateLayout();
+        Require(editor.ActualWidth > 0 && editor.ActualHeight > 0 && scroll.ViewportWidth > 0 &&
+                share.IsVisible && cancel.IsVisible && !scroll.HorizontalScrollBarVisibility.Equals(ScrollBarVisibility.Visible),
+            "The minimum-size editor remains usable with responsive vertical scrolling available when needed.");
+    }
+    finally
+    {
+        if (editor.IsVisible) editor.Close();
+    }
 }
 
 static async Task DismissApplicationConfirmationAsync(Button target, string title, int buttonId)
@@ -1567,4 +1755,27 @@ static class NativeMessageBox
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+}
+
+sealed class NoOpWifiMutationTransport : IWifiNetworkMutationTransport
+{
+    public Task<WifiNetworkCurrentState?> ReadAsync(string interfaceName, string profileId, long contextVersion,
+        CancellationToken cancellationToken) => Task.FromResult<WifiNetworkCurrentState?>(null);
+
+    public Task<int> SendAsync(WifiSetConfigPayload payload, CancellationToken cancellationToken) =>
+        Task.FromException<int>(new InvalidOperationException("Synthetic presentation fixture does not dispatch router mutations."));
+
+    public void InvalidateConnection() { }
+}
+
+sealed class NoOpRouterSwitchCoordinator : IRouterSwitchCoordinator
+{
+    public bool IsSwitching => false;
+    public event EventHandler<RouterProfile>? Switched { add { } remove { } }
+    public Task<bool> SwitchAsync(string profileId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    public Task ReconnectActiveAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task<IDisposable> AcquireOperationLeaseAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IDisposable>(new NoOpLease());
+
+    private sealed class NoOpLease : IDisposable { public void Dispose() { } }
 }

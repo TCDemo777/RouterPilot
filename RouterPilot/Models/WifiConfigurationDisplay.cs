@@ -1,6 +1,11 @@
 namespace RouterPilot.Models;
 
-public sealed record WifiSecurityOption(string Value, string Display);
+public sealed record WifiSecurityOption(string Value, string Display)
+{
+    // Keep any framework fallback presentation user-facing and never expose
+    // the record's raw Value/Display diagnostic representation in the UI.
+    public override string ToString() => Display;
+}
 
 public static class WifiConfigurationDisplay
 {
@@ -21,7 +26,7 @@ public static class WifiConfigurationDisplay
         string normalized = (value ?? string.Empty).Trim().ToLowerInvariant();
         return normalized switch
         {
-            "none" or "open" => "Open",
+            "none" or "open" => "Open (No security)",
             "psk" or "psk+ccmp" => "WPA Personal",
             "psk-mixed" or "psk-mixed+ccmp" => "WPA/WPA2 Personal",
             "psk2" or "psk2+ccmp" => "WPA2 Personal",
