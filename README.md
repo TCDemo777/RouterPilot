@@ -18,7 +18,7 @@ RouterPilot is a free and open-source Windows desktop companion for managing and
 
 ## RouterPilot v3.0.2 — Reliability and Quality of Life Update
 
-RouterPilot v3.0.2 brings improved AdGuard credential handling, a shared live traffic graph on Overview and Analytics, automatic firmware and Tailscale update checks, and reliability refinements. See [v3.0.2 release notes](RELEASE-NOTES-v3.0.2.md) for details.
+RouterPilot v3.0.2 brings improved AdGuard credential handling, a shared live traffic graph on Overview and Analytics, automatic firmware and Tailscale update checks, and reliability refinements. See [v3.0.2 release notes](docs/release-notes/v3.0.2.md) for details.
 
 ### AdGuard Home
 
@@ -49,7 +49,7 @@ RouterPilot v3.0.2 brings improved AdGuard credential handling, a shared live tr
 
 The prepared v3.0.1 maintenance release improves reliability for AdGuard Home hosted directly on GL.iNet routers. It coordinates router authentication, avoids overlapping login attempts, recovers from temporary router-side challenge rejection with bounded retries, prevents indefinite Pending status, and preserves clearly labelled stale statistics during a temporary interruption.
 
-It continues to use the existing saved router credentials. It does not add mandatory separate AdGuard credentials, claim an AdGuard Home v1.0.2 API break, or guarantee recovery from every router-side authentication failure. See the [v3.0.1 release notes](release-notes-v3.0.1.md) for the focused scope and limitations.
+It continues to use the existing saved router credentials. It does not add mandatory separate AdGuard credentials, claim an AdGuard Home v1.0.2 API break, or guarantee recovery from every router-side authentication failure. See the [v3.0.1 release notes](docs/release-notes/v3.0.1.md) for the focused scope and limitations.
 
 ## What's new in RouterPilot 3.0.0
 
@@ -98,7 +98,7 @@ Version 3.0 is a major refinement of RouterPilot's network-management experience
 - Added deterministic regression coverage for current device counts, wired/wireless/unknown attachment, offline presence, DHCP names, GL.iNet/OpenWrt forwarding discovery and independent package-index/inventory states.
 - Exact compatibility with the original Flint 2 / GL-MT6000 GL.iNet v4.9.1-op25 report remains unverified on that firmware/configuration.
 
-See the [v3.0.0 release notes](release-notes-v3.0.0.md) for complete details, download filenames and checksums.
+See the [v3.0.0 release notes](docs/release-notes/v3.0.0.md) for complete details, download filenames and checksums.
 
 ### Screenshots
 
@@ -114,7 +114,7 @@ Direct downloads:
 - [RouterPilot-v3.0.2-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-v3.0.2-win-x64.zip) — self-contained portable application.
 - [RouterPilot-3.0.2-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.2/RouterPilot-3.0.2-SHA256.txt) — SHA-256 checksums for both binaries.
 
-See the [v3.0.0 release notes](release-notes-v3.0.0.md) for feature details and the testing scope.
+See the [v3.0.0 release notes](docs/release-notes/v3.0.0.md) for feature details and the testing scope.
 
 ## Install and get started
 
