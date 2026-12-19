@@ -22,7 +22,7 @@ public sealed class DataStatisticsSnapshot
     public IReadOnlyList<ApplicationTrafficStat> TopApps { get; init; } = [];
 }
 
-public sealed class ApplicationTrafficStat
+public sealed partial class ApplicationTrafficStat : ObservableObject
 {
     public string ApplicationId { get; init; } = string.Empty;
     public string ApplicationName { get; init; } = string.Empty;
@@ -32,6 +32,19 @@ public sealed class ApplicationTrafficStat
     public long DownloadBytes { get; init; }
     public long TotalBytes { get; init; }
     public IReadOnlyList<ApplicationTrafficPoint> TimeSeries { get; init; } = [];
+    [ObservableProperty] private bool? isBlocked;
+    [ObservableProperty] private ApplicationProtectionStateAvailability protectionStateAvailability = ApplicationProtectionStateAvailability.Awaiting;
+
+    public string ProtectionStateDisplay => (ProtectionStateAvailability, IsBlocked) switch
+    {
+        (_, true) => "Blocked",
+        (_, false) => "Allowed",
+        (ApplicationProtectionStateAvailability.Awaiting or ApplicationProtectionStateAvailability.Loading, _) => "Checking…",
+        _ => "Unknown"
+    };
+
+    partial void OnIsBlockedChanged(bool? value) => OnPropertyChanged(nameof(ProtectionStateDisplay));
+    partial void OnProtectionStateAvailabilityChanged(ApplicationProtectionStateAvailability value) => OnPropertyChanged(nameof(ProtectionStateDisplay));
 
     public string DisplayName => !string.IsNullOrWhiteSpace(Label)
         ? Label
@@ -71,15 +84,17 @@ public sealed partial class ApplicationTrafficRow : ObservableObject
     // deliberately means Unknown; missing policy data must never imply Allowed.
     [ObservableProperty] private bool? isBlocked;
     [ObservableProperty] private bool isProtectionPending;
+    [ObservableProperty] private ApplicationProtectionStateAvailability protectionStateAvailability = ApplicationProtectionStateAvailability.Awaiting;
     [ObservableProperty] private string protectionMessage = string.Empty;
 
     public bool HasKnownProtectionState => IsBlocked.HasValue;
     public bool IsAllowed => IsBlocked == false;
     public bool CanChangeProtection => HasKnownProtectionState && !IsProtectionPending;
-    public string ProtectionStateDisplay => IsBlocked switch
+    public string ProtectionStateDisplay => (ProtectionStateAvailability, IsBlocked) switch
     {
-        true => "Blocked",
-        false => "Allowed",
+        (_, true) => "Blocked",
+        (_, false) => "Allowed",
+        (ApplicationProtectionStateAvailability.Awaiting or ApplicationProtectionStateAvailability.Loading, _) => "Checking…",
         _ => "Unknown"
     };
 
@@ -92,6 +107,9 @@ public sealed partial class ApplicationTrafficRow : ObservableObject
     }
 
     partial void OnIsProtectionPendingChanged(bool value) => OnPropertyChanged(nameof(CanChangeProtection));
+
+    partial void OnProtectionStateAvailabilityChanged(ApplicationProtectionStateAvailability value) =>
+        OnPropertyChanged(nameof(ProtectionStateDisplay));
 
     public string DisplayName => !string.IsNullOrWhiteSpace(Label)
         ? Label
@@ -113,7 +131,7 @@ public sealed class FullApplicationStatisticsReadResult
     public FullApplicationStatisticsSnapshot? Snapshot { get; init; }
 }
 
-public sealed class ApplicationTrafficDetail
+public sealed partial class ApplicationTrafficDetail : ObservableObject
 {
     public string ApplicationId { get; init; } = string.Empty;
     public string ApplicationName { get; init; } = string.Empty;
@@ -122,7 +140,7 @@ public sealed class ApplicationTrafficDetail
     public string Url { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
     public string LogoUrl { get; init; } = string.Empty;
-    public bool? IsBlocked { get; init; }
+    [ObservableProperty] private bool? isBlocked;
     public long? PeriodSeconds { get; init; }
     public long TotalUploadBytes { get; init; }
     public long TotalDownloadBytes { get; init; }
@@ -209,6 +227,28 @@ public enum ApplicationTrafficDetailAvailability
     Unsupported,
     TemporarilyUnavailable
 }
+
+public enum ApplicationProtectionStateAvailability
+{
+    Awaiting,
+    Loading,
+    Available,
+    Unavailable
+}
+
+public sealed class ApplicationProtectionStateReadResult
+{
+    public ApplicationProtectionStateAvailability Availability { get; init; }
+    public bool? IsBlocked { get; init; }
+}
+
+public sealed record ApplicationProtectionStateChangedEventArgs(
+    string RouterProfileId,
+    long RouterContextVersion,
+    string ApplicationId,
+    string ApplicationName,
+    bool? IsBlocked,
+    ApplicationProtectionStateAvailability Availability);
 
 public sealed class ApplicationTrafficDetailReadResult
 {

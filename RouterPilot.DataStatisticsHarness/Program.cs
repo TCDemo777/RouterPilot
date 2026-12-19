@@ -100,6 +100,14 @@ Require(DataStatisticsViewModel.MatchesApplicationFilter(allowedApplication, "Al
         DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Unknown") &&
         DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "All"),
     "All, Allowed, Blocked and Unknown filters use authoritative nullable state.");
+unknownApplication.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Loading;
+Require(DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Allowed") &&
+        DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Blocked"),
+    "Rows awaiting state retrieval remain visible long enough for a selected filter to resolve their state.");
+unknownApplication.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Unavailable;
+Require(!DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Allowed") &&
+        DataStatisticsViewModel.MatchesApplicationFilter(unknownApplication, "Unknown"),
+    "Genuinely unavailable state is removed from Allowed and Blocked filters and remains Unknown.");
 allowedApplication.IsProtectionPending = true;
 Require(allowedApplication.IsProtectionPending && !blockedApplication.IsProtectionPending,
     "Application mutation pending state is independent per row.");
@@ -208,6 +216,8 @@ Console.WriteLine("Traffic session fixtures passed.");
 
 await RunReadSeamFixturesAsync();
 await RunApplicationMutationFixturesAsync();
+await RunApplicationStateCacheFixturesAsync();
+await RunBoundedApplicationStateReadFixturesAsync();
 RunViewModelPresentationFixtures();
 
 static async Task RunApplicationMutationFixturesAsync()
@@ -217,10 +227,20 @@ static async Task RunApplicationMutationFixturesAsync()
     var client = new FakeApplicationTrafficControlClient(allowed);
     var service = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(), context,
         new FakeApplicationTrafficControlClientFactory(client));
+    int stateNotifications = 0;
+    bool? lastNotifiedState = null;
+    service.ApplicationProtectionStateChanged += (_, state) =>
+    {
+        stateNotifications++;
+        lastNotifiedState = state.IsBlocked;
+    };
     ApplicationProtectionMutationResult success = await service.SetApplicationContentProtectionAsync("a", "synthetic-app", true, false);
     Require(success.Availability == ApplicationProtectionMutationAvailability.Succeeded && success.VerifiedDetail?.IsBlocked == true &&
-            client.DispatchCount == 1 && client.ReadCount == 2,
-        "Mocked application mutation checks authoritative state, dispatches once and verifies readback.");
+            client.DispatchCount == 1 && client.ReadCount == 2 && stateNotifications == 2 && lastNotifiedState == true,
+        "Mocked application mutation checks current state, dispatches once, verifies readback and publishes state changes.");
+    ApplicationProtectionStateReadResult sharedState = await service.ReadApplicationProtectionStateAsync("a", "synthetic-app");
+    Require(sharedState.IsBlocked == true && client.ReadCount == 2,
+        "A verified mutation immediately updates the shared cached state used by table and detail presentations.");
 
     var staleClient = new FakeApplicationTrafficControlClient(allowed);
     var staleService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
@@ -274,6 +294,68 @@ static async Task RunApplicationMutationFixturesAsync()
     ApplicationProtectionMutationResult firstResult = await firstOperation;
     Require(firstResult.Availability == ApplicationProtectionMutationAvailability.Succeeded && gateClient.DispatchCount == 1,
         "The serialized application operation dispatches once and completes readback.");
+}
+
+static async Task RunApplicationStateCacheFixturesAsync()
+{
+    var detail = new ApplicationTrafficDetail { ApplicationId = "cache-id", ApplicationName = "cached-app", IsBlocked = true };
+    var client = new FakeApplicationTrafficControlClient(detail);
+    var factory = new FakeApplicationTrafficControlClientFactory(client);
+    var context = new HarnessActiveRouterContext("router-cache", 5);
+    var service = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        context, factory);
+    int stateEvents = 0;
+    service.ApplicationProtectionStateChanged += (_, _) => stateEvents++;
+
+    Task<ApplicationProtectionStateReadResult> first = service.ReadApplicationProtectionStateAsync("cache-id", "cached-app");
+    Task<ApplicationProtectionStateReadResult> concurrent = service.ReadApplicationProtectionStateAsync("cache-id", "cached-app");
+    ApplicationProtectionStateReadResult[] results = await Task.WhenAll(first, concurrent);
+    ApplicationProtectionStateReadResult cached = await service.ReadApplicationProtectionStateAsync("cache-id", "cached-app");
+    Require(results.All(result => result.Availability == ApplicationProtectionStateAvailability.Available && result.IsBlocked == true) &&
+            cached.Availability == ApplicationProtectionStateAvailability.Available && cached.IsBlocked == true,
+        "Bounded policy reads return the authoritative application_block state.");
+    Require(factory.OpenCount == 1 && client.ReadCount == 1 && stateEvents == 1,
+        "Concurrent and subsequent state requests share one cached detail read and one state notification.");
+    context.Switch("router-cache-new");
+    await service.ReadApplicationProtectionStateAsync("cache-id", "cached-app");
+    Require(factory.OpenCount == 2 && client.ReadCount == 2,
+        "Cached application policy does not cross a router-context change.");
+    DataStatisticsContextStamp staleContext = new("router-cache", 5);
+    ApplicationProtectionStateReadResult staleRead = await service.ReadApplicationProtectionStateAsync(
+        "cache-id", "cached-app", expectedContext: staleContext);
+    ApplicationProtectionMutationResult staleMutation = await service.SetApplicationContentProtectionAsync(
+        "cache-id", "cached-app", false, true, expectedContext: staleContext);
+    Require(staleRead.Availability == ApplicationProtectionStateAvailability.Unavailable &&
+            staleMutation.Availability == ApplicationProtectionMutationAvailability.ContextChanged &&
+            factory.OpenCount == 2 && client.DispatchCount == 0,
+        "Stale view context is rejected before any application RPC or mutation dispatch.");
+
+    var unknownClient = new FakeApplicationTrafficControlClient(new ApplicationTrafficDetail
+    {
+        ApplicationId = "unknown-id", ApplicationName = "unknown-app", IsBlocked = null
+    });
+    var unknownFactory = new FakeApplicationTrafficControlClientFactory(unknownClient);
+    var unknownService = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        new HarnessActiveRouterContext("router-unknown", 1), unknownFactory);
+    ApplicationProtectionStateReadResult unavailable = await unknownService.ReadApplicationProtectionStateAsync("unknown-id", "unknown-app");
+    ApplicationProtectionStateReadResult unavailableCached = await unknownService.ReadApplicationProtectionStateAsync("unknown-id", "unknown-app");
+    Require(unavailable.Availability == ApplicationProtectionStateAvailability.Unavailable &&
+            unavailableCached.Availability == ApplicationProtectionStateAvailability.Unavailable &&
+            unknownFactory.OpenCount == 1 && unknownClient.ReadCount == 1,
+        "Missing authoritative block state stays Unknown and is cached to avoid repeated detail polling.");
+}
+
+static async Task RunBoundedApplicationStateReadFixturesAsync()
+{
+    var client = new FakeApplicationTrafficControlClient(
+        new ApplicationTrafficDetail { IsBlocked = false }) { ReadDelay = TimeSpan.FromMilliseconds(40) };
+    var service = new DataStatisticsService(new ThrowingRouterManagerProvider(), new FakeDataStatisticsReader(),
+        new HarnessActiveRouterContext("router-bounded", 1), new FakeApplicationTrafficControlClientFactory(client));
+    ApplicationProtectionStateReadResult[] results = await Task.WhenAll(Enumerable.Range(0, 12)
+        .Select(index => service.ReadApplicationProtectionStateAsync($"id-{index}", $"app-{index}")).ToArray());
+    Require(results.All(result => result.Availability == ApplicationProtectionStateAvailability.Available) &&
+            client.MaxConcurrentReads == 3,
+        "Visible application policy reads share a strict three-request concurrency bound.");
 }
 
 static async Task RunReadSeamFixturesAsync()
@@ -433,12 +515,40 @@ static async Task RunReadSeamFixturesAsync()
     Require(!analyticsView.Contains("OpenDnsActivity_Click", StringComparison.Ordinal) &&
         !analyticsView.Contains("OpenDataStatistics_Click", StringComparison.Ordinal),
         "Analytics does not retain obsolete duplicate activity or statistics shortcut handlers");
+    Require(analyticsView.Contains("LoadingRow=\"AllApplications_LoadingRow\"", StringComparison.Ordinal) &&
+        analyticsView.Contains("Loaded=\"TopApplicationRow_Loaded\"", StringComparison.Ordinal) &&
+        analyticsView.Contains("IsBlockedApplicationFilterSelected", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("ApplicationFilter_Checked", StringComparison.Ordinal),
+        "The virtualized All Applications table, Top Apps, and theme-aware segmented filter use the tested state-loading and selection handlers.");
 
     Console.WriteLine("Data Statistics read seam fixtures passed.");
 }
 
 static void RunViewModelPresentationFixtures()
 {
+    RunOnSta(() =>
+    {
+        var context = new HarnessActiveRouterContext("router-filter", 1);
+        using var filterViewModel = new DataStatisticsViewModel(
+            CreateService(new FakeDataStatisticsReader(), context: context), new ClientInventoryState(),
+            new ClientProfileService(), context);
+        filterViewModel.AllApplications.Add(new ApplicationTrafficRow { ApplicationName = "allowed", Label = "Allowed app", IsBlocked = false });
+        filterViewModel.AllApplications.Add(new ApplicationTrafficRow { ApplicationName = "blocked", Label = "Blocked app", IsBlocked = true });
+        filterViewModel.AllApplications.Add(new ApplicationTrafficRow
+        {
+            ApplicationName = "unknown", Label = "Unknown app",
+            ProtectionStateAvailability = ApplicationProtectionStateAvailability.Unavailable
+        });
+        filterViewModel.SelectedApplicationFilter = "Blocked";
+        Require(filterViewModel.IsBlockedApplicationFilterSelected &&
+                filterViewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Select(row => row.ApplicationName).SequenceEqual(["blocked"]),
+            "The bound segmented filter selection updates the view and selected-segment state.");
+        filterViewModel.SelectedApplicationFilter = "Unknown";
+        Require(filterViewModel.IsUnknownApplicationFilterSelected &&
+                filterViewModel.AllApplicationsView.Cast<ApplicationTrafficRow>().Single().ApplicationName == "unknown",
+            "Unknown segmented filter includes rows without an authoritative policy state.");
+    });
+
     RunOnSta(() =>
     {
         AssertViewModelPresentation(
@@ -747,9 +857,11 @@ sealed class ThrowingRouterManagerProvider : IRouterManagerProvider
 sealed class FakeApplicationTrafficControlClientFactory(IApplicationTrafficControlClient client) : IApplicationTrafficControlClientFactory
 {
     public Action? OnOpen { get; init; }
+    public int OpenCount { get; private set; }
 
     public Task<IApplicationTrafficControlClient> OpenAsync(CancellationToken cancellationToken = default)
     {
+        OpenCount++;
         OnOpen?.Invoke();
         return Task.FromResult(client);
     }
@@ -758,26 +870,49 @@ sealed class FakeApplicationTrafficControlClientFactory(IApplicationTrafficContr
 sealed class FakeApplicationTrafficControlClient(ApplicationTrafficDetail initial) : IApplicationTrafficControlClient
 {
     private int _blockedReadWaitUsed;
+    private int _readCount;
+    private int _activeReads;
+    private int _maxConcurrentReads;
     public int DispatchCount { get; private set; }
-    public int ReadCount { get; private set; }
+    public int ReadCount => Volatile.Read(ref _readCount);
+    public int MaxConcurrentReads => Volatile.Read(ref _maxConcurrentReads);
     public ApplicationTrafficDetail Current { get; private set; } = initial;
     public ApplicationTrafficDetail? ForceReadback { get; init; }
     public Action? OnWrite { get; init; }
     public bool FailWrite { get; init; }
     public bool BlockFirstRead { get; init; }
+    public TimeSpan ReadDelay { get; init; }
     public TaskCompletionSource FirstReadEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource ReleaseFirstRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public async Task<ApplicationTrafficDetail> GetAppFlowStatisticsAsync(
         string applicationId, string applicationName, CancellationToken cancellationToken = default)
     {
-        ReadCount++;
-        if (BlockFirstRead && Interlocked.Exchange(ref _blockedReadWaitUsed, 1) == 0)
+        int readCount = Interlocked.Increment(ref _readCount);
+        int active = Interlocked.Increment(ref _activeReads);
+        UpdateMaximum(ref _maxConcurrentReads, active);
+        try
         {
-            FirstReadEntered.TrySetResult();
-            await ReleaseFirstRead.Task.WaitAsync(cancellationToken);
+            if (BlockFirstRead && Interlocked.Exchange(ref _blockedReadWaitUsed, 1) == 0)
+            {
+                FirstReadEntered.TrySetResult();
+                await ReleaseFirstRead.Task.WaitAsync(cancellationToken);
+            }
+            if (ReadDelay > TimeSpan.Zero)
+                await Task.Delay(ReadDelay, cancellationToken);
+            return readCount > 1 && ForceReadback is not null ? ForceReadback : Current;
         }
-        return ReadCount > 1 && ForceReadback is not null ? ForceReadback : Current;
+        finally
+        {
+            Interlocked.Decrement(ref _activeReads);
+        }
+    }
+
+    private static void UpdateMaximum(ref int maximum, int value)
+    {
+        int current;
+        while ((current = Volatile.Read(ref maximum)) < value &&
+               Interlocked.CompareExchange(ref maximum, value, current) != current) { }
     }
 
     public Task SetApplicationContentProtectionAsync(string applicationName, bool blocked, CancellationToken cancellationToken = default)

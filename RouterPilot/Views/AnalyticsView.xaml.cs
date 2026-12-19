@@ -315,6 +315,25 @@ namespace RouterPilot.Views
             window.ShowDialog();
         }
 
+        private void ApplicationFilter_Checked(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: string filter } &&
+                !string.Equals(_dataStatistics.SelectedApplicationFilter, filter, StringComparison.Ordinal))
+                _dataStatistics.SelectedApplicationFilter = filter;
+        }
+
+        private async void AllApplications_LoadingRow(object? sender, DataGridRowEventArgs e)
+        {
+            if (e.Row.Item is ApplicationTrafficRow row)
+                await _dataStatistics.EnsureApplicationProtectionStateAsync(row, null);
+        }
+
+        private async void TopApplicationRow_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: ApplicationTrafficStat app })
+                await _dataStatistics.EnsureApplicationProtectionStateAsync(null, app);
+        }
+
         private async void RefreshApplicationDetail_Click(object sender, RoutedEventArgs e)
         {
             if (_dataStatistics.SelectedDetail is { } detail)

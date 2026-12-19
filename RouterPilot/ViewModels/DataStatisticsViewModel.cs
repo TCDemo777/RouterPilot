@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -70,6 +71,10 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     public ObservableCollection<ApplicationTrafficStat> TopApps { get; } = new();
     public ObservableCollection<ApplicationTrafficRow> AllApplications { get; } = new();
     public IReadOnlyList<string> ApplicationFilters { get; } = ["All", "Allowed", "Blocked", "Unknown"];
+    public bool IsAllApplicationFilterSelected => SelectedApplicationFilter == "All";
+    public bool IsAllowedApplicationFilterSelected => SelectedApplicationFilter == "Allowed";
+    public bool IsBlockedApplicationFilterSelected => SelectedApplicationFilter == "Blocked";
+    public bool IsUnknownApplicationFilterSelected => SelectedApplicationFilter == "Unknown";
     public ObservableCollection<ApplicationTrafficDistributionItem> ApplicationDistribution { get; } = new();
     public ICollectionView AllApplicationsView { get; }
     public ObservableCollection<ApplicationDeviceTraffic> DetailDevices { get; } = new();
@@ -145,6 +150,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             new SortDescription(nameof(ApplicationTrafficRow.TotalBytes), ListSortDirection.Descending));
         AllApplicationsView.Filter = FilterApplication;
         AllApplications.CollectionChanged += (_, _) => NotifyFullTablePresentationChanged();
+        _dataStatisticsService.ApplicationProtectionStateChanged += ApplicationProtectionStateChanged;
         DetailDevicesView = CollectionViewSource.GetDefaultView(DetailDevices);
         DetailDevicesView.SortDescriptions.Add(new SortDescription(nameof(ApplicationDeviceTraffic.TotalBytes), ListSortDirection.Descending));
         DetailDevices.CollectionChanged += (_, _) => NotifyDetailPresentationChanged();
@@ -413,7 +419,13 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                 _topAppsPeriodSeconds = snapshot.PeriodSeconds;
                 CurrentPeriod = FormatPeriod(snapshot.PeriodSeconds);
                 foreach (ApplicationTrafficStat app in snapshot.TopApps)
+                {
                     TopApps.Add(app);
+                    if (app.IsBlocked is bool appBlocked)
+                        _dataStatisticsService.CacheObservedApplicationProtectionState(
+                            capabilityFact.Context.RouterProfileId, capabilityFact.Context.Version,
+                            app.ApplicationId, app.ApplicationName, appBlocked);
+                }
                 TrafficSeries = BuildTrafficSeries(snapshot.TopApps);
                 break;
 
@@ -459,10 +471,15 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
     private async Task RefreshFullTableAsync(long? topAppsPeriodSeconds)
     {
+        DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
+        if (context is null || !IsCurrentContext(context))
+            return;
         try
         {
             FullApplicationStatisticsReadResult result = await _dataStatisticsService
                 .ReadFullApplicationsAsync(_disposeCancellation.Token);
+            if (!IsCurrentContext(context))
+                return;
             _fullTableLoaded = true;
             ApplyFullTable(result, topAppsPeriodSeconds);
         }
@@ -505,6 +522,13 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         {
             app.PropertyChanged += ApplicationRow_PropertyChanged;
             AllApplications.Add(app);
+            if (app.IsBlocked is bool appBlocked)
+            {
+                DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
+                if (context is not null)
+                _dataStatisticsService.CacheObservedApplicationProtectionState(
+                    context.RouterProfileId, context.Version, app.ApplicationId, app.ApplicationName, appBlocked);
+            }
         }
 
         BuildApplicationDistribution(snapshot.Applications);
@@ -537,12 +561,21 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             !await _detailGate.WaitAsync(0))
             return;
 
+        DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
+        if (context is null || !IsCurrentContext(context))
+        {
+            _detailGate.Release();
+            return;
+        }
+
         try
         {
             IsDetailLoading = true;
             DetailError = string.Empty;
             ApplicationTrafficDetailReadResult result = await _dataStatisticsService
-                .ReadApplicationDetailAsync(applicationId, applicationName, _disposeCancellation.Token);
+                .ReadApplicationDetailAsync(applicationId, applicationName, _disposeCancellation.Token, context);
+            if (!IsCurrentContext(context))
+                return;
             if (result.Availability != ApplicationTrafficDetailAvailability.Available || result.Detail is null)
             {
                 DetailDevices.Clear();
@@ -581,6 +614,89 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             IsDetailLoading = false;
             _detailGate.Release();
         }
+    }
+
+    public async Task EnsureApplicationProtectionStateAsync(ApplicationTrafficRow? tableRow,
+        ApplicationTrafficStat? activityRow)
+    {
+        string applicationId = tableRow?.ApplicationId ?? activityRow?.ApplicationId ?? string.Empty;
+        string applicationName = tableRow?.ApplicationName ?? activityRow?.ApplicationName ?? string.Empty;
+        if (_disposed || string.IsNullOrWhiteSpace(applicationId) || string.IsNullOrWhiteSpace(applicationName))
+            return;
+
+        if (tableRow?.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading ||
+            activityRow?.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading)
+            return;
+
+        ApplicationTrafficRow[] matchingTableRows = AllApplications.Where(row =>
+            row.ApplicationId == applicationId && row.ApplicationName == applicationName).ToArray();
+        ApplicationTrafficStat[] matchingActivityRows = TopApps.Where(row =>
+            row.ApplicationId == applicationId && row.ApplicationName == applicationName).ToArray();
+        foreach (ApplicationTrafficRow row in matchingTableRows)
+            if (!row.IsBlocked.HasValue && row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Awaiting)
+                row.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Loading;
+        foreach (ApplicationTrafficStat row in matchingActivityRows)
+            if (!row.IsBlocked.HasValue && row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Awaiting)
+                row.ProtectionStateAvailability = ApplicationProtectionStateAvailability.Loading;
+
+        DataStatisticsContextStamp? rowContext = _currentCapabilityFact?.Context;
+        if (rowContext is null || !IsCurrentContext(rowContext))
+        {
+            ApplyProtectionStateToRows(applicationId, applicationName, null, ApplicationProtectionStateAvailability.Awaiting);
+            return;
+        }
+        ApplicationProtectionStateReadResult result;
+        try
+        {
+            result = await _dataStatisticsService.ReadApplicationProtectionStateAsync(
+                applicationId, applicationName, _disposeCancellation.Token, rowContext);
+        }
+        catch (OperationCanceledException) when (_disposeCancellation.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (!IsCurrentContext(rowContext))
+            return;
+        ApplyProtectionStateToRows(applicationId, applicationName, result.IsBlocked, result.Availability);
+    }
+
+    private void ApplicationProtectionStateChanged(object? sender, ApplicationProtectionStateChangedEventArgs e)
+    {
+        void Apply()
+        {
+            if (!_disposed && IsCurrentContext(new DataStatisticsContextStamp(e.RouterProfileId, e.RouterContextVersion)))
+                ApplyProtectionStateToRows(e.ApplicationId, e.ApplicationName, e.IsBlocked, e.Availability);
+        }
+
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+            _ = dispatcher.BeginInvoke((Action)Apply);
+        else
+            Apply();
+    }
+
+    private void ApplyProtectionStateToRows(string applicationId, string applicationName, bool? isBlocked,
+        ApplicationProtectionStateAvailability availability)
+    {
+        foreach (ApplicationTrafficRow row in AllApplications.Where(row =>
+                     row.ApplicationId == applicationId && row.ApplicationName == applicationName))
+        {
+            row.IsBlocked = isBlocked;
+            row.ProtectionStateAvailability = availability;
+        }
+        foreach (ApplicationTrafficStat row in TopApps.Where(row =>
+                     row.ApplicationId == applicationId && row.ApplicationName == applicationName))
+        {
+            row.IsBlocked = isBlocked;
+            row.ProtectionStateAvailability = availability;
+        }
+        if (SelectedDetail is { } detail && detail.ApplicationId == applicationId && detail.ApplicationName == applicationName)
+        {
+            detail.IsBlocked = isBlocked;
+            OnPropertyChanged(nameof(DetailBlockState));
+        }
+        AllApplicationsView.Refresh();
+        NotifyFullTablePresentationChanged();
     }
 
     private string ResolveDeviceDisplayName(ApplicationDeviceTraffic device, IReadOnlyDictionary<string, ClientProfile> profiles)
@@ -811,8 +927,15 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
     public static bool MatchesApplicationFilter(ApplicationTrafficRow application, string? filter) => filter switch
     {
-        "Allowed" => application.IsBlocked == false,
-        "Blocked" => application.IsBlocked == true,
+        // Keep awaiting rows in a selected state filter long enough for their
+        // virtualized row to request authoritative state. They leave the filter
+        // as soon as that read establishes a different state or unavailable.
+        "Allowed" => application.IsBlocked == false ||
+            (application.IsBlocked is null && application.ProtectionStateAvailability is
+                ApplicationProtectionStateAvailability.Awaiting or ApplicationProtectionStateAvailability.Loading),
+        "Blocked" => application.IsBlocked == true ||
+            (application.IsBlocked is null && application.ProtectionStateAvailability is
+                ApplicationProtectionStateAvailability.Awaiting or ApplicationProtectionStateAvailability.Loading),
         "Unknown" => application.IsBlocked is null,
         _ => true
     };
@@ -842,13 +965,16 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         if (_disposed || row.IsBlocked is not bool currentBlocked || row.IsProtectionPending)
             return;
 
-        DataStatisticsContextStamp context = new(_activeRouter.CurrentProfileId, _activeRouter.Version);
+        DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
+        if (context is null || !IsCurrentContext(context))
+            return;
         row.IsProtectionPending = true;
         row.ProtectionMessage = string.Empty;
         try
         {
             ApplicationProtectionMutationResult result = await _dataStatisticsService.SetApplicationContentProtectionAsync(
-                row.ApplicationId, row.ApplicationName, !currentBlocked, currentBlocked, _disposeCancellation.Token);
+                row.ApplicationId, row.ApplicationName, !currentBlocked, currentBlocked,
+                _disposeCancellation.Token, context);
             if (!IsCurrentContext(context))
             {
                 row.ProtectionMessage = "The active router changed; refresh to see current policy.";
@@ -954,6 +1080,10 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     partial void OnSelectedApplicationFilterChanged(string value)
     {
         AllApplicationsView.Refresh();
+        OnPropertyChanged(nameof(IsAllApplicationFilterSelected));
+        OnPropertyChanged(nameof(IsAllowedApplicationFilterSelected));
+        OnPropertyChanged(nameof(IsBlockedApplicationFilterSelected));
+        OnPropertyChanged(nameof(IsUnknownApplicationFilterSelected));
         NotifyFullTablePresentationChanged();
     }
 
@@ -972,6 +1102,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             return;
 
         _disposed = true;
+        _dataStatisticsService.ApplicationProtectionStateChanged -= ApplicationProtectionStateChanged;
         _disposeCancellation.Cancel();
         _disposeCancellation.Dispose();
         _refreshGate.Dispose();

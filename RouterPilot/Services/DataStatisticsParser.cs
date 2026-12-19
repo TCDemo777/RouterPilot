@@ -98,15 +98,25 @@ public static class DataStatisticsParser
         };
     }
 
-    private static ApplicationTrafficStat ParseApplication(JsonElement app) => new()
+    private static ApplicationTrafficStat ParseApplication(JsonElement app)
     {
+        bool? applicationBlocked = app.TryGetProperty("application_block", out JsonElement blocked)
+            ? ReadNullableBool(blocked)
+            : null;
+        return new ApplicationTrafficStat
+        {
         ApplicationId = ReadString(app, "application_id"), ApplicationName = ReadString(app, "application_name"),
         Label = ReadString(app, "label"), IconUrl = ReadString(app, "icon"),
         UploadBytes = ReadNullableInt64(app, "upload") ?? 0, DownloadBytes = ReadNullableInt64(app, "download") ?? 0,
         TotalBytes = ReadNullableInt64(app, "total") ?? 0,
+        IsBlocked = applicationBlocked,
+        ProtectionStateAvailability = applicationBlocked.HasValue
+            ? ApplicationProtectionStateAvailability.Available
+            : ApplicationProtectionStateAvailability.Awaiting,
         TimeSeries = app.TryGetProperty("time_series", out JsonElement series) && series.ValueKind == JsonValueKind.Array
             ? series.EnumerateArray().Select(ParsePoint).ToArray() : []
-    };
+        };
+    }
 
     private static ApplicationTrafficPoint ParsePoint(JsonElement point) => new()
     {
@@ -115,8 +125,13 @@ public static class DataStatisticsParser
         TotalBytes = ReadNullableInt64(point, "total") ?? 0
     };
 
-    private static ApplicationTrafficRow ParseFullApplication(JsonElement app) => new()
+    private static ApplicationTrafficRow ParseFullApplication(JsonElement app)
     {
+        bool? applicationBlocked = app.TryGetProperty("application_block", out JsonElement blocked)
+            ? ReadNullableBool(blocked)
+            : null;
+        return new ApplicationTrafficRow
+        {
         ApplicationId = ReadString(app, "application_id"),
         ApplicationName = ReadString(app, "application_name"),
         Label = ReadString(app, "label"),
@@ -125,10 +140,12 @@ public static class DataStatisticsParser
         DownloadBytes = ReadNullableInt64(app, "download") ?? 0,
         TotalBytes = ReadNullableInt64(app, "total") ?? 0,
         PacketCount = ReadNullableInt64(app, "packets"),
-        IsBlocked = app.TryGetProperty("application_block", out JsonElement blocked)
-            ? ReadNullableBool(blocked)
-            : null
-    };
+        IsBlocked = applicationBlocked,
+        ProtectionStateAvailability = applicationBlocked.HasValue
+            ? ApplicationProtectionStateAvailability.Available
+            : ApplicationProtectionStateAvailability.Awaiting
+        };
+    }
 
     private static ApplicationDeviceTraffic ParseDevice(string macAddress, JsonElement device) => new()
     {
