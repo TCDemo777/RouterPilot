@@ -1,5 +1,15 @@
 # RouterPilot Changelog
 
+## 3.0.3 — Security, Wi-Fi & Reliability Update
+
+- Adds optional shared-PIN PassLock protection for Wireless Networks, VPN and Port Forwarding, with Privacy & Security protected automatically while PassLock is enabled.
+- Restores independent AdGuard Home authentication using its native login session when router and AdGuard credentials differ; improves profile isolation, session recovery and remembered/temporary credential handling.
+- Adds wireless network editing, current-password retrieval and QR sharing, with staged review and mutation safeguards; Radios distinguishes configured channel selection from actual operation where reported.
+- Adds the Applications subtab and shared application access states, filters and verified control presentation while retaining existing Analytics traffic charts and history.
+- Improves CPU utilisation sampling from successive kernel counters, Settings presentation, and weak-signal health classification. Update checks remain read-only and do not install updates automatically.
+
+See [`v3.0.3 release notes`](../docs/release-notes/v3.0.3.md) for scope, limitations and release validation.
+
 ## 3.0.2 — Reliability and quality of life update
 
 - Improves separate AdGuard Home credential handling for router-hosted installations, connection testing, secure password remembering for the current Windows user, password reveal controls and credential presentation while preserving router-login authentication and recovery.
