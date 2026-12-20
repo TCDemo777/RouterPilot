@@ -362,6 +362,43 @@ namespace RouterPilot.Views
             }
         }
 
+        private void BlocklistManagementRow_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (sender is not Grid layout ||
+                FindDescendant<StackPanel>(layout, "BlocklistActionGroup") is not { } actions ||
+                FindDescendant<Grid>(layout, "BlocklistMetadataGroup") is not { } metadata)
+                return;
+
+            // Measure the complete action group, rather than relying on a fixed row width.
+            // At compact widths it moves below the metadata as a single unit, so the selector
+            // and destructive action remain fully visible together.
+            double requiredInlineWidth = actions.DesiredSize.Width + Math.Min(metadata.DesiredSize.Width, 300) + 12;
+            bool stackActions = layout.ActualWidth < requiredInlineWidth;
+            bool alreadyStacked = Grid.GetRow(actions) == 1;
+            if (stackActions == alreadyStacked) return;
+
+            if (stackActions)
+            {
+                Grid.SetColumnSpan(metadata, 2);
+                metadata.Margin = new Thickness(0);
+                Grid.SetRow(actions, 1);
+                Grid.SetColumn(actions, 0);
+                Grid.SetColumnSpan(actions, 2);
+                actions.Margin = new Thickness(0, 8, 0, 0);
+                actions.HorizontalAlignment = HorizontalAlignment.Right;
+            }
+            else
+            {
+                Grid.SetColumnSpan(metadata, 1);
+                metadata.Margin = new Thickness(0, 0, 12, 0);
+                Grid.SetRow(actions, 0);
+                Grid.SetColumn(actions, 1);
+                Grid.SetColumnSpan(actions, 1);
+                actions.Margin = new Thickness(0);
+                actions.HorizontalAlignment = HorizontalAlignment.Left;
+            }
+        }
+
         private void CopyBlocklistUrl_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not MenuItem { Tag: string url } || string.IsNullOrWhiteSpace(url)) return;
