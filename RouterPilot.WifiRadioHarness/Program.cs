@@ -103,6 +103,49 @@ Check(roleTelemetry.Select(item => item.NetworkRoleDisplay).SequenceEqual(["Main
     "Operational and inactive SSIDs must share roles through radio/interface identity, not SSID wording.");
 Check(roleTelemetry.Select(item => item.RoleDisplay).SequenceEqual(["Main", "Guest", "IoT", "Unknown"]),
     "Operational role badges must expose the same display property used by configured-network badge styling.");
+bool roleDisplayNotified = false;
+var roleNotificationProbe = new WifiRadioInfo { Radio = "role-phy", Interface = "main-if", Ssid = "Shared SSID", Band = "2.4 GHz", Status = "Active" };
+roleNotificationProbe.PropertyChanged += (_, args) => roleDisplayNotified |= args.PropertyName == nameof(WifiRadioInfo.RoleDisplay);
+WifiConfigurationTelemetryProjection.ApplyNetworkRoles(roles, [roleNotificationProbe]);
+Check(roleDisplayNotified && roleNotificationProbe.RoleDisplay == "Main",
+    "operational role changes notify the shared WPF badge display binding");
+roleTelemetry[0].Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:01", Name = "Main client" });
+roleTelemetry[1].Status = "Active";
+roleTelemetry[1].Band = "5 GHz";
+roleTelemetry[1].Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:02", Name = "Guest client" });
+roleTelemetry[2].Band = "6 GHz";
+roleTelemetry[2].Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:03", Name = "IoT client" });
+roleTelemetry[3].Band = "60 GHz";
+roleTelemetry[3].Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:04", Name = "Unclassified client" });
+var duplicateMloObservation = new WifiRadioInfo { Radio = "mlo-secondary", Interface = "mlo1", Band = "6 GHz", Status = "Active" };
+duplicateMloObservation.Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:02", Name = "Guest client" });
+WifiClientDistributionSummary distribution = WifiClientDistributionProjection.Project(roleTelemetry.Append(duplicateMloObservation)).Summary;
+Check(distribution.Total == 4 && distribution.Band24 == 1 && distribution.Band5 == 0 && distribution.Band6 == 1 &&
+      distribution.OtherFrequency == 2 && distribution.Main == 1 && distribution.Guest == 1 && distribution.IoT == 1 &&
+      distribution.UnknownRole == 1 && distribution.Band24 + distribution.Band5 + distribution.Band6 + distribution.OtherFrequency == distribution.Total &&
+      distribution.Main + distribution.Guest + distribution.IoT + distribution.UnknownRole == distribution.Total,
+    $"Frequency and explicit role distributions reconcile independently and deduplicate a client observed on multiple MLO interfaces: {distribution}.");
+roleTelemetry[1].Clients.Add(new WifiClientInfo { MacAddress = "02:00:00:00:00:01", Name = "Main client" });
+WifiClientDistributionSummary ambiguousDistribution = WifiClientDistributionProjection.Project(roleTelemetry).Summary;
+Check(ambiguousDistribution.Total == 4 && ambiguousDistribution.Main == 0 && ambiguousDistribution.Guest == 1 &&
+      ambiguousDistribution.IoT == 1 && ambiguousDistribution.UnknownRole == 2 && ambiguousDistribution.OtherFrequency == 2,
+    "A multi-interface client with conflicting explicit roles or frequencies is counted once in Unknown rather than arbitrarily assigned.");
+Check(WifiClientDistributionProjection.Project([]).Summary.Total == 0 &&
+      WifiRecommendationPresentation.ResolveDeviceName("Living Room TV", "router-host", "02:00:00:00:00:01") == "Living Room TV" &&
+      WifiRecommendationPresentation.ResolveDeviceName("Unknown device", "phone-host", "02:00:00:00:00:01") == "phone-host" &&
+      WifiRecommendationPresentation.ResolveDeviceName("Unknown device", "Unknown device", "02:00:00:00:00:01") == "02:00:00:00:00:01" &&
+      WifiRecommendationPresentation.ResolveDeviceName("Unknown device", "Unknown device", "-") == "Unknown device" &&
+      WifiRecommendationPresentation.CanOpenDetails("02:00:00:00:00:01") && !WifiRecommendationPresentation.CanOpenDetails("phone-host"),
+    "Empty Wi-Fi distributions and recommendation name/identity fallbacks preserve only reliable MAC navigation.");
+WifiRadioInfo clipboardRadio = new() { Ssid = "Synthetic SSID", Band = "5 GHz", Channel = "44", Security = "sae-mixed", Status = "Active" };
+var clipboardInfo = WifiNetworkClipboardInfo.From(clipboardRadio);
+WifiNetworkClipboardInfo configuredClipboardInfo = WifiNetworkClipboardInfo.From(roles.Interfaces[0] with { HasPassword = true });
+Check(clipboardInfo.Tooltip.Contains("Synthetic SSID", StringComparison.Ordinal) &&
+      clipboardInfo.Tooltip.Contains("WPA2/WPA3 Personal", StringComparison.Ordinal) &&
+      clipboardInfo.ValueFor("Channel") == "Channel 44" && clipboardInfo.Summary.Contains("Network role: Unknown", StringComparison.Ordinal) &&
+      !clipboardInfo.Summary.Contains("fixture-secret", StringComparison.OrdinalIgnoreCase) &&
+      !configuredClipboardInfo.HasChannel && !configuredClipboardInfo.Summary.Contains("Password", StringComparison.OrdinalIgnoreCase),
+    "Network tooltip and clipboard projection contain labelled non-sensitive values and omit unavailable configured channel data.");
 WifiConfigurationTelemetryProjection.ApplyNetworkRoles(roles with { Availability = "Refresh failed; showing last verified configuration." }, roleTelemetry);
 Check(roleTelemetry.All(item => item.NetworkRole == WifiNetworkRole.Unknown),
     "Stale configuration must not be applied as a current operational role.");

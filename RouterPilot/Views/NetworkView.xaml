@@ -75,6 +75,31 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="Network.WifiContextMenuItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Style.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.PrimarySubtle}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <ContextMenu x:Key="Network.WifiNetworkContextMenu" x:Shared="False"
+                     Background="{DynamicResource Brush.SurfaceMuted}"
+                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                     DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+            <MenuItem Style="{StaticResource Network.WifiContextMenuItem}" Header="Copy SSID" Tag="Ssid" IsEnabled="{Binding HasSsid}" Click="CopyWifiNetworkField_Click"/>
+            <MenuItem Style="{StaticResource Network.WifiContextMenuItem}" Header="Copy network role" Tag="Role" IsEnabled="{Binding HasRole}" Click="CopyWifiNetworkField_Click"/>
+            <MenuItem Style="{StaticResource Network.WifiContextMenuItem}" Header="Copy frequency band" Tag="Band" IsEnabled="{Binding HasBand}" Click="CopyWifiNetworkField_Click"/>
+            <MenuItem Style="{StaticResource Network.WifiContextMenuItem}" Header="Copy channel" Tag="Channel" IsEnabled="{Binding HasChannel}" Click="CopyWifiNetworkField_Click"/>
+            <MenuItem Style="{StaticResource Network.WifiContextMenuItem}" Header="Copy security type" Tag="Security" IsEnabled="{Binding HasSecurity}" Click="CopyWifiNetworkField_Click"/>
+            <Separator/>
+            <MenuItem Style="{StaticResource Network.WifiContextMenuItem}" Header="Copy network summary" Tag="Summary" IsEnabled="{Binding HasSummary}" Click="CopyWifiNetworkField_Click"/>
+        </ContextMenu>
 
         <Style x:Key="Network.ProgressBar"
                TargetType="ProgressBar">
@@ -368,6 +393,8 @@
                             </WrapPanel>
                             <TextBlock Margin="0,0,0,12" Style="{DynamicResource Text.Muted}"
                                        Text="Restarting Wi-Fi may temporarily disconnect wireless devices."/>
+                            <TextBlock x:Name="WifiClipboardStatusText" Margin="0,0,0,8"
+                                       Style="{DynamicResource Text.Muted}" Visibility="Collapsed"/>
 
                             <TextBlock Margin="0,0,0,8" FontSize="11" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush.TextMuted}" Text="CURRENT ROUTER STATE - READ ONLY"/>
@@ -450,9 +477,9 @@
                                     </Grid>
                                     <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding WifiConfigurationSnapshot.Interfaces}">
                                         <ItemsControl.ItemTemplate><DataTemplate>
-                                            <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Grid Margin="0,4" Tag="{Binding ClipboardInfo}" ContextMenu="{StaticResource Network.WifiNetworkContextMenu}"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock MaxWidth="220" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding Ssid, TargetNullValue=(unknown)}"/>
+                                                    <TextBlock MaxWidth="220" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding NetworkTooltip}" Text="{Binding Ssid, TargetNullValue=(unknown)}"/>
                                                     <Border Margin="8,0,0,0" Style="{StaticResource Network.WifiRoleBadge}">
                                                         <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding RoleDisplay}"/>
                                                     </Border>
@@ -487,7 +514,7 @@
                             <ItemsControl ItemsSource="{Binding ActiveWifiNetworks, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Margin="0,0,0,10" Background="{DynamicResource Brush.SurfaceMuted}"
+                                        <Border Margin="0,0,0,10" Tag="{Binding ClipboardInfo}" ContextMenu="{StaticResource Network.WifiNetworkContextMenu}" Background="{DynamicResource Brush.SurfaceMuted}"
                                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                             <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Padding="14">
                                                 <Expander.Header>
@@ -495,7 +522,7 @@
                                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                         <StackPanel>
                                                             <StackPanel Orientation="Horizontal">
-                                                                <TextBlock FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Ssid}" Text="{Binding Ssid}"/>
+                                                                <TextBlock FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding NetworkTooltip}" Text="{Binding Ssid}"/>
                                                                 <Border Margin="10,0,0,0" Style="{StaticResource Network.WifiRoleBadge}">
                                                                     <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding RoleDisplay}"/>
                                                                 </Border>
@@ -549,11 +576,11 @@
                                 </Expander.Header>
                                 <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding InactiveWifiNetworks, Mode=OneWay}">
                                     <ItemsControl.ItemTemplate><DataTemplate>
-                                        <Border Margin="0,0,0,6" Padding="10" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
+                                        <Border Margin="0,0,0,6" Padding="10" Tag="{Binding ClipboardInfo}" ContextMenu="{StaticResource Network.WifiNetworkContextMenu}" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8">
                                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                 <StackPanel>
                                                     <StackPanel Orientation="Horizontal">
-                                                        <TextBlock MaxWidth="360" FontWeight="SemiBold" Text="{Binding Ssid, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock MaxWidth="360" FontWeight="SemiBold" ToolTip="{Binding NetworkTooltip}" Text="{Binding Ssid, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                                         <Border Margin="8,0,0,0" Style="{StaticResource Network.WifiRoleBadge}">
                                                             <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding RoleDisplay, Mode=OneWay}"/>
                                                         </Border>
@@ -700,7 +727,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Width="330" Margin="0,0,12,12" Padding="16"
+                                                <Border Width="330" Margin="0,0,12,12" Padding="16" Tag="{Binding ClipboardInfo}" ContextMenu="{StaticResource Network.WifiNetworkContextMenu}"
                                                     Background="{DynamicResource Brush.SurfaceMuted}"
                                                     BorderBrush="{DynamicResource Brush.Border}"
                                                     BorderThickness="1" CornerRadius="10">
@@ -729,7 +756,7 @@
                                                         </StackPanel>
                                                     </Grid>
                                                     <TextBlock Grid.Row="2" FontSize="15" FontWeight="SemiBold"
-                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Ssid}"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding NetworkTooltip}"
                                                                Foreground="{DynamicResource Brush.TextPrimary}" Text="{Binding Ssid}"/>
                                                     <StackPanel Grid.Row="4">
                                                         <TextBlock Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding ChannelSummary}"/>
@@ -775,16 +802,31 @@
                                     Background="{DynamicResource Brush.SurfaceMuted}"
                                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
                                 <StackPanel>
-                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wireless band distribution"/>
-                                    <Grid Margin="0,12,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel><TextBlock Style="{DynamicResource Text.Muted}" Text="Wi-Fi clients"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding WifiUniqueClientTotal}"/></StackPanel>
-                                        <StackPanel Grid.Column="1"><TextBlock Style="{DynamicResource Text.Muted}" Text="2.4 GHz"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding Wifi24ClientTotal}"/></StackPanel>
-                                        <StackPanel Grid.Column="2"><TextBlock Style="{DynamicResource Text.Muted}" Text="5 GHz"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding Wifi5ClientTotal}"/></StackPanel>
-                                        <StackPanel Grid.Column="3"><TextBlock Style="{DynamicResource Text.Muted}" Text="6 GHz"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding Wifi6ClientTotal}"/></StackPanel>
-                                        <StackPanel Grid.Column="4"><TextBlock Style="{DynamicResource Text.Muted}" Text="Guest"/><TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="SemiBold" Text="{Binding WifiGuestClientTotal}"/></StackPanel>
+                                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wireless distribution"/>
+                                    <TextBlock Margin="0,3,0,10" Style="{DynamicResource Text.Muted}"
+                                               Text="{Binding WifiDistributionStatusDisplay, Mode=OneWay}" TextWrapping="Wrap"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock FontWeight="SemiBold" Text="By frequency"/>
+                                            <UniformGrid Margin="0,7,0,0" Columns="3">
+                                                <StackPanel Margin="0,0,6,6"><TextBlock Style="{DynamicResource Text.Muted}" Text="Total"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding WifiDistributionTotalDisplay}"/></StackPanel>
+                                                <StackPanel Margin="0,0,6,6"><TextBlock Style="{DynamicResource Text.Muted}" Text="2.4 GHz"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding Wifi24DistributionDisplay}"/></StackPanel>
+                                                <StackPanel Margin="0,0,6,6"><TextBlock Style="{DynamicResource Text.Muted}" Text="5 GHz"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding Wifi5DistributionDisplay}"/></StackPanel>
+                                                <StackPanel Margin="0,0,6,0"><TextBlock Style="{DynamicResource Text.Muted}" Text="6 GHz"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding Wifi6DistributionDisplay}"/></StackPanel>
+                                                <StackPanel Margin="0,0,6,0"><TextBlock Style="{DynamicResource Text.Muted}" Text="Other / Unknown"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Text="{Binding WifiOtherFrequencyDistributionDisplay}"/></StackPanel>
+                                            </UniformGrid>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Width="1" HorizontalAlignment="Center" Background="{DynamicResource Brush.Border}"/>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock FontWeight="SemiBold" Text="By network role"/>
+                                            <UniformGrid Margin="0,7,0,0" Columns="4">
+                                                <StackPanel Margin="0,0,6,0"><TextBlock Style="{DynamicResource Text.Muted}" Text="Main"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Primary}" Text="{Binding WifiMainDistributionDisplay}"/></StackPanel>
+                                                <StackPanel Margin="0,0,6,0"><TextBlock Style="{DynamicResource Text.Muted}" Text="Guest"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Success}" Text="{Binding WifiGuestDistributionDisplay}"/></StackPanel>
+                                                <StackPanel Margin="0,0,6,0"><TextBlock Style="{DynamicResource Text.Muted}" Text="IoT"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" Text="{Binding WifiIoTDistributionDisplay}"/></StackPanel>
+                                                <StackPanel><TextBlock Style="{DynamicResource Text.Muted}" Text="Unknown"/><TextBlock Margin="0,2,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding WifiUnknownRoleDistributionDisplay}"/></StackPanel>
+                                            </UniformGrid>
+                                        </StackPanel>
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -891,29 +933,18 @@
                                     <StackPanel>
                                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wi-Fi recommendations"/>
                                         <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="Recommendations are based only on current observed station signal."/>
+                                        <TextBlock x:Name="WifiRecommendationStatusText" Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Visibility="Collapsed" Text="Client details are unavailable for this device."/>
                                         <ItemsControl Margin="0,10,0,0" ItemsSource="{Binding WeakWifiClients}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Grid Margin="0,0,0,10">
-                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="132"/></Grid.ColumnDefinitions>
-                                                        <StackPanel>
-                                                            <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding Name}"/>
-                                                            <TextBlock Margin="0,3,8,0" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap">
-                                                                <Run Text="{Binding Band}"/><Run Text=" • "/><Run Text="{Binding Ssid}"/>
-                                                            </TextBlock>
-                                                        </StackPanel>
-                                                        <TextBlock Grid.Column="1" HorizontalAlignment="Stretch" TextAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding SignalQuality}" Value="Poor"><Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/></DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                            <Run Text="{Binding SignalQuality}"/><Run Text=" • "/><Run Text="{Binding Signal}"/>
-                                                        </TextBlock>
-                                                    </Grid>
+                                                    <Button Margin="0,0,0,6" Padding="8,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="{Binding MacAddress}" IsEnabled="{Binding CanOpenDetails}" Click="OpenWifiRecommendationClient_Click" ToolTip="Open this device's Client details">
+                                                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}"><Setter Property="Padding" Value="8,6"/><Setter Property="MinHeight" Value="34"/></Style></Button.Style>
+                                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                            <StackPanel><TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding Name}"/><TextBlock Margin="0,3,8,0" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Band}"/><Run Text=" · "/><Run Text="{Binding Ssid}"/></TextBlock></StackPanel>
+                                                            <TextBlock Grid.Column="1" Margin="8,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/><Style.Triggers><DataTrigger Binding="{Binding SignalQuality}" Value="Poor"><Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding SignalQuality}"/><Run Text=" · "/><Run Text="{Binding Signal}"/></TextBlock>
+                                                            <TextBlock Grid.Column="2" Margin="4,0,0,0" VerticalAlignment="Center" FontSize="17" Foreground="{DynamicResource Brush.TextMuted}" Text="›"/>
+                                                        </Grid>
+                                                    </Button>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>

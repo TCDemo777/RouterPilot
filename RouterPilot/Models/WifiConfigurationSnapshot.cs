@@ -48,6 +48,8 @@ public sealed record WifiConfiguredInterface(
         _ => WifiNetworkRole.Unknown
     };
     public string RoleDisplay => WifiNetworkRolePresentation.Display(Role);
+    public WifiNetworkClipboardInfo ClipboardInfo => WifiNetworkClipboardInfo.From(this);
+    public string NetworkTooltip => ClipboardInfo.Tooltip;
     public string BandDisplay => WifiConfigurationDisplay.Band(RadioBand);
     public string SecurityDisplay => WifiConfigurationDisplay.Security(Security);
     public string PasswordState => HasPassword ? "Password configured" : "Password not reported";

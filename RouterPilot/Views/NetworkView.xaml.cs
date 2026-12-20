@@ -274,11 +274,13 @@ namespace RouterPilot.Views
             {
                 foreach (WifiRadioInfo network in dashboard.WifiNetworks)
                     network.NetworkRole = WifiNetworkRole.Unknown;
+                dashboard.RefreshWifiClientDistribution();
                 return;
             }
 
             WifiConfigurationTelemetryProjection.ApplyNetworkRoles(snapshot, dashboard.WifiNetworks.ToArray());
             WifiConfigurationSnapshot enriched = WifiConfigurationTelemetryProjection.Apply(snapshot, dashboard.WifiNetworks.ToArray());
+            dashboard.RefreshWifiClientDistribution();
             bool changed = snapshot.Interfaces.Count != enriched.Interfaces.Count ||
                 snapshot.Interfaces.Zip(enriched.Interfaces).Any(pair =>
                     pair.First.ConnectedDeviceCount != pair.Second.ConnectedDeviceCount ||
@@ -644,6 +646,8 @@ namespace RouterPilot.Views
                     foreach (WifiRadioInfo network in wifiDashboard.WifiNetworks)
                         network.NetworkRole = WifiNetworkRole.Unknown;
 
+                wifiDashboard.RefreshWifiClientDistribution();
+
                 WifiRadioCards.ItemsSource = showWifiOverview ? wifiDashboard.ActiveWifiNetworks : wifiDashboard.WifiNetworks;
             }
 
@@ -720,6 +724,49 @@ namespace RouterPilot.Views
                 Owner = Window.GetWindow(this)
             };
             share.ShowDialog();
+        }
+
+        private void CopyWifiNetworkField_Click(object sender, RoutedEventArgs e)
+        {
+            if (_dedicatedWifiDestination && WifiTabs.SelectedIndex == PassLockProtectedTabSelection.WirelessNetworksTabIndex &&
+                !EnsureWirelessPassLock()) return;
+            if (sender is not MenuItem { Tag: string field, DataContext: WifiNetworkClipboardInfo info }) return;
+            string value = info.ValueFor(field);
+            if (string.IsNullOrWhiteSpace(value)) return;
+
+            try
+            {
+                Clipboard.SetText(value);
+                string label = field switch
+                {
+                    "Ssid" => "SSID",
+                    "Role" => "Network role",
+                    "Band" => "Frequency band",
+                    "Security" => "Security type",
+                    "Channel" => "Channel",
+                    _ => "Wi-Fi network summary"
+                };
+                WifiClipboardStatusText.Text = $"{label} copied.";
+                WifiClipboardStatusText.Visibility = Visibility.Visible;
+            }
+            catch (Exception exception) when (exception is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+            {
+                WifiClipboardStatusText.Text = "Network information could not be copied. Try again.";
+                WifiClipboardStatusText.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void OpenWifiRecommendationClient_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: string macAddress } ||
+                !WifiRecommendationPresentation.CanOpenDetails(macAddress) ||
+                Window.GetWindow(this) is not DashboardWindow dashboard) return;
+
+            bool opened = dashboard.OpenClientDetailsForDeviceIdentity(macAddress);
+            WifiRecommendationStatusText.Text = opened
+                ? string.Empty
+                : "This device is no longer available in the current router profile.";
+            WifiRecommendationStatusText.Visibility = opened ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private bool EnsureWirelessPassLock() => EnsurePassLockForNetworkCommand(PassLockArea.WirelessNetworks);

@@ -44,6 +44,8 @@ namespace RouterPilot.Models
         public string NetworkRoleDisplay => WifiNetworkRolePresentation.Display(NetworkRole);
         // Shared display property used by the configured and operational Wi-Fi role badge style.
         public string RoleDisplay => NetworkRoleDisplay;
+        public WifiNetworkClipboardInfo ClipboardInfo => WifiNetworkClipboardInfo.From(this);
+        public string NetworkTooltip => ClipboardInfo.Tooltip;
         public WifiGuestClassification GuestClassification { get; set; }
         public string GuestClassificationDisplay => GuestClassification switch
         {

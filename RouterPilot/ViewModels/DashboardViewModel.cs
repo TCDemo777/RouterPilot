@@ -839,12 +839,20 @@ namespace RouterPilot.ViewModels
             IActiveRouterContext? activeRouter = null)
         {
             _displayNames = displayNames ?? new PassthroughClientDisplayNameService();
-            _displayNames.Changed += (_, _) => RebuildLanClients();
+            _displayNames.Changed += (_, _) =>
+            {
+                RebuildLanClients();
+                RefreshWifiRecommendationDeviceNames();
+            };
             _clientInventory = clientInventory;
             _activeRouter = activeRouter;
             if (_clientInventory is not null)
             {
-                _clientInventory.Changed += (_, _) => RefreshCurrentDeviceSnapshot();
+                _clientInventory.Changed += (_, _) =>
+                {
+                    RefreshCurrentDeviceSnapshot();
+                    RefreshWifiRecommendationDeviceNames();
+                };
                 RefreshCurrentDeviceSnapshot();
             }
             _temperatureDisplay = temperatureDisplay ?? new TemperatureDisplayService();
@@ -1354,7 +1362,33 @@ namespace RouterPilot.ViewModels
         public int Wifi24ClientTotal { get; private set; }
         public int Wifi5ClientTotal { get; private set; }
         public int Wifi6ClientTotal { get; private set; }
+        public int WifiOtherFrequencyClientTotal { get; private set; }
+        public int WifiMainClientTotal { get; private set; }
         public int WifiGuestClientTotal { get; private set; }
+        public int WifiIoTClientTotal { get; private set; }
+        public int WifiUnknownRoleClientTotal { get; private set; }
+        public bool HasWifiDistributionData => WifiNetworks.Count > 0 &&
+            (ActiveWifiNetworkCount > 0 || WifiNetworks.All(network => network.StatusDisplay == RouterPilotStatusPresentation.Disabled));
+        public string WifiDistributionStatusDisplay => WifiNetworks.Count == 0
+            ? string.IsNullOrWhiteSpace(WifiRefreshError) ? "Waiting for Wi-Fi data." : "Wi-Fi client data is unavailable."
+            : !string.IsNullOrWhiteSpace(WifiRefreshError)
+                ? HasWifiDistributionData
+                    ? "Showing last observed data; the latest refresh failed."
+                    : "Wi-Fi client data is unavailable."
+                : !HasWifiDistributionData
+                    ? "Client counts are unavailable because operational Wi-Fi status is not confirmed."
+                    : WifiNetworks.Any(network => !network.IsOperational && network.StatusDisplay != RouterPilotStatusPresentation.Disabled)
+                        ? "Counts use confirmed active networks; other network status is not confirmed."
+                        : "Each connected client is counted once in each section; unclassified clients are included.";
+        public string WifiDistributionTotalDisplay => WifiDistributionCountDisplay(WifiUniqueClientTotal);
+        public string Wifi24DistributionDisplay => WifiDistributionCountDisplay(Wifi24ClientTotal);
+        public string Wifi5DistributionDisplay => WifiDistributionCountDisplay(Wifi5ClientTotal);
+        public string Wifi6DistributionDisplay => WifiDistributionCountDisplay(Wifi6ClientTotal);
+        public string WifiOtherFrequencyDistributionDisplay => WifiDistributionCountDisplay(WifiOtherFrequencyClientTotal);
+        public string WifiMainDistributionDisplay => WifiDistributionCountDisplay(WifiMainClientTotal);
+        public string WifiGuestDistributionDisplay => WifiDistributionCountDisplay(WifiGuestClientTotal);
+        public string WifiIoTDistributionDisplay => WifiDistributionCountDisplay(WifiIoTClientTotal);
+        public string WifiUnknownRoleDistributionDisplay => WifiDistributionCountDisplay(WifiUnknownRoleClientTotal);
         public string WifiSignalAvailabilityDisplay =>
             $"Signal available for {WifiClientsWithSignal} of {WifiClientTotal} Wi-Fi client{(WifiClientTotal == 1 ? string.Empty : "s")}";
         public string WifiSignalEmptyMessage => !HasWifiClients
@@ -1525,6 +1559,9 @@ namespace RouterPilot.ViewModels
         [ObservableProperty]
         private string wifiRefreshError = string.Empty;
 
+        partial void OnWifiRefreshErrorChanged(string value) =>
+            OnPropertyChanged(nameof(WifiDistributionStatusDisplay));
+
         public void UpdateWifiRadios(IEnumerable<WifiRadioInfo> radios)
         {
             List<WifiRadioInfo> networkList = radios?.ToList() ?? new List<WifiRadioInfo>();
@@ -1559,12 +1596,14 @@ namespace RouterPilot.ViewModels
             RouterCapabilities.WiFi.ChannelWidthRead = networkList
                 .Any(network => !string.Equals(network.ChannelWidth, "N/A", StringComparison.Ordinal));
             List<WifiRadioInfo> activeNetworks = networkList.Where(network => network.IsOperational).ToList();
-            UpdateWifiIntelligence(activeNetworks);
             RebuildLanClients();
+            UpdateWifiIntelligence(activeNetworks);
             ReevaluatePortForwardIntelligence();
             OnPropertyChanged(nameof(GuestWifiNetworks));
             OnPropertyChanged(nameof(HasGuestWifiNetworks));
             OnPropertyChanged(nameof(HasWifiNetworks));
+            OnPropertyChanged(nameof(HasWifiDistributionData));
+            OnPropertyChanged(nameof(WifiDistributionStatusDisplay));
             OnPropertyChanged(nameof(ActiveWifiNetworks));
             OnPropertyChanged(nameof(InactiveWifiNetworks));
             OnPropertyChanged(nameof(ActiveWifiNetworkCount));
@@ -1595,23 +1634,28 @@ namespace RouterPilot.ViewModels
                 .ToList();
 
             WifiClientTotal = clients.Count;
-            List<(WifiRadioInfo Network, WifiClientInfo Client, int Signal)> uniqueClients = clients
-                .GroupBy(item => WifiClientIdentity(item.Network, item.Client), StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First())
+            WifiClientDistributionResult distribution = WifiClientDistributionProjection.Project(activeNetworks);
+            List<(WifiRadioInfo Network, WifiClientInfo Client, int Signal)> uniqueClients = distribution.Clients
+                .Select(item => (item.Network, item.Client, ParseWifiSignal(item.Client.Signal)))
                 .ToList();
-            WifiUniqueClientTotal = uniqueClients.Count;
-            Wifi24ClientTotal = uniqueClients.Count(item => item.Network.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase));
-            Wifi5ClientTotal = uniqueClients.Count(item => item.Network.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase));
-            Wifi6ClientTotal = uniqueClients.Count(item => item.Network.Band.StartsWith("6", StringComparison.OrdinalIgnoreCase));
-            WifiGuestClientTotal = uniqueClients.Count(item => item.Network.IsVerifiedGuestNetwork);
+            WifiClientDistributionSummary counts = distribution.Summary;
+            WifiUniqueClientTotal = counts.Total;
+            Wifi24ClientTotal = counts.Band24;
+            Wifi5ClientTotal = counts.Band5;
+            Wifi6ClientTotal = counts.Band6;
+            WifiOtherFrequencyClientTotal = counts.OtherFrequency;
+            WifiMainClientTotal = counts.Main;
+            WifiGuestClientTotal = counts.Guest;
+            WifiIoTClientTotal = counts.IoT;
+            WifiUnknownRoleClientTotal = counts.UnknownRole;
             _wifi24Distribution[0] = Wifi24ClientTotal;
             _wifi5Distribution[0] = Wifi5ClientTotal;
             _wifi6Distribution[0] = Wifi6ClientTotal;
             _wifiUnknownDistribution[0] = uniqueClients.Count - Wifi24ClientTotal - Wifi5ClientTotal - Wifi6ClientTotal;
             List<ISeries> activeBandSeries = [];
-            if (activeNetworks.Any(network => network.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase))) activeBandSeries.Add(_wifi24BandSeries);
-            if (activeNetworks.Any(network => network.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase))) activeBandSeries.Add(_wifi5BandSeries);
-            if (activeNetworks.Any(network => network.Band.StartsWith("6", StringComparison.OrdinalIgnoreCase))) activeBandSeries.Add(_wifi6BandSeries);
+            if (activeNetworks.Any(network => WifiConfigurationDisplay.Band(network.Band) == "2.4 GHz")) activeBandSeries.Add(_wifi24BandSeries);
+            if (activeNetworks.Any(network => WifiConfigurationDisplay.Band(network.Band) == "5 GHz")) activeBandSeries.Add(_wifi5BandSeries);
+            if (activeNetworks.Any(network => WifiConfigurationDisplay.Band(network.Band) == "6 GHz")) activeBandSeries.Add(_wifi6BandSeries);
             if (_wifiUnknownDistribution[0] > 0) activeBandSeries.Add(_wifiUnknownBandSeries);
             if (!WifiBandDistributionSeries.SequenceEqual(activeBandSeries))
             {
@@ -1621,7 +1665,8 @@ namespace RouterPilot.ViewModels
             _wifiSignalMapPoints.Clear();
             foreach ((WifiRadioInfo network, WifiClientInfo client, int signal) in uniqueClients.Where(item => item.Signal != int.MinValue))
             {
-                double band = network.Band.StartsWith("2.4", StringComparison.OrdinalIgnoreCase) ? 1 : network.Band.StartsWith("5", StringComparison.OrdinalIgnoreCase) ? 2 : network.Band.StartsWith("6", StringComparison.OrdinalIgnoreCase) ? 3 : 3.25;
+                string frequency = WifiConfigurationDisplay.Band(network.Band);
+                double band = frequency == "2.4 GHz" ? 1 : frequency == "5 GHz" ? 2 : frequency == "6 GHz" ? 3 : 3.25;
                 _wifiSignalMapPoints.Add(new WifiSignalMapPoint(client.Name, network.Band, network.Ssid, client.DisplayIpAddress, client.DisplaySignal, client.SignalQuality, band, signal, client.WirelessGeneration, client.RxLinkRate, client.TxLinkRate, client.DisplayMacAddress, client.Channel, client.ChannelWidth));
             }
             List<(WifiRadioInfo Network, WifiClientInfo Client, int Signal)> samples = clients
@@ -1647,7 +1692,9 @@ namespace RouterPilot.ViewModels
             {
                 WeakWifiClients.Add(new WifiWeakClientInfo
                 {
-                    Name = client.Name,
+                    Name = ResolveWifiRecommendationDeviceName(client),
+                    ObservedName = client.Name,
+                    MacAddress = client.MacAddress,
                     Band = network.Band,
                     Ssid = network.Ssid,
                     Signal = client.Signal,
@@ -1669,18 +1716,62 @@ namespace RouterPilot.ViewModels
             OnPropertyChanged(nameof(Wifi24ClientTotal));
             OnPropertyChanged(nameof(Wifi5ClientTotal));
             OnPropertyChanged(nameof(Wifi6ClientTotal));
+            OnPropertyChanged(nameof(WifiOtherFrequencyClientTotal));
+            OnPropertyChanged(nameof(WifiMainClientTotal));
             OnPropertyChanged(nameof(WifiGuestClientTotal));
+            OnPropertyChanged(nameof(WifiIoTClientTotal));
+            OnPropertyChanged(nameof(WifiUnknownRoleClientTotal));
+            OnPropertyChanged(nameof(WifiDistributionTotalDisplay));
+            OnPropertyChanged(nameof(Wifi24DistributionDisplay));
+            OnPropertyChanged(nameof(Wifi5DistributionDisplay));
+            OnPropertyChanged(nameof(Wifi6DistributionDisplay));
+            OnPropertyChanged(nameof(WifiOtherFrequencyDistributionDisplay));
+            OnPropertyChanged(nameof(WifiMainDistributionDisplay));
+            OnPropertyChanged(nameof(WifiGuestDistributionDisplay));
+            OnPropertyChanged(nameof(WifiIoTDistributionDisplay));
+            OnPropertyChanged(nameof(WifiUnknownRoleDistributionDisplay));
+            OnPropertyChanged(nameof(WifiDistributionStatusDisplay));
         }
 
-        private static string WifiClientIdentity(WifiRadioInfo network, WifiClientInfo client)
+        public void RefreshWifiClientDistribution() => UpdateWifiIntelligence(ActiveWifiNetworks);
+
+        private string ResolveWifiRecommendationDeviceName(WifiClientInfo client)
         {
-            string mac = new string((client.MacAddress ?? string.Empty)
-                .Where(Uri.IsHexDigit)
-                .Select(char.ToUpperInvariant)
-                .ToArray());
-            return mac.Length == 12
-                ? "mac:" + mac
-                : $"network:{network.Interface}|{client.IpAddress}|{client.Name}";
+            string? canonicalName = null;
+            if (DeviceIdentity.TryCreate(client.MacAddress, out _))
+            {
+                string macKey = ClientIdentity.NormalizeMac(client.MacAddress);
+                if (_clientInventory?.Snapshot.TryGetValue(macKey, out ClientInfo? inventoryClient) == true)
+                {
+                    // ClientInventoryCoordinator copies a saved per-device nickname into Name
+                    // while retaining the router-provided name separately.
+                    if (!string.Equals(inventoryClient.Name, inventoryClient.RouterName, StringComparison.OrdinalIgnoreCase))
+                        canonicalName = inventoryClient.Name;
+                }
+                canonicalName ??= LanClients.FirstOrDefault(item => ClientIdentity.MacEquals(item.MacAddress, client.MacAddress))?.Name;
+                canonicalName ??= _clientInventory?.Snapshot.TryGetValue(macKey, out inventoryClient) == true
+                    ? inventoryClient.Name
+                    : null;
+            }
+            return WifiRecommendationPresentation.ResolveDeviceName(canonicalName, client.Name, client.MacAddress);
+        }
+
+        private string WifiDistributionCountDisplay(int count) =>
+            HasWifiDistributionData ? count.ToString("N0") : "—";
+
+        private void RefreshWifiRecommendationDeviceNames()
+        {
+            if (WeakWifiClients.Count == 0) return;
+            WifiWeakClientInfo[] updated = WeakWifiClients.Select(client => client with
+            {
+                Name = ResolveWifiRecommendationDeviceName(new WifiClientInfo
+                {
+                    Name = client.ObservedName,
+                    MacAddress = client.MacAddress
+                })
+            }).ToArray();
+            WeakWifiClients.Clear();
+            foreach (WifiWeakClientInfo client in updated) WeakWifiClients.Add(client);
         }
 
         private static string WifiNetworkIdentity(WifiRadioInfo network) =>

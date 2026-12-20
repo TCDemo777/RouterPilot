@@ -671,6 +671,14 @@ Require(networkViewCodeBehind.Contains("if (networkTab.HasValue) NetworkTabs.Sel
     "Network and Wi-Fi preserve independent selected tabs when switching between their destinations");
 Require(networkViewCodeBehind.Contains("dashboard.ShowClients()", StringComparison.Ordinal),
     "View all devices reuses the existing Clients destination");
+Require(networkViewXaml.Contains("ContextMenu x:Key=\"Network.WifiNetworkContextMenu\"", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("Copy network summary", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("ToolTip=\"{Binding NetworkTooltip}\"", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("OpenWifiRecommendationClient_Click", StringComparison.Ordinal) &&
+    networkViewXaml.Contains("IsEnabled=\"{Binding CanOpenDetails}\"", StringComparison.Ordinal) &&
+    networkViewCodeBehind.Contains("OpenClientDetailsForDeviceIdentity(macAddress)", StringComparison.Ordinal) &&
+    networkViewCodeBehind.Contains("Clipboard.SetText(value)", StringComparison.Ordinal),
+    "Wi-Fi tooltips and copy actions use safe shared presentation data while recommendation clicks target existing exact-identity client details");
 string detailsPanelXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ClientDetailsPanel.xaml"));
 string detailsPanelCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ClientDetailsPanel.xaml.cs"));
 string detailsWindowXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ClientDetailsWindow.xaml"));
@@ -1206,6 +1214,17 @@ ClientDetailsNavigationTarget? separatorVariantProfile = ClientDetailsNavigation
     "AA:BB:CC:DD:EE:20", new Dictionary<string, ClientInfo>(), normalizedProfileLookup);
 Require(ReferenceEquals(separatorVariantProfile?.Profile, matchedProfile!) && separatorVariantProfile.LiveClient is null,
     "existing deep-link profile lookup accepts equivalent MAC separator forms through its normalized consumer map");
+var wifiRecommendation = new WifiWeakClientInfo { Name = "Living Room TV", MacAddress = "AA:BB:CC:DD:EE:20" };
+var wifiRecommendationInventory = new Dictionary<string, ClientInfo>(StringComparer.OrdinalIgnoreCase)
+{
+    [ClientIdentity.NormalizeMac("AA:BB:CC:DD:EE:20")] = Client("AA:BB:CC:DD:EE:20", "Living Room TV", "192.0.2.20")
+};
+ClientDetailsNavigationTarget? wifiRecommendationTarget = WifiRecommendationPresentation.CanOpenDetails(wifiRecommendation.MacAddress)
+    ? ClientDetailsNavigationPreparation.Resolve(wifiRecommendation.MacAddress, wifiRecommendationInventory, normalizedProfileLookup)
+    : null;
+Require(ReferenceEquals(wifiRecommendationTarget?.LiveClient, wifiRecommendationInventory[ClientIdentity.NormalizeMac(wifiRecommendation.MacAddress)]) &&
+    wifiRecommendationTarget.Profile is null && !WifiRecommendationPresentation.CanOpenDetails("ambiguous-hostname"),
+    "a Wi-Fi recommendation resolves only its current exact MAC to the existing client details target and rejects ambiguous names");
 
 // The context seam deliberately exposes the present defect: reset/serialization
 // alone does not stop a prior router refresh from publishing after a switch.
