@@ -253,10 +253,17 @@ static class Program
         Assert(!Flint4FundService.TryParse(partial.Replace("70", "-1", StringComparison.Ordinal), out _), "negative fund amount is rejected");
         Assert(Flint4FundService.TryParse(partial.Replace("70", "null", StringComparison.Ordinal), out Flint4FundSnapshot pending) && !pending.IsAvailable, "unknown historical total remains unavailable");
         Assert(Flint4FundService.TryParse(File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "docs", "community", "flint4-fund.json")), out Flint4FundSnapshot bundled) &&
-               bundled.AmountDisplay == "$70.00" && bundled.TargetDisplay == "$425.00", "bundled confirmed fund baseline is valid");
-        Assert(Flint4FundService.TryParse(partial.Replace("10:30:00", "09:30:00", StringComparison.Ordinal), out Flint4FundSnapshot older) &&
+               bundled.IsAvailable && bundled.TargetAmount == Flint4FundSnapshot.Target && bundled.ConfirmedAmount >= 0 &&
+               bundled.LastUpdated is not null && bundled.CampaignStatus == "fundraising-in-progress", "canonical bundled fund data satisfies campaign rules");
+        string canonicalJson = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "docs", "community", "flint4-fund.json"));
+        Assert(Flint4FundService.TryParse(canonicalJson, out Flint4FundSnapshot canonical) && canonical.LastUpdated is not null,
+            "canonical timestamp is valid");
+        string olderJson = canonicalJson.Replace(canonical.LastUpdated!.Value.ToString("O"), canonical.LastUpdated.Value.AddMinutes(-1).ToString("O"), StringComparison.Ordinal);
+        Assert(Flint4FundService.TryParse(olderJson, out Flint4FundSnapshot older) &&
                Flint4FundService.ChooseLatestConfirmed(bundled, older) == bundled, "older remote data cannot replace a newer confirmed balance");
-        Assert(Flint4FundService.TryParse(partial.Replace("10:30:00", "17:30:00", StringComparison.Ordinal), out Flint4FundSnapshot newer) &&
+        string newerJson = canonicalJson.Replace(canonical.LastUpdated.Value.ToString("O"), canonical.LastUpdated.Value.AddMinutes(1).ToString("O"), StringComparison.Ordinal)
+            .Replace(canonical.ConfirmedAmount!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), "999.99", StringComparison.Ordinal);
+        Assert(Flint4FundService.TryParse(newerJson, out Flint4FundSnapshot newer) &&
                Flint4FundService.ChooseLatestConfirmed(bundled, newer) == newer, "newer confirmed data supersedes the bundled balance without addition");
     }
 
