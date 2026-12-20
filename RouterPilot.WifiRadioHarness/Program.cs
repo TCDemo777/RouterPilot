@@ -80,6 +80,31 @@ Check(sharedRadio.Radios.Count == 1 && sharedRadio.Interfaces.Count == 2 &&
       sharedRadio.Interfaces.All(item => item.RadioDevice == "shared-phy"),
     "Multiple SSIDs were incorrectly duplicated as physical radio cards.");
 
+string roleIfaces = ",\"ifaces\":[" +
+    "{\"name\":\"main-if\",\"ssid\":\"Shared SSID\",\"guest\":false,\"iot\":false}," +
+    "{\"name\":\"guest-if\",\"ssid\":\"Guest-named SSID\",\"guest\":true,\"iot\":false}," +
+    "{\"name\":\"iot-if\",\"ssid\":\"Shared SSID\",\"guest\":false,\"iot\":\"1\"}," +
+    "{\"name\":\"conflict-if\",\"ssid\":\"Conflict\",\"guest\":true,\"iot\":true}," +
+    "{\"name\":\"unknown-if\",\"ssid\":\"My Guest WiFi\"}]";
+WifiConfigurationSnapshot roles = Parse(
+    Config(Radio("role-phy", "2G", "auto", "HE20", [1, 6, 11], null, roleIfaces)),
+    Status("{\"band\":\"2G\",\"channel\":\"6\",\"state\":\"ready\"}"));
+Check(roles.Interfaces.Select(item => item.RoleDisplay).SequenceEqual(["Main", "Guest", "IoT", "Unknown", "Unknown"]),
+    "Configured Main, Guest and IoT roles must come only from explicit flags; missing or conflicting flags stay Unknown.");
+WifiRadioInfo[] roleTelemetry =
+[
+    new() { Radio = "role-phy", Interface = "main-if", Ssid = "Shared SSID", Band = "2.4 GHz", Status = "Active" },
+    new() { Radio = "role-phy", Interface = "guest-if", Ssid = "Guest-named SSID", Band = "2.4 GHz", Status = "Disabled" },
+    new() { Radio = "role-phy", Interface = "iot-if", Ssid = "Shared SSID", Band = "2.4 GHz", Status = "Active" },
+    new() { Radio = "role-phy", Interface = "unknown-if", Ssid = "My Guest WiFi", Band = "2.4 GHz", Status = "Active" }
+];
+WifiConfigurationTelemetryProjection.ApplyNetworkRoles(roles, roleTelemetry);
+Check(roleTelemetry.Select(item => item.NetworkRoleDisplay).SequenceEqual(["Main", "Guest", "IoT", "Unknown"]),
+    "Operational and inactive SSIDs must share roles through radio/interface identity, not SSID wording.");
+WifiConfigurationTelemetryProjection.ApplyNetworkRoles(roles with { Availability = "Refresh failed; showing last verified configuration." }, roleTelemetry);
+Check(roleTelemetry.All(item => item.NetworkRole == WifiNetworkRole.Unknown),
+    "Stale configuration must not be applied as a current operational role.");
+
 WifiConfigurationSnapshot missing = Parse(Config(Radio("missing", "2G", null, null, null, null)), Status());
 Check(missing.Freshness == WifiConfigurationFreshness.Current &&
       missing.Radios[0].ConfiguredChannelMode == "Unknown" && missing.Radios[0].OperatingChannelDisplay == "Unknown" &&

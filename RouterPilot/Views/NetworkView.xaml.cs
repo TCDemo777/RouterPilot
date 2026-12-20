@@ -38,6 +38,7 @@ namespace RouterPilot.Views
         private DashboardViewModel? _portForwardRulesOwner;
         private DashboardViewModel? _wifiPresentationOwner;
         private bool _wifiInventorySubscribed;
+        private int _wifiConfigurationRefreshRunning;
         private bool _maintenanceInProgress;
         private string _portForwardStateFilter = "All rules";
         private string _portForwardSourceFilter = "All sources";
@@ -267,9 +268,16 @@ namespace RouterPilot.Views
 
         private void RefreshWifiConfigurationPresentation()
         {
-            if (DataContext is not DashboardViewModel dashboard || dashboard.WifiConfigurationSnapshot is not { } snapshot ||
-                !snapshot.IsForContext(_activeRouterContext.CurrentProfileId, _activeRouterContext.Version)) return;
+            if (DataContext is not DashboardViewModel dashboard) return;
+            if (dashboard.WifiConfigurationSnapshot is not { } snapshot ||
+                !snapshot.IsForContext(_activeRouterContext.CurrentProfileId, _activeRouterContext.Version))
+            {
+                foreach (WifiRadioInfo network in dashboard.WifiNetworks)
+                    network.NetworkRole = WifiNetworkRole.Unknown;
+                return;
+            }
 
+            WifiConfigurationTelemetryProjection.ApplyNetworkRoles(snapshot, dashboard.WifiNetworks.ToArray());
             WifiConfigurationSnapshot enriched = WifiConfigurationTelemetryProjection.Apply(snapshot, dashboard.WifiNetworks.ToArray());
             bool changed = snapshot.Interfaces.Count != enriched.Interfaces.Count ||
                 snapshot.Interfaces.Zip(enriched.Interfaces).Any(pair =>
@@ -622,11 +630,22 @@ namespace RouterPilot.Views
             bool showWifiRadios = showWifi && WifiTabs.SelectedIndex == 2;
             bool showNetworkOverview = !showMap && !showWifi && !showDhcp && !showPortForward;
 
-            if (showWifiNetworks || showWifiRadios)
+            if (showWifiNetworks || showWifiRadios ||
+                (showWifiOverview && NeedsWifiRoleConfiguration(DataContext as DashboardViewModel)))
                 _ = RefreshWifiConfigurationAsync();
 
             if (DataContext is DashboardViewModel wifiDashboard)
+            {
+                WifiConfigurationSnapshot? configuration = wifiDashboard.WifiConfigurationSnapshot;
+                if (configuration is not null && configuration.IsForContext(
+                        _activeRouterContext.CurrentProfileId, _activeRouterContext.Version))
+                    WifiConfigurationTelemetryProjection.ApplyNetworkRoles(configuration, wifiDashboard.WifiNetworks);
+                else
+                    foreach (WifiRadioInfo network in wifiDashboard.WifiNetworks)
+                        network.NetworkRole = WifiNetworkRole.Unknown;
+
                 WifiRadioCards.ItemsSource = showWifiOverview ? wifiDashboard.ActiveWifiNetworks : wifiDashboard.WifiNetworks;
+            }
 
             NetworkTabs.Visibility = showWifi ? Visibility.Collapsed : Visibility.Visible;
             WifiTabs.Visibility = showWifi ? Visibility.Visible : Visibility.Collapsed;
@@ -651,6 +670,7 @@ namespace RouterPilot.Views
         private async Task RefreshWifiConfigurationAsync()
         {
             if (DataContext is not DashboardViewModel dashboard) return;
+            if (Interlocked.Exchange(ref _wifiConfigurationRefreshRunning, 1) != 0) return;
             try
             {
                 WifiConfigurationSnapshot snapshot = await _wifiConfigurationDiscovery.GetSnapshotAsync();
@@ -660,6 +680,15 @@ namespace RouterPilot.Views
                     current.WifiConfigurationSnapshot = snapshot;
             }
             catch (OperationCanceledException) { }
+            finally { Volatile.Write(ref _wifiConfigurationRefreshRunning, 0); }
+        }
+
+        private bool NeedsWifiRoleConfiguration(DashboardViewModel? dashboard)
+        {
+            if (dashboard?.WifiConfigurationSnapshot is not { } snapshot ||
+                !snapshot.IsForContext(_activeRouterContext.CurrentProfileId, _activeRouterContext.Version))
+                return true;
+            return DateTimeOffset.UtcNow - snapshot.ObservedAt >= TimeSpan.FromMinutes(5);
         }
 
         private async void EditWifiNetwork_Click(object sender, RoutedEventArgs e)

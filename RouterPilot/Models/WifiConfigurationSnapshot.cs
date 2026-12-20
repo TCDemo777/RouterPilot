@@ -2,6 +2,18 @@ namespace RouterPilot.Models;
 
 public enum WifiDiscoveryState { Supported, Unsupported, Unknown, TemporarilyUnavailable }
 public enum WifiConfigurationFreshness { Current, Stale, Unsupported, Unavailable, Unknown }
+public enum WifiNetworkRole { Unknown, Main, Guest, IoT }
+
+public static class WifiNetworkRolePresentation
+{
+    public static string Display(WifiNetworkRole role) => role switch
+    {
+        WifiNetworkRole.Main => "Main",
+        WifiNetworkRole.Guest => "Guest",
+        WifiNetworkRole.IoT => "IoT",
+        _ => "Unknown"
+    };
+}
 
 public sealed record WifiRpcEvidence(string Method, WifiDiscoveryState State, string Detail)
 {
@@ -28,6 +40,14 @@ public sealed record WifiConfiguredInterface(
     bool HasPassword)
 {
     public string RadioDevice { get; init; } = string.Empty;
+    public WifiNetworkRole Role => NetworkType switch
+    {
+        "Main" => WifiNetworkRole.Main,
+        "Guest" => WifiNetworkRole.Guest,
+        "IoT" => WifiNetworkRole.IoT,
+        _ => WifiNetworkRole.Unknown
+    };
+    public string RoleDisplay => WifiNetworkRolePresentation.Display(Role);
     public string BandDisplay => WifiConfigurationDisplay.Band(RadioBand);
     public string SecurityDisplay => WifiConfigurationDisplay.Security(Security);
     public string PasswordState => HasPassword ? "Password configured" : "Password not reported";

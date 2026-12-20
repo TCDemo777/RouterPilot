@@ -5,6 +5,32 @@ namespace RouterPilot.Services;
 /// <summary>Joins configuration presentation to already-collected Wi-Fi telemetry using verified radio identity.</summary>
 public static class WifiConfigurationTelemetryProjection
 {
+    /// <summary>
+    /// Applies roles only from current, explicit configuration flags. Matching
+    /// follows the existing radio/interface identity projection and never uses
+    /// SSID text as a role signal.
+    /// </summary>
+    public static void ApplyNetworkRoles(
+        WifiConfigurationSnapshot configuration,
+        IReadOnlyList<WifiRadioInfo> telemetry)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(telemetry);
+
+        foreach (WifiRadioInfo item in telemetry)
+            item.NetworkRole = WifiNetworkRole.Unknown;
+
+        if (configuration.Freshness != WifiConfigurationFreshness.Current)
+            return;
+
+        foreach (WifiConfiguredInterface configured in configuration.Interfaces)
+        {
+            WifiRadioInfo? match = FindUniqueMatch(configuration.Interfaces, configured, telemetry);
+            if (match is not null)
+                match.NetworkRole = configured.Role;
+        }
+    }
+
     public static WifiConfigurationSnapshot Apply(
         WifiConfigurationSnapshot configuration, IReadOnlyList<WifiRadioInfo> telemetry)
     {

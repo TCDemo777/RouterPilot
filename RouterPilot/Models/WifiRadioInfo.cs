@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 
 namespace RouterPilot.Models
@@ -10,8 +11,12 @@ namespace RouterPilot.Models
         VerifiedGuest
     }
 
-    public class WifiRadioInfo
+    public class WifiRadioInfo : INotifyPropertyChanged
     {
+        private WifiNetworkRole _networkRole;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public string Radio { get; set; } = "-";
         public string Interface { get; set; } = "-";
         public string Ssid { get; set; } = "-";
@@ -24,6 +29,18 @@ namespace RouterPilot.Models
         public string TransmitPower { get; set; } = "N/A";
         public string Security { get; set; } = "-";
         public string NetworkAssociation { get; set; } = "N/A";
+        public WifiNetworkRole NetworkRole
+        {
+            get => _networkRole;
+            internal set
+            {
+                if (_networkRole == value) return;
+                _networkRole = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NetworkRole)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NetworkRoleDisplay)));
+            }
+        }
+        public string NetworkRoleDisplay => WifiNetworkRolePresentation.Display(NetworkRole);
         public WifiGuestClassification GuestClassification { get; set; }
         public string GuestClassificationDisplay => GuestClassification switch
         {

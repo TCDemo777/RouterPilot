@@ -85,7 +85,7 @@ public static class WifiConfigurationParser
             if (TryArray(mloRoot, "ifaces", out JsonElement mloArray))
                 foreach (JsonElement iface in mloArray.EnumerateArray())
                 {
-                    string networkType = BoolText(iface, "guest") == "Enabled" ? "Guest" : "Main / other";
+                    string networkType = NetworkRole(iface);
                     mloInterfaces.Add(new WifiMloInterface(Text(iface, "name"), BoolText(iface, "mlo_enable"),
                         Text(iface, "mlo_band"), Text(iface, "ssid"), Text(iface, "encryption"), networkType, BoolText(iface, "hidden")));
                 }
@@ -139,8 +139,7 @@ public static class WifiConfigurationParser
 
     private static WifiConfiguredInterface CreateInterface(string profileId, long contextVersion, JsonElement iface, string band, string radioDevice)
     {
-        string role = BoolText(iface, "guest") == "Enabled" ? "Guest" : BoolText(iface, "iot") == "Enabled" ? "IoT" :
-            BoolText(iface, "guest") == "Disabled" && BoolText(iface, "iot") == "Disabled" ? "Main" : "Unknown";
+        string role = NetworkRole(iface);
         string name = Text(iface, "name");
         string key = Text(iface, "key");
         return new WifiConfiguredInterface(name, Text(iface, "ssid"), band,
@@ -149,6 +148,16 @@ public static class WifiConfigurationParser
             RadioDevice = radioDevice,
             PasswordToken = CreatePasswordToken(profileId, contextVersion, name, key)
         };
+    }
+
+    private static string NetworkRole(JsonElement iface)
+    {
+        bool? guest = OptionalBool(iface, "guest");
+        bool? iot = OptionalBool(iface, "iot");
+        if (guest == true && iot == true) return "Unknown";
+        if (guest == true) return "Guest";
+        if (iot == true) return "IoT";
+        return guest == false && iot == false ? "Main" : "Unknown";
     }
 
     private static byte[] CreatePasswordToken(string profileId, long contextVersion, string interfaceName, string key)
