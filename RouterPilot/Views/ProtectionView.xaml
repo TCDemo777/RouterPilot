@@ -1398,29 +1398,16 @@
                                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="0"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                 <StackPanel x:Name="BlocklistActionGroup" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Border Padding="1" VerticalAlignment="Center"
-                                                            Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7"
-                                                            IsEnabled="{Binding DataContext.ControlsEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <RadioButton Width="60" Padding="8,5" Style="{StaticResource RouterPilot.SegmentedOption}"
-                                                                         Content="Enabled" IsChecked="{Binding Enabled, Mode=OneWay}" Tag="True"
-                                                                         ToolTip="Enable this blocklist" Click="BlocklistStateSelector_Click"/>
-                                                            <RadioButton Content="Disabled" Tag="False" ToolTip="Disable this blocklist"
-                                                                         Click="BlocklistStateSelector_Click">
-                                                                <RadioButton.Style>
-                                                                    <Style TargetType="RadioButton" BasedOn="{StaticResource RouterPilot.SegmentedOption}">
-                                                                        <Setter Property="Width" Value="60"/>
-                                                                        <Setter Property="Padding" Value="8,5"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding Enabled}" Value="False">
-                                                                                <Setter Property="IsChecked" Value="True"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </RadioButton.Style>
-                                                            </RadioButton>
-                                                        </StackPanel>
-                                                    </Border>
+                                                    <Button Width="40" Height="22" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" Tag="{Binding}"
+                                                            presentation:ToggleSwitchVisual.IsOn="{Binding Enabled, Mode=OneWay}"
+                                                            presentation:ToggleSwitchVisual.IsBusy="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                                                            IsEnabled="{Binding DataContext.ControlsEnabled, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}"
+                                                            Style="{StaticResource RouterPilot.CompactToggleSwitch}"
+                                                            Click="BlocklistToggleSwitch_Click"
+                                                            ToolTip="Enable or disable this blocklist"
+                                                            ToolTipService.ShowOnDisabled="True"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat=Enable or disable blocklist {0}}"
+                                                            AutomationProperties.HelpText="{Binding EnabledDisplay, Mode=OneWay}"/>
                                                     <Button Style="{StaticResource Protection.BlocklistActionButton}" Content="Edit" Tag="{Binding}" Click="EditBlocklist_Click"/>
                                                     <Button Style="{StaticResource Protection.BlocklistRemoveButton}" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets"
                                                             ToolTip="Remove blocklist" AutomationProperties.Name="Remove blocklist" Tag="{Binding}" Click="RemoveBlocklist_Click"/>
