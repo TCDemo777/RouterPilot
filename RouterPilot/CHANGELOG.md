@@ -1,5 +1,42 @@
 # RouterPilot Changelog
 
+## 3.0.5 — Refinement and Visual Consistency Update
+
+### User interface and experience
+
+- Refines shared layout, typography, spacing, alignment and action presentation in the affected DNS & Protection, Analytics and About experiences.
+- Reuses the established theme-aware segmented Enable/Disable selector styling where applicable, while preserving existing staged settings, commands and confirmation safeguards.
+- Improves long-value handling with constrained layouts, text trimming and full-value tooltips, and retains responsive scrolling where a smaller window cannot fit all content.
+- Improves light and dark theme consistency for the updated controls, status presentation and support content.
+
+### DNS & Protection
+
+- Redesigns blocklist entries into a compact two-line layout with stable metadata and management actions.
+- Trims long subscription URLs safely, retains full URL tooltips and provides a Copy URL context action without allowing URLs to displace adjacent controls.
+- Clarifies enabled and disabled presentation, rule counts and readable culture-aware update timestamps while keeping missing, invalid and zone-less source values explicit.
+- Retains existing AdGuard Home communication, rule-count semantics, confirmation flows, refresh behaviour and destructive-action safeguards.
+
+### Flint 4 Development Fund
+
+- Adds an optional About-page Flint 4 Development Fund with a native, theme-aware thermometer-style progress indicator and existing Buy Me a Coffee support link.
+- Establishes a **$425.00 USD** target for dedicated Flint 4 development and testing hardware, beginning with the confirmed aggregate balance of **$70.00 USD** (**16.5%** funded; **$355.00** remaining).
+- Uses a bundled confirmed snapshot for immediate first-launch and offline display, with a newer valid public aggregate snapshot and locally cached valid snapshot able to replace it without double-counting contributions.
+- Keeps fundraising support entirely optional and recognises feedback, testing and suggestions as equally valuable ways to support RouterPilot.
+
+### About page and project information
+
+- Refines About-page support content, fundraising hierarchy and project presentation.
+- Updates developer-facing wording to reflect RouterPilot as independently developed and maintained by a solo developer, supported by its community.
+- Uses the application’s authoritative version information for the updated About presentation and release metadata.
+
+### Stability and reliability
+
+- Clarifies the Debug startup message when another RouterPilot executable already owns the shared single-instance mutex. The protection remains intact and users are directed to close the existing window or use its tray Exit command before starting another build.
+- Adds regression coverage for blocklist presentation values, fundraising snapshot validation and selection of the newest valid confirmed fundraising state.
+- Validated with the canonical development launcher, Release build and existing regression harnesses. Normal-profile visual acceptance remains a final owner check.
+
+See [`v3.0.5 release notes`](../docs/release-notes/v3.0.5.md) for scope and validation limitations.
+
 ## 3.0.4 — Wi-Fi visibility and usability update
 
 - Adds colour-coded Main, Guest, IoT and Unknown network role badges across Wi-Fi Overview and Wireless Networks. Roles come from router configuration, not SSID names.
