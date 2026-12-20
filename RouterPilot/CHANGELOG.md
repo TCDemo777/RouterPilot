@@ -1006,3 +1006,13 @@ Version 1.4.0 is a reliability, performance and multi-network compatibility rele
 - Initial WPF project.
 - Base project files.
 - Repository attributes and ignore rules.
+
+## Community update — Flint 4 Development Fund
+
+The Flint 4 Development Fund has received another generous contribution, bringing the total to $133.88 — an incredible 31.5% of the $425 target!
+
+As a solo developer, I'm genuinely grateful for the support RouterPilot has received. Having dedicated Flint 4 hardware will make a real difference to future development and compatibility testing.
+
+A huge thank-you to everyone who has contributed so far.
+
+Built with passion. Improved by the community.
