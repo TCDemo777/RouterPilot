@@ -130,7 +130,7 @@
         <Style x:Key="Protection.BlocklistActionButton"
                TargetType="Button"
                BasedOn="{StaticResource Button.Secondary}">
-            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Width" Value="56"/>
             <Setter Property="Height" Value="32"/>
             <Setter Property="Margin" Value="8,0,0,0"/>
             <Setter Property="Padding" Value="10,4"/>
@@ -1345,10 +1345,18 @@
                         </Grid>
 
                         <ListBox ItemsSource="{Binding BlocklistsView}" Style="{StaticResource Protection.List}"
+                                 HorizontalContentAlignment="Stretch"
                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Padding="14,12" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Tag="{Binding}">
+                                    <Border Padding="14,12" HorizontalAlignment="Stretch" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Tag="{Binding}">
                                         <Border.ContextMenu>
                                             <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}"
                                                          Background="{DynamicResource Brush.SurfaceMuted}"
@@ -1356,15 +1364,22 @@
                                                 <MenuItem Header="Copy URL" Tag="{Binding Url}" Click="CopyBlocklistUrl_Click"/>
                                             </ContextMenu>
                                         </Border.ContextMenu>
-                                        <Grid>
+                                        <Grid HorizontalAlignment="Stretch">
                                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                             <Grid>
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="0"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                <StackPanel MinWidth="0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" MinWidth="0"/>
+                                                    <ColumnDefinition Width="104"/>
+                                                    <ColumnDefinition Width="156"/>
+                                                    <ColumnDefinition Width="128"/>
+                                                    <ColumnDefinition Width="56"/>
+                                                    <ColumnDefinition Width="32"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Grid.ColumnSpan="5" MinWidth="0">
                                                     <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
                                                     <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}" Text="{Binding Url}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Url}"/>
                                                 </StackPanel>
-                                                <Border Grid.Column="2">
+                                                <Border Grid.Column="5" HorizontalAlignment="Right">
                                                     <Border.Style>
                                                         <Style TargetType="Border" BasedOn="{StaticResource Badge}">
                                                             <Style.Triggers>
@@ -1379,19 +1394,43 @@
                                                 </Border>
                                             </Grid>
                                             <Grid Grid.Row="2">
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="0"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                <Grid MinWidth="0" VerticalAlignment="Center">
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                    <TextBlock Style="{DynamicResource Text.Muted}" Text="{Binding RuleCountLabel}"/>
-                                                    <TextBlock Grid.Column="2" Style="{DynamicResource Text.Muted}" Text="{Binding LastUpdatedLabel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastUpdated}"/>
-                                                </Grid>
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource Protection.BlocklistActionButton}" Content="Edit" Tag="{Binding}" Click="EditBlocklist_Click"/>
-                                                    <Button Style="{StaticResource Protection.BlocklistActionButton}" Content="{Binding ToggleActionDisplay}"
-                                                            Command="{Binding DataContext.ToggleBlocklistCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
-                                                    <Button Style="{StaticResource Protection.BlocklistRemoveButton}" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets"
-                                                            ToolTip="Remove blocklist" AutomationProperties.Name="Remove blocklist" Tag="{Binding}" Click="RemoveBlocklist_Click"/>
-                                                </StackPanel>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" MinWidth="0"/>
+                                                    <ColumnDefinition Width="104"/>
+                                                    <ColumnDefinition Width="156"/>
+                                                    <ColumnDefinition Width="128"/>
+                                                    <ColumnDefinition Width="56"/>
+                                                    <ColumnDefinition Width="32"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding RuleCountLabel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RuleCountLabel}"/>
+                                                <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding LastUpdatedLabel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastUpdated}"/>
+                                                <Border Grid.Column="3" Margin="12,0,0,0" Padding="1" VerticalAlignment="Center"
+                                                        Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="7"
+                                                        IsEnabled="{Binding DataContext.ControlsEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <RadioButton Width="60" Padding="8,5" Style="{StaticResource RouterPilot.SegmentedOption}"
+                                                                     Content="Enabled" IsChecked="{Binding Enabled, Mode=OneWay}" Tag="True"
+                                                                     ToolTip="Enable this blocklist" Click="BlocklistStateSelector_Click"/>
+                                                        <RadioButton
+                                                                     Content="Disabled" Tag="False" ToolTip="Disable this blocklist"
+                                                                     Click="BlocklistStateSelector_Click">
+                                                            <RadioButton.Style>
+                                                                <Style TargetType="RadioButton" BasedOn="{StaticResource RouterPilot.SegmentedOption}">
+                                                                    <Setter Property="Width" Value="60"/>
+                                                                    <Setter Property="Padding" Value="8,5"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                                            <Setter Property="IsChecked" Value="True"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </RadioButton.Style>
+                                                        </RadioButton>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Button Grid.Column="4" Style="{StaticResource Protection.BlocklistActionButton}" Content="Edit" Tag="{Binding}" Click="EditBlocklist_Click"/>
+                                                <Button Grid.Column="5" Style="{StaticResource Protection.BlocklistRemoveButton}" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets"
+                                                        ToolTip="Remove blocklist" AutomationProperties.Name="Remove blocklist" Tag="{Binding}" Click="RemoveBlocklist_Click"/>
                                             </Grid>
                                         </Grid>
                                     </Border>

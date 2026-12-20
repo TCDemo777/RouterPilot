@@ -328,6 +328,40 @@ namespace RouterPilot.Views
                 draft => _viewModel.EditBlocklistAsync(blocklist, draft));
         }
 
+        private void BlocklistStateSelector_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not RadioButton selector ||
+                selector.DataContext is not AdGuardBlocklist blocklist ||
+                !bool.TryParse(selector.Tag?.ToString(), out bool requestedEnabled))
+                return;
+
+            // The selector is display-only until the existing command confirms a change.
+            // This prevents initial binding, refreshes and selecting the confirmed state
+            // from becoming writes, while a failed operation continues to show the state
+            // AdGuard Home last confirmed.
+            if (requestedEnabled != blocklist.Enabled &&
+                _viewModel.ControlsEnabled &&
+                _viewModel.ToggleBlocklistCommand.CanExecute(blocklist))
+            {
+                _viewModel.ToggleBlocklistCommand.Execute(blocklist);
+            }
+
+            _ = Dispatcher.BeginInvoke(
+                () => RestoreBlocklistStateSelector(selector, blocklist.Enabled),
+                DispatcherPriority.DataBind);
+        }
+
+        private static void RestoreBlocklistStateSelector(RadioButton selector, bool enabled)
+        {
+            if (selector.Parent is not Panel panel) return;
+
+            foreach (RadioButton option in panel.Children.OfType<RadioButton>())
+            {
+                if (bool.TryParse(option.Tag?.ToString(), out bool optionEnabled))
+                    option.IsChecked = optionEnabled == enabled;
+            }
+        }
+
         private void CopyBlocklistUrl_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not MenuItem { Tag: string url } || string.IsNullOrWhiteSpace(url)) return;
