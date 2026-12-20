@@ -101,6 +101,8 @@ WifiRadioInfo[] roleTelemetry =
 WifiConfigurationTelemetryProjection.ApplyNetworkRoles(roles, roleTelemetry);
 Check(roleTelemetry.Select(item => item.NetworkRoleDisplay).SequenceEqual(["Main", "Guest", "IoT", "Unknown"]),
     "Operational and inactive SSIDs must share roles through radio/interface identity, not SSID wording.");
+Check(roleTelemetry.Select(item => item.RoleDisplay).SequenceEqual(["Main", "Guest", "IoT", "Unknown"]),
+    "Operational role badges must expose the same display property used by configured-network badge styling.");
 WifiConfigurationTelemetryProjection.ApplyNetworkRoles(roles with { Availability = "Refresh failed; showing last verified configuration." }, roleTelemetry);
 Check(roleTelemetry.All(item => item.NetworkRole == WifiNetworkRole.Unknown),
     "Stale configuration must not be applied as a current operational role.");

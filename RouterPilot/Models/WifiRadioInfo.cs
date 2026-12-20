@@ -38,9 +38,12 @@ namespace RouterPilot.Models
                 _networkRole = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NetworkRole)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NetworkRoleDisplay)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RoleDisplay)));
             }
         }
         public string NetworkRoleDisplay => WifiNetworkRolePresentation.Display(NetworkRole);
+        // Shared display property used by the configured and operational Wi-Fi role badge style.
+        public string RoleDisplay => NetworkRoleDisplay;
         public WifiGuestClassification GuestClassification { get; set; }
         public string GuestClassificationDisplay => GuestClassification switch
         {

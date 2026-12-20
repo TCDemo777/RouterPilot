@@ -497,7 +497,7 @@
                                                             <StackPanel Orientation="Horizontal">
                                                                 <TextBlock FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Ssid}" Text="{Binding Ssid}"/>
                                                                 <Border Margin="10,0,0,0" Style="{StaticResource Network.WifiRoleBadge}">
-                                                                    <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding NetworkRoleDisplay}"/>
+                                                                    <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding RoleDisplay}"/>
                                                                 </Border>
                                                             </StackPanel>
                                                             <TextBlock Margin="0,5,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding CollapsedSummary}"/>
@@ -555,7 +555,7 @@
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock MaxWidth="360" FontWeight="SemiBold" Text="{Binding Ssid, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                                         <Border Margin="8,0,0,0" Style="{StaticResource Network.WifiRoleBadge}">
-                                                            <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding NetworkRoleDisplay, Mode=OneWay}"/>
+                                                            <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding RoleDisplay, Mode=OneWay}"/>
                                                         </Border>
                                                     </StackPanel>
                                                     <TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding CollapsedSummary, Mode=OneWay}"/>
@@ -722,7 +722,7 @@
                                                                    Text="{Binding Band}"/>
                                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                                                             <Border Margin="0,0,8,0" Style="{StaticResource Network.WifiRoleBadge}">
-                                                                <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding NetworkRoleDisplay}"/>
+                                                                <TextBlock Style="{StaticResource Network.WifiRoleText}" Text="{Binding RoleDisplay}"/>
                                                             </Border>
                                                             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
                                                                        Foreground="{Binding StatusColour}" Text="{Binding StatusDisplay}"/>
