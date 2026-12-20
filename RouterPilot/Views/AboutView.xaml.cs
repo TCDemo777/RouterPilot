@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -46,6 +47,7 @@ namespace RouterPilot.Views
         private CancellationTokenSource? _flightDeckCancellation;
         private CancellationTokenSource? _autopilotCancellation;
         private CancellationTokenSource? _flint4FundCancellation;
+        private bool _flint4FundRefreshing;
         private LaunchSceneVariation? _launchSceneVariation;
         private int _previousCaptainLogIndex = -1;
         private bool _flightDeckChangelogScrollingEnabled;
@@ -165,7 +167,7 @@ namespace RouterPilot.Views
             RefreshSupportLog();
             _flint4FundCancellation?.Cancel();
             _flint4FundCancellation = new CancellationTokenSource();
-            await LoadFlint4FundAsync(_flint4FundCancellation.Token);
+            await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: false);
         }
 
         private void AboutView_Unloaded(object sender, RoutedEventArgs e)
@@ -182,17 +184,38 @@ namespace RouterPilot.Views
             _diagnosticsHistorySubscribed = false;
         }
 
-        private async Task LoadFlint4FundAsync(CancellationToken cancellationToken)
+        private async Task LoadFlint4FundAsync(CancellationToken cancellationToken, bool forceRefresh)
         {
+            if (_flint4FundRefreshing) return;
+            _flint4FundRefreshing = true;
+            Flint4FundRefreshButton.IsEnabled = false;
+            Flint4FundUpdateText.Text = "Refreshing fundraising information…";
             try
             {
                 ApplyFlint4Fund(_flint4FundService.Current);
-                Flint4FundSnapshot fund = await _flint4FundService.GetCurrentAsync(cancellationToken);
+                Flint4FundSnapshot fund = await _flint4FundService.GetCurrentAsync(forceRefresh, cancellationToken);
                 if (cancellationToken.IsCancellationRequested) return;
 
                 ApplyFlint4Fund(fund);
             }
+            catch (Exception exception) when (exception is HttpRequestException or IOException or System.Text.Json.JsonException)
+            {
+                ApplyFlint4Fund(_flint4FundService.Current with { IsStale = true });
+                Flint4FundUpdateText.Text = _flint4FundService.Current.LastUpdatedDisplay + " · Unable to retrieve newer information";
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            finally
+            {
+                _flint4FundRefreshing = false;
+                Flint4FundRefreshButton.IsEnabled = true;
+            }
+        }
+
+        private async void RefreshFlint4Fund_Click(object sender, RoutedEventArgs e)
+        {
+            _flint4FundCancellation?.Cancel();
+            _flint4FundCancellation = new CancellationTokenSource();
+            await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: true);
         }
 
         private void ApplyFlint4Fund(Flint4FundSnapshot fund)
@@ -204,7 +227,10 @@ namespace RouterPilot.Views
                     ? $"{fund.AmountDisplay} raised of {fund.TargetDisplay}"
                     : "Fundraising progress unavailable";
                 Flint4FundSummaryText.Text = fund.PercentageDisplay + " · " + fund.RemainingDisplay;
-                Flint4FundUpdateText.Text = fund.LastUpdatedDisplay;
+                string source = fund.IsStale ? "Cached confirmed information" : "Confirmed information";
+                string refreshed = _flint4FundService.LastSuccessfulRefresh is DateTimeOffset time
+                    ? $" · App refreshed {time.LocalDateTime:g}" : "";
+                Flint4FundUpdateText.Text = $"{fund.LastUpdatedDisplay} · {source}{refreshed}";
                 const string acknowledgement = "All previous and future contributions to RouterPilot count towards this fundraising goal. As a solo developer, I genuinely appreciate every contribution and the community's continued support.";
                 Flint4FundMessageText.Text = string.IsNullOrWhiteSpace(fund.Message)
                     ? acknowledgement

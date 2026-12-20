@@ -31,6 +31,7 @@
     </UserControl.Resources>
 
     <Grid>
+        <Grid x:Name="SettingsProtectedContent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -475,6 +476,20 @@
                                         <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectWirelessNetworks" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Wireless Networks"/></DockPanel>
                                         <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectVpn" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="VPN"/></DockPanel>
                                         <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectPortForwarding" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Port Forwarding"/></DockPanel>
+                                        <TextBlock Margin="0,14,0,0" Style="{DynamicResource Text.Secondary}" Text="Analytics"/>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectAnalyticsApplications" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Applications"/></DockPanel>
+                                        <TextBlock Margin="0,14,0,0" Style="{DynamicResource Text.Secondary}" Text="DNS &amp; Protection"/>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectDnsBlockedServices" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Blocked Services"/></DockPanel>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectDnsSchedules" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Schedules"/></DockPanel>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectDnsSettings" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Settings (DNS &amp; Protection)"/></DockPanel>
+                                        <TextBlock Margin="0,14,0,0" Style="{DynamicResource Text.Secondary}" Text="Router &amp; System"/>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectSqm" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="SQM"/></DockPanel>
+                                        <TextBlock Margin="0,14,0,0" Style="{DynamicResource Text.Secondary}" Text="Maintenance"/>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectMaintenanceAdGuardHome" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="AdGuard Home"/></DockPanel>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectMaintenanceTailscale" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Tailscale"/></DockPanel>
+                                        <TextBlock Margin="0,14,0,0" Style="{DynamicResource Text.Secondary}" Text="Main application areas"/>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectDevices" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Devices"/></DockPanel>
+                                        <DockPanel Margin="0,8,0,0"><Button x:Name="ProtectSettings" DockPanel.Dock="Right" Style="{StaticResource RouterPilot.CompactToggleSwitch}" Click="ProtectedPolicy_Click"/><TextBlock VerticalAlignment="Center" Text="Settings (RouterPilot)"/></DockPanel>
                                     </StackPanel>
                                 </Border>
                                 <TextBlock x:Name="PassLockEditStatusText" Margin="0,8,0,0" Style="{DynamicResource Text.Secondary}"/>
@@ -568,6 +583,16 @@
                         Click="SaveSettings_Click"
                         Content="Save settings"/>
             </Grid>
+        </Border>
+        </Grid>
+        <Border x:Name="SettingsLockedPanel" Visibility="Collapsed" Background="{DynamicResource Brush.WindowBackground}">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Padding="24" Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Settings locked"/>
+                    <TextBlock Margin="0,8,0,16" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="PassLock has relocked. Authenticate to return to RouterPilot settings."/>
+                    <Button HorizontalAlignment="Left" Style="{DynamicResource Button.Primary}" Content="Unlock settings" Click="UnlockMainSettings_Click"/>
+                </StackPanel>
+            </Border>
         </Border>
     </Grid>
 </UserControl>

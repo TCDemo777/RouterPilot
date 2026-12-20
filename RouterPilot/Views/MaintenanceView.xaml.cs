@@ -24,16 +24,24 @@ public partial class MaintenanceView : UserControl
     private MaintenanceInteractiveSessionWindow? _interactiveConsole;
     private bool _backupPrivacyWarningAcknowledged;
     private MaintenanceTab _selectedTab = MaintenanceTab.Overview;
+    private readonly Func<PassLockArea, string, bool>? _authorizeArea;
+    private readonly PassLockService _passLock;
+    private MaintenanceTab _lastAllowedTab = MaintenanceTab.Overview;
 
     public MaintenanceView(MaintenanceViewModel viewModel, DashboardViewModel dashboard, Func<Task> refreshAll,
         MaintenanceExternalLauncher? externalLauncher = null,
-        IMaintenanceInteractiveSessionFactory? interactiveSessionFactory = null)
+        IMaintenanceInteractiveSessionFactory? interactiveSessionFactory = null,
+        Func<PassLockArea, string, bool>? authorizeArea = null)
     {
         InitializeComponent();
         _refreshAll = refreshAll;
         _externalLauncher = externalLauncher ?? new MaintenanceExternalLauncher();
         _interactiveSessionFactory = interactiveSessionFactory ?? ((App)Application.Current).Services
             .GetRequiredService<IMaintenanceInteractiveSessionFactory>();
+        _authorizeArea = authorizeArea;
+        _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
+        _passLock.Locked += PassLock_Locked;
+        Unloaded += (_, _) => _passLock.Locked -= PassLock_Locked;
         viewModel.AttachDashboard(dashboard);
         DataContext = viewModel;
         ApplyMaintenanceTab(_selectedTab);
@@ -41,11 +49,34 @@ public partial class MaintenanceView : UserControl
 
     public MaintenanceTab SelectedMaintenanceTab => _selectedTab;
 
+    private void PassLock_Locked(object? sender, EventArgs e)
+    {
+        void Conceal()
+        {
+            Set(AdGuardHomeSection, false);
+            Set(TailscaleSection, false);
+        }
+        if (Dispatcher.CheckAccess()) Conceal();
+        else _ = Dispatcher.BeginInvoke(Conceal);
+    }
+
     private async void MaintenanceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != MaintenanceTabs || MaintenanceTabs.SelectedItem is not TabItem { Tag: string tag } || !Enum.TryParse(tag, out MaintenanceTab tab))
             return;
+        PassLockArea? area = tab switch
+        {
+            MaintenanceTab.AdGuardHome => PassLockArea.MaintenanceAdGuardHome,
+            MaintenanceTab.Tailscale => PassLockArea.MaintenanceTailscale,
+            _ => null
+        };
+        if (area is PassLockArea requested && _authorizeArea is not null && !_authorizeArea(requested, tab == MaintenanceTab.AdGuardHome ? "Maintenance AdGuard Home" : "Maintenance Tailscale"))
+        {
+            MaintenanceTabs.SelectedIndex = (int)_lastAllowedTab;
+            return;
+        }
         _selectedTab = tab;
+        _lastAllowedTab = tab;
         ApplyMaintenanceTab(tab);
         if (tab == MaintenanceTab.Tailscale && DataContext is MaintenanceViewModel viewModel)
             _ = viewModel.CheckTailscaleAutomaticallyAsync();
@@ -74,7 +105,10 @@ public partial class MaintenanceView : UserControl
 
     public void NavigateToTab(MaintenanceTab tab)
     {
+        PassLockArea? area = tab switch { MaintenanceTab.AdGuardHome => PassLockArea.MaintenanceAdGuardHome, MaintenanceTab.Tailscale => PassLockArea.MaintenanceTailscale, _ => null };
+        if (area is PassLockArea requested && _authorizeArea is not null && !_authorizeArea(requested, tab == MaintenanceTab.AdGuardHome ? "Maintenance AdGuard Home" : "Maintenance Tailscale")) return;
         _selectedTab = tab;
+        _lastAllowedTab = tab;
         MaintenanceTabs.SelectedIndex = (int)tab;
         ApplyMaintenanceTab(tab);
     }

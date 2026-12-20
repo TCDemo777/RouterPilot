@@ -21,15 +21,21 @@ namespace RouterPilot.Views
         private readonly DataStatisticsViewModel _dataStatistics;
         private readonly IMetricHistoryService _metricHistoryService;
         private TimeSpan _selectedHistoryRange = TimeSpan.FromHours(1);
+        private readonly Func<PassLockArea, string, bool>? _authorizeArea;
+        private readonly PassLockService _passLock;
+        private int _lastAllowedTabIndex;
 
         public AnalyticsView(IInternetSpeedTestService speedTestService, SettingsService settingsService,
-            DashboardViewModel dashboard, DataStatisticsViewModel dataStatistics)
+            DashboardViewModel dashboard, DataStatisticsViewModel dataStatistics,
+            Func<PassLockArea, string, bool>? authorizeArea = null)
         {
             InitializeComponent();
             _speedTestService = speedTestService;
             _settingsService = settingsService;
             _dashboard = dashboard;
             _dataStatistics = dataStatistics;
+            _authorizeArea = authorizeArea;
+            _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
             _metricHistoryService = ((App)Application.Current).Services.GetRequiredService<IMetricHistoryService>();
             DataContext = _dashboard;
             DataStatisticsContent.DataContext = _dataStatistics;
@@ -41,11 +47,19 @@ namespace RouterPilot.Views
             RefreshReliability();
             AnalyticsTabs.SelectedIndex = 0;
             UpdateAnalyticsTabVisibility();
+            _passLock.Locked += PassLock_Locked;
         }
 
         private async void AnalyticsTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!ReferenceEquals(e.Source, AnalyticsTabs)) return;
+            if (AnalyticsTabs.SelectedIndex == 2 && _authorizeArea is not null &&
+                !_authorizeArea(PassLockArea.AnalyticsApplications, "Analytics Applications"))
+            {
+                AnalyticsTabs.SelectedIndex = _lastAllowedTabIndex;
+                return;
+            }
+            _lastAllowedTabIndex = AnalyticsTabs.SelectedIndex;
 
             UpdateAnalyticsTabVisibility();
             if (AnalyticsTabs.SelectedIndex is 1 or 2)
@@ -72,6 +86,12 @@ namespace RouterPilot.Views
             OverviewContent.Visibility = AnalyticsTabs.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
             DataStatisticsContent.Visibility = AnalyticsTabs.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplicationsContent.Visibility = AnalyticsTabs.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void PassLock_Locked(object? sender, EventArgs e)
+        {
+            if (Dispatcher.CheckAccess()) ApplicationsContent.Visibility = Visibility.Collapsed;
+            else _ = Dispatcher.BeginInvoke(() => ApplicationsContent.Visibility = Visibility.Collapsed);
         }
 
         private void HistoryRange_Click(object sender, RoutedEventArgs e)
@@ -277,6 +297,7 @@ namespace RouterPilot.Views
         {
             _dataStatistics.CancelApplicationAccessStateLoad();
             _speedTestService.PropertyChanged -= SpeedTestService_PropertyChanged;
+            _passLock.Locked -= PassLock_Locked;
             Unloaded -= AnalyticsView_Unloaded;
             // Data Statistics is application-owned shared state. The DI
             // container disposes it during application shutdown, not when a

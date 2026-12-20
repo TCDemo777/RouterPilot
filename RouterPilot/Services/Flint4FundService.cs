@@ -9,12 +9,13 @@ namespace RouterPilot.Services;
 public sealed class Flint4FundService
 {
     internal static readonly Uri ProgressUri = new("https://raw.githubusercontent.com/TCDemo777/RouterPilot/master/docs/community/flint4-fund.json");
-    private static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(6);
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
     private readonly HttpClient _client;
     private readonly string _cachePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Flint4FundSnapshot _current = Flint4FundSnapshot.Unavailable;
     private DateTimeOffset? _fetchedAt;
+    public DateTimeOffset? LastSuccessfulRefresh => _fetchedAt;
 
     public Flint4FundService(HttpClient client, ApplicationDataPathProvider paths)
     {
@@ -24,18 +25,27 @@ public sealed class Flint4FundService
     }
     public Flint4FundSnapshot Current => _current;
 
-    public async Task<Flint4FundSnapshot> GetCurrentAsync(CancellationToken cancellationToken = default)
+    public Task<Flint4FundSnapshot> GetCurrentAsync(CancellationToken cancellationToken = default) => GetCurrentAsync(false, cancellationToken);
+
+    public async Task<Flint4FundSnapshot> GetCurrentAsync(bool forceRefresh, CancellationToken cancellationToken = default)
     {
-        if (_fetchedAt is DateTimeOffset fetched && DateTimeOffset.UtcNow - fetched < CacheLifetime)
+        if (!forceRefresh && _fetchedAt is DateTimeOffset fetched && DateTimeOffset.UtcNow - fetched < CacheLifetime)
             return _current;
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_fetchedAt is DateTimeOffset refreshed && DateTimeOffset.UtcNow - refreshed < CacheLifetime)
+            if (!forceRefresh && _fetchedAt is DateTimeOffset refreshed && DateTimeOffset.UtcNow - refreshed < CacheLifetime)
                 return _current;
 
-            using HttpResponseMessage response = await _client.GetAsync(ProgressUri, cancellationToken).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, ProgressUri);
+            request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = forceRefresh, NoStore = forceRefresh };
+            using HttpResponseMessage response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotModified)
+            {
+                _fetchedAt = DateTimeOffset.UtcNow;
+                return _current;
+            }
             string rawJson = response.IsSuccessStatusCode
                 ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
                 : string.Empty;

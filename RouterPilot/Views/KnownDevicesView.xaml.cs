@@ -51,8 +51,11 @@ public partial class KnownDevicesView : UserControl
     {
         if (_viewModel.SelectedDevice is null) return;
         DashboardWindow? dashboard = Application.Current.MainWindow as DashboardWindow;
-        if (dashboard is not null && dashboard.OpenClientDetailsForDeviceIdentity(_viewModel.SelectedDevice.MacKey))
+        if (dashboard is not null)
+        {
+            _ = dashboard.OpenClientDetailsForDeviceIdentity(_viewModel.SelectedDevice.MacKey);
             return;
+        }
 
         // If the dashboard is not available (for example, during a standalone
         // view test), retain the same standard detail layout with the persisted

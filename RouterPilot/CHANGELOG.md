@@ -1,5 +1,26 @@
 # RouterPilot Changelog
 
+## Development validation — PassLock navigation and relock protection
+
+- Corrects a production Settings Save defect where the secure PassLock command boundary copied only the original policies and discarded the nine newer policy values. The complete staged-save, persistence, restart, active-policy and authorized-disable workflow is now regression-tested for every new option.
+- Stages 5A and 5B completed: the corrected Settings workflow passed 529 PassLock checks, Client Navigation regression validation, canonical development build and owner live acceptance for policy persistence and authentication behavior.
+- Adds nine independently configurable PassLock policies for Analytics Applications; DNS & Protection Blocked Services, Schedules and Settings; Router & System SQM; Maintenance AdGuard Home and Tailscale; Devices; and main RouterPilot Settings.
+- Extends the shared-session authorization lifecycle across protected navigation, including cached and restored tabs, programmatic destinations, global search, Known Devices and direct client-detail routes.
+- Gates protected WPF content until authorization completes, corrects the Known Devices direct-detail navigation bypass, and keeps protected content concealed following cancellation or failed authentication.
+- Adds full main Settings and Devices relock concealment, including protected draft discard, focus removal, Devices refresh deactivation and automatic dismissal of protected client-detail windows.
+- Automated validation: PassLock harness 457 checks passed; Client Navigation, Wi-Fi Radio and Data Statistics harnesses passed; application compilation and XAML compilation passed with zero warnings or errors; `git diff --check` passed.
+- Outstanding owner acceptance: visually review the PassLock switches and locked-state recovery experience in light/dark themes, with a normal router profile, before release approval.
+
+## Community update — Flint 4 Development Fund
+
+The Flint 4 Development Fund has received another generous contribution, bringing the total to $133.88 — an incredible 31.5% of the $425 target!
+
+As a solo developer, I'm genuinely grateful for the support RouterPilot has received. Having dedicated Flint 4 hardware will make a real difference to future development and compatibility testing.
+
+A huge thank-you to everyone who has contributed so far.
+
+Built with passion. Improved by the community.
+
 ## 3.0.5 — Refinement and Visual Consistency Update
 
 ### User interface and experience

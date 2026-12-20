@@ -47,10 +47,15 @@ public partial class RouterView : UserControl
     private readonly DashboardViewModel _dashboard;
     private readonly TemperatureDisplayService _temperatureDisplay;
     private double? _performanceCurrentTemperature;
+    private readonly Func<PassLockArea, string, bool>? _authorizeArea;
+    private int _lastAllowedTabIndex;
+    private readonly PassLockService _passLock;
 
-    public RouterView()
+    public RouterView(Func<PassLockArea, string, bool>? authorizeArea = null)
     {
         InitializeComponent();
+        _authorizeArea = authorizeArea;
+        _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
         _routerManagerProvider = ((App)Application.Current).Services.GetRequiredService<IRouterManagerProvider>();
         _dashboard = ((App)Application.Current).Services.GetRequiredService<DashboardViewModel>();
         _temperatureDisplay = ((App)Application.Current).Services.GetRequiredService<TemperatureDisplayService>();
@@ -70,6 +75,8 @@ public partial class RouterView : UserControl
         Loaded += RouterView_Loaded;
         Unloaded += RouterView_Unloaded;
         RouterTabs.SelectionChanged += RouterTabs_SelectionChanged;
+        _passLock.Locked += PassLock_Locked;
+        Unloaded += (_, _) => SqmProtectedContent.Visibility = Visibility.Collapsed;
         _temperatureDisplay.UnitChanged += TemperatureDisplay_UnitChanged;
         UpdatePerformanceTemperaturePresentation();
     }
@@ -118,12 +125,32 @@ public partial class RouterView : UserControl
     private async void RouterTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != RouterTabs) return;
+        if (RouterTabs.SelectedIndex != 5)
+            SqmProtectedContent.Visibility = Visibility.Collapsed;
+        if (RouterTabs.SelectedIndex == 5)
+        {
+            // The SQM host starts collapsed, so WPF may select and prepare its
+            // tab before SelectionChanged without exposing or enabling content.
+            if (_authorizeArea is not null && !_authorizeArea(PassLockArea.Sqm, "SQM"))
+            {
+                RouterTabs.SelectedIndex = _lastAllowedTabIndex;
+                return;
+            }
+            SqmProtectedContent.Visibility = Visibility.Visible;
+        }
+        _lastAllowedTabIndex = RouterTabs.SelectedIndex;
         if (RouterTabs.SelectedIndex == 1) await RefreshPortsAsync();
         else if (RouterTabs.SelectedIndex == 2) await RefreshWifiAsync();
         else if (RouterTabs.SelectedIndex == 3) await RefreshMultiWanAsync();
         else if (RouterTabs.SelectedIndex == 4) await RefreshDnsAsync();
         else if (RouterTabs.SelectedIndex == 5) await _sqmManagementViewModel.RefreshAsync();
         else if (RouterTabs.SelectedIndex == 6) await RefreshPerformanceAsync();
+    }
+
+    private void PassLock_Locked(object? sender, EventArgs e)
+    {
+        if (Dispatcher.CheckAccess()) SqmProtectedContent.Visibility = Visibility.Collapsed;
+        else _ = Dispatcher.BeginInvoke(() => SqmProtectedContent.Visibility = Visibility.Collapsed);
     }
 
     private async Task RefreshPortsAsync()

@@ -36,17 +36,15 @@ internal sealed class PassLockAreaNavigator(
                 passLock.IsAreaProtected(requested)
                     ? requested
                     : null;
-            leftProtectedArea = state.ActiveArea is PassLockArea current && current != destination;
-            if (leftProtectedArea)
-                Transition(null);
-
+            bool changedProtectedArea = state.ActiveArea is PassLockArea current && current != destination;
+            leftProtectedArea = changedProtectedArea;
             passLock.RequireConsistentState();
             if (destination is PassLockArea protectedArea &&
                 passLock.RequiresUnlock(protectedArea) &&
                 !authorize(protectedArea))
                 return false;
 
-            Transition(destination);
+            Transition(destination, relockWhenLeaving: changedProtectedArea && destination is null);
             return true;
         }
         finally
@@ -61,14 +59,14 @@ internal sealed class PassLockAreaNavigator(
             passLock.IsAreaProtected(requested)
                 ? requested
                 : null;
-        return Transition(destination);
+        return Transition(destination, relockWhenLeaving: destination is null);
     }
 
-    private bool Transition(PassLockArea? destination) =>
+    private bool Transition(PassLockArea? destination, bool relockWhenLeaving = false) =>
         state.Transition(destination, previous =>
         {
             bool transitionAlreadyLocked = beforeLeaving?.Invoke(previous) == true;
-            if (!transitionAlreadyLocked)
+            if (relockWhenLeaving && !transitionAlreadyLocked)
                 lifecycle.LeftProtectedArea();
         });
 }

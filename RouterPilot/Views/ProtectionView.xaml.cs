@@ -21,9 +21,14 @@ namespace RouterPilot.Views
         private bool _isActive;
         private bool _liveQueryFeedEnabled = true;
         private readonly DispatcherTimer _queryFeedTimer;
-        public ProtectionView()
+        private readonly Func<PassLockArea, string, bool>? _authorizeArea;
+        private readonly PassLockService _passLock;
+        private int _lastAllowedTabIndex;
+        public ProtectionView(Func<PassLockArea, string, bool>? authorizeArea = null)
         {
             InitializeComponent();
+            _authorizeArea = authorizeArea;
+            _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
             _viewModel = ((App)Application.Current).Services
                 .GetRequiredService<ProtectionViewModel>();
             DataContext = _viewModel;
@@ -34,6 +39,7 @@ namespace RouterPilot.Views
             Loaded += ProtectionView_Loaded;
             Unloaded += ProtectionView_Unloaded;
             IsVisibleChanged += ProtectionView_IsVisibleChanged;
+            _passLock.Locked += PassLock_Locked;
         }
         private async void ProtectionView_Loaded(object sender, RoutedEventArgs e)
         {
@@ -45,6 +51,13 @@ namespace RouterPilot.Views
             await ActivateAsync();
         }
         private void ProtectionView_Unloaded(object sender, RoutedEventArgs e) => Deactivate();
+
+        private void PassLock_Locked(object? sender, EventArgs e)
+        {
+            void Conceal() { BlockedServicesScrollViewer.Visibility = SchedulesScrollViewer.Visibility = SettingsScrollViewer.Visibility = Visibility.Collapsed; }
+            if (Dispatcher.CheckAccess()) Conceal();
+            else _ = Dispatcher.BeginInvoke(Conceal);
+        }
 
         private async void ProtectionView_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
@@ -104,6 +117,23 @@ namespace RouterPilot.Views
         private void ProtectionTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!ReferenceEquals(e.Source, ProtectionTabs)) return;
+            PassLockArea? area = ProtectionTabs.SelectedIndex switch
+            {
+                3 => PassLockArea.DnsBlockedServices,
+                4 => PassLockArea.DnsSchedules,
+                5 => PassLockArea.DnsSettings,
+                _ => null
+            };
+            if (area is not null)
+                SetProtectedContentVisible(area.Value, false);
+            if (area is PassLockArea requested && _authorizeArea is not null && !_authorizeArea(requested, ProtectionTabs.SelectedItem is TabItem tab ? $"DNS & Protection {tab.Header}" : "DNS & Protection"))
+            {
+                ProtectionTabs.SelectedIndex = _lastAllowedTabIndex;
+                return;
+            }
+            _lastAllowedTabIndex = ProtectionTabs.SelectedIndex;
+            if (area is not null)
+                SetProtectedContentVisible(area.Value, true);
 
             ScrollViewer? selected = ProtectionTabs.SelectedIndex switch
             {
@@ -124,6 +154,17 @@ namespace RouterPilot.Views
             // this runs only for a direct tab selection, never for data updates.
             if (selected is not null)
                 _ = Dispatcher.BeginInvoke(selected.ScrollToTop, DispatcherPriority.Loaded);
+        }
+
+        private void SetProtectedContentVisible(PassLockArea area, bool visible)
+        {
+            Visibility value = visible ? Visibility.Visible : Visibility.Collapsed;
+            switch (area)
+            {
+                case PassLockArea.DnsBlockedServices: BlockedServicesScrollViewer.Visibility = value; break;
+                case PassLockArea.DnsSchedules: SchedulesScrollViewer.Visibility = value; break;
+                case PassLockArea.DnsSettings: SettingsScrollViewer.Visibility = value; break;
+            }
         }
 
         private void FilteringTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -197,7 +197,17 @@ public sealed class PassLockSettingsCommands(PassLockService service)
     private static PassLockSettings Copy(PassLockSettings value) => new()
     {
         Enabled = value.Enabled, WirelessNetworks = value.WirelessNetworks, Vpn = value.Vpn,
-        PortForwarding = value.PortForwarding, PrivacyAndSecurity = value.PrivacyAndSecurity,
+        PortForwarding = value.PortForwarding,
+        AnalyticsApplications = value.AnalyticsApplications,
+        DnsBlockedServices = value.DnsBlockedServices,
+        DnsSchedules = value.DnsSchedules,
+        DnsSettings = value.DnsSettings,
+        Sqm = value.Sqm,
+        MaintenanceAdGuardHome = value.MaintenanceAdGuardHome,
+        MaintenanceTailscale = value.MaintenanceTailscale,
+        Devices = value.Devices,
+        Settings = value.Settings,
+        PrivacyAndSecurity = value.PrivacyAndSecurity,
         TimeoutMinutes = value.TimeoutMinutes, LockWhenLeavingProtectedArea = value.LockWhenLeavingProtectedArea,
         LockWhenMinimized = value.LockWhenMinimized
     };

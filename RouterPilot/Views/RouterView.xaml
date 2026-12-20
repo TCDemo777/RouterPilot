@@ -247,7 +247,9 @@
                 </ScrollViewer>
             </TabItem>
             <TabItem Header="SQM">
-                <ContentControl x:Name="SqmTabContent"/>
+                <Border x:Name="SqmProtectedContent" Visibility="Collapsed">
+                    <ContentControl x:Name="SqmTabContent"/>
+                </Border>
             </TabItem>
             <TabItem Header="System Monitor">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

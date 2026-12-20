@@ -24,6 +24,8 @@ namespace RouterPilot.Views
         private bool _isActivityFeedSubscribed;
         private bool _isActive;
         private bool _allowClientBringIntoView;
+        private readonly PassLockService _passLock;
+        private bool _passLockSubscriptionActive;
 
     public ClientsView(bool knownDevicesMode = false)
         {
@@ -33,6 +35,7 @@ namespace RouterPilot.Views
                 .GetRequiredService<ClientsViewModel>();
             _dhcpReservationService = ((App)Application.Current).Services.GetRequiredService<IDhcpReservationService>();
             _dhcpReservationValidator = ((App)Application.Current).Services.GetRequiredService<DhcpReservationValidator>();
+            _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
         DataContext = _viewModel;
         _viewModel.IsKnownDevicesMode = knownDevicesMode;
 
@@ -54,7 +57,26 @@ namespace RouterPilot.Views
             object sender,
             RoutedEventArgs e)
         {
+            if (!_passLockSubscriptionActive)
+            {
+                _passLock.Locked += PassLock_Locked;
+                _passLockSubscriptionActive = true;
+            }
             await ActivateAsync();
+        }
+
+        private void PassLock_Locked(object? sender, EventArgs e)
+        {
+            if (!_passLock.RequiresUnlock(PassLockArea.Devices)) return;
+            void Conceal()
+            {
+                Keyboard.ClearFocus();
+                Deactivate();
+                ClientsPageScrollViewer.IsEnabled = false;
+                ClientsPageScrollViewer.Visibility = Visibility.Collapsed;
+            }
+            if (Dispatcher.CheckAccess()) Conceal();
+            else _ = Dispatcher.BeginInvoke(Conceal);
         }
 
         private async void ClientsView_IsVisibleChanged(
@@ -115,6 +137,11 @@ namespace RouterPilot.Views
             RoutedEventArgs e)
         {
             Deactivate();
+            if (_passLockSubscriptionActive)
+            {
+                _passLock.Locked -= PassLock_Locked;
+                _passLockSubscriptionActive = false;
+            }
         }
 
         private void SubscribeToRefreshNotifier()

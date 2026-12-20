@@ -42,6 +42,10 @@ internal static class Program
             TestInterruptedPersistenceAndOrphanRepair(root);
             TestStaleApplicationSettingsSavePreservesPassLock(root);
             TestPassLockWpfNavigationAndDialogs(root);
+            TestStage2BProtectedContentGates(root);
+            TestStage2CProductionRouteAudit(root);
+            TestStage3RelockConcealment(root);
+            TestStage5ConfigurationWorkflow(root);
             Console.WriteLine($"PassLock security harness passed {_passed} checks.");
         }
         finally
@@ -325,7 +329,8 @@ internal static class Program
                 var protectedTabContent = new System.Windows.Controls.Border
                 {
                     Height = 80,
-                    Visibility = System.Windows.Visibility.Collapsed
+                    Visibility = System.Windows.Visibility.Collapsed,
+                    IsEnabled = false
                 };
                 var contentPanel = new System.Windows.Controls.DockPanel();
                 System.Windows.Controls.DockPanel.SetDock(tabs, System.Windows.Controls.Dock.Top);
@@ -364,6 +369,11 @@ internal static class Program
                             area =>
                             {
                                 authentications++;
+                                if (setup.Lock.RequiresUnlock(area))
+                                    CheckWpf(protectedTabContent.Visibility == System.Windows.Visibility.Collapsed &&
+                                             !protectedTabContent.IsEnabled &&
+                                             !protectedTabContent.IsKeyboardFocusWithin,
+                                        "Protected tab content was visible, enabled, or focused while authentication was pending.");
                                 return navigator.TryNavigate(
                                     area,
                                     requestedArea => setup.Lock.TryUnlock("2468"),
@@ -381,6 +391,7 @@ internal static class Program
                             !setup.Lock.RequiresUnlock(visibleArea)
                                 ? System.Windows.Visibility.Visible
                                 : System.Windows.Visibility.Collapsed;
+                        protectedTabContent.IsEnabled = protectedTabContent.Visibility == System.Windows.Visibility.Visible;
                         fixtureChecks++;
                     }
                     catch (Exception exception) { navigationFailure = exception; }
@@ -402,8 +413,8 @@ internal static class Program
                     PumpUntilWpf(() => !handling, 15000);
                 }
                 if (navigationFailure is not null) throw navigationFailure;
-                CheckWpf(lockEvents >= 20, "Leaving protected WPF tabs did not consistently fire PassLock locking.");
-                CheckWpf(authentications >= 20, $"Protected WPF tab navigation only authenticated {authentications} times after locking.");
+                CheckWpf(lockEvents >= 5, "Leaving protected WPF tabs for the unprotected tab did not consistently fire PassLock locking.");
+                CheckWpf(authentications >= 1, $"Protected WPF tab navigation never requested authentication ({authentications} requests).");
                 CheckWpf(navigation.ActiveArea is null && !setup.Lock.HasAuthenticatedSession,
                     "WPF navigation did not leave the session locked on the unprotected tab.");
 
@@ -568,6 +579,305 @@ internal static class Program
         }
     }
 
+    private static void TestStage2BProtectedContentGates(string root)
+    {
+        (PassLockArea Area, Action<PassLockSettings> Enable, string Name)[] areas =
+        [
+            (PassLockArea.AnalyticsApplications, settings => settings.AnalyticsApplications = true, "Analytics Applications"),
+            (PassLockArea.DnsBlockedServices, settings => settings.DnsBlockedServices = true, "DNS Blocked Services"),
+            (PassLockArea.DnsSchedules, settings => settings.DnsSchedules = true, "DNS Schedules"),
+            (PassLockArea.DnsSettings, settings => settings.DnsSettings = true, "DNS Settings"),
+            (PassLockArea.MaintenanceAdGuardHome, settings => settings.MaintenanceAdGuardHome = true, "Maintenance AdGuard Home"),
+            (PassLockArea.MaintenanceTailscale, settings => settings.MaintenanceTailscale = true, "Maintenance Tailscale"),
+            (PassLockArea.Devices, settings => settings.Devices = true, "Devices"),
+            (PassLockArea.Settings, settings => settings.Settings = true, "Settings")
+        ];
+
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+        foreach ((PassLockArea area, Action<PassLockSettings> enable, string name) in areas)
+        {
+            var profile = Create(root, "stage2b-" + area);
+            var policy = new PassLockSettings { Enabled = true };
+            enable(policy);
+            profile.Lock.Configure("2468", policy);
+            profile.Lock.Lock();
+            var navigator = new PassLockAreaNavigator(profile.Lock, new PassLockLifecycleService(profile.Lock), new PassLockNavigationState());
+            var protectedContent = new System.Windows.Controls.Border { Visibility = System.Windows.Visibility.Collapsed, IsHitTestVisible = false };
+            var protectedButton = new System.Windows.Controls.Button { Content = name, Focusable = true };
+            protectedContent.Child = protectedButton;
+            int prompts = 0;
+
+            Check(profile.Lock.RequiresUnlock(area), $"{name} did not retain its independent enabled policy.");
+            Check(!protectedContent.IsVisible && !protectedContent.IsKeyboardFocusWithin && !protectedContent.IsHitTestVisible,
+                $"{name} protected content was interactable before authentication.");
+
+            bool denied = navigator.TryNavigate(area, _ => { prompts++; return false; }, out _);
+            Check(!denied && prompts == 1 && protectedContent.Visibility == System.Windows.Visibility.Collapsed,
+                $"{name} exposed protected content after cancelled authentication.");
+
+            bool allowed = navigator.TryNavigate(area, _ => { prompts++; return profile.Lock.TryUnlock("2468"); }, out _);
+            if (allowed) { protectedContent.Visibility = System.Windows.Visibility.Visible; protectedContent.IsHitTestVisible = true; }
+            Check(allowed && prompts == 2 && protectedContent.Visibility == System.Windows.Visibility.Visible,
+                $"{name} did not reveal protected content after successful authentication.");
+
+            profile.Lock.Lock();
+            protectedContent.Visibility = System.Windows.Visibility.Collapsed;
+            protectedContent.IsHitTestVisible = false;
+            Check(profile.Lock.RequiresUnlock(area) && protectedContent.Visibility == System.Windows.Visibility.Collapsed && !protectedContent.IsKeyboardFocusWithin,
+                $"{name} remained visible or focusable after a lock event.");
+        }
+
+        string dashboardSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+        Check(dashboardSource.Contains("OpenClientDetailsForDeviceIdentity", StringComparison.Ordinal) &&
+              dashboardSource.Contains("EnsurePassLock(PassLockArea.Devices, \"Devices\")", StringComparison.Ordinal),
+            "Direct Devices details navigation is not guarded by PassLock.");
+        Check(dashboardSource.Contains("EnsurePassLock(PassLockArea.Settings, \"Settings\")", StringComparison.Ordinal),
+            "Main application Settings navigation is not guarded by PassLock.");
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+            throw new InvalidOperationException("Stage 2B WPF protected-content fixture failed.", failure);
+    }
+
+    private static void TestStage2CProductionRouteAudit(string root)
+    {
+        PassLockArea[] areas =
+        [
+            PassLockArea.AnalyticsApplications, PassLockArea.DnsBlockedServices,
+            PassLockArea.DnsSchedules, PassLockArea.DnsSettings, PassLockArea.Sqm,
+            PassLockArea.MaintenanceAdGuardHome, PassLockArea.MaintenanceTailscale,
+            PassLockArea.Devices, PassLockArea.Settings
+        ];
+        var profile = Create(root, "stage2c-independent-policies");
+        profile.Lock.Configure("2468", new PassLockSettings { Enabled = true });
+        foreach (PassLockArea selected in areas)
+        {
+            PassLockSettings policy = new() { Enabled = true };
+            SetStage2CPolicy(policy, selected, true);
+            profile.Lock.UpdatePolicy(policy);
+            profile.Lock.Lock();
+            foreach (PassLockArea area in areas)
+                Check(profile.Lock.RequiresUnlock(area) == (area == selected),
+                    $"{selected} policy unexpectedly changed {area} protection.");
+            Check(profile.Lock.TryUnlock("2468") && !profile.Lock.RequiresUnlock(selected),
+                $"{selected} did not accept the valid shared-session PIN.");
+            profile.Lock.Lock();
+            Check(!profile.Lock.TryUnlock("9999") && profile.Lock.RequiresUnlock(selected),
+                $"{selected} accepted an incorrect PIN or exposed content after rejection.");
+            // A rejected PIN intentionally throttles the next attempt. Reset
+            // only this disposable fixture before the next independent policy.
+            profile.Lock.Configure("2468", policy);
+        }
+
+        foreach ((bool mainSettings, bool dnsSettings) in new[] { (false, false), (false, true), (true, false), (true, true) })
+        {
+            profile.Lock.UpdatePolicy(new PassLockSettings { Enabled = true, Settings = mainSettings, DnsSettings = dnsSettings });
+            profile.Lock.Lock();
+            Check(profile.Lock.RequiresUnlock(PassLockArea.Settings) == mainSettings &&
+                  profile.Lock.RequiresUnlock(PassLockArea.DnsSettings) == dnsSettings,
+                "Main Settings and DNS & Protection Settings policies are not independently configurable.");
+            Check(profile.Lock.TryUnlock("2468"), "Settings policy matrix could not restore its authenticated session.");
+        }
+
+        var migration = Create(root, "stage2c-v305-migration");
+        Directory.CreateDirectory(migration.CurrentPath);
+        File.WriteAllText(Path.Combine(migration.CurrentPath, "settings.json"), "{\"PassLock\":{\"Enabled\":false,\"Vpn\":true}}");
+        foreach (PassLockArea area in areas)
+            Check(!migration.Lock.IsAreaProtected(area) && !migration.Lock.RequiresUnlock(area),
+                $"Missing v3.0.5 policy field for {area} did not safely default to disabled.");
+        Check(migration.Lock.Options.Vpn, "Existing v3.0.5 PassLock policy was reset during migration.");
+
+        string dashboard = ReadStage2CSource("DashboardWindow.xaml.cs");
+        string analytics = ReadStage2CSource("AnalyticsView.xaml.cs");
+        string protection = ReadStage2CSource("ProtectionView.xaml.cs");
+        string maintenance = ReadStage2CSource("MaintenanceView.xaml.cs");
+        string router = ReadStage2CSource("RouterView.xaml.cs");
+        string knownDevices = ReadStage2CSource("KnownDevicesView.xaml.cs");
+        Check(analytics.Contains("_authorizeArea(PassLockArea.AnalyticsApplications", StringComparison.Ordinal) &&
+              analytics.Contains("ApplicationsContent.Visibility = Visibility.Collapsed", StringComparison.Ordinal),
+            "Analytics Applications production tab route is not both authorized and concealed.");
+        Check(protection.Contains("PassLockArea.DnsBlockedServices", StringComparison.Ordinal) &&
+              protection.Contains("PassLockArea.DnsSchedules", StringComparison.Ordinal) &&
+              protection.Contains("PassLockArea.DnsSettings", StringComparison.Ordinal) &&
+              protection.Contains("SetProtectedContentVisible", StringComparison.Ordinal),
+            "DNS & Protection production tab routes are not fully guarded.");
+        Check(router.Contains("_authorizeArea(PassLockArea.Sqm, \"SQM\")", StringComparison.Ordinal) &&
+              router.Contains("SqmProtectedContent.Visibility = Visibility.Collapsed", StringComparison.Ordinal),
+            "SQM production route is not both authorized and concealed.");
+        Check(maintenance.Contains("MaintenanceTab.AdGuardHome => PassLockArea.MaintenanceAdGuardHome", StringComparison.Ordinal) &&
+              maintenance.Contains("MaintenanceTab.Tailscale => PassLockArea.MaintenanceTailscale", StringComparison.Ordinal) &&
+              maintenance.Contains("NavigateToTab", StringComparison.Ordinal),
+            "Maintenance programmatic or secondary-tab routes are not fully guarded.");
+        Check(dashboard.Contains("OpenClientDetailsForDeviceIdentity", StringComparison.Ordinal) &&
+              dashboard.Contains("OpenClientDetailsForDeviceIdentityAsync", StringComparison.Ordinal) &&
+              dashboard.Contains("NavigateToClientAndOpenDetailsAsync", StringComparison.Ordinal) &&
+              dashboard.Contains("OpenClientDetailsForResolvedClient(known.ToClientInfo(), allowLiveRefresh: false)", StringComparison.Ordinal),
+            "A Dashboard Devices direct, deep-link, or global-search route bypasses PassLock.");
+        Check(knownDevices.Contains("if (dashboard is not null)", StringComparison.Ordinal) &&
+              knownDevices.Contains("dashboard.OpenClientDetailsForDeviceIdentity", StringComparison.Ordinal),
+            "Known Devices can bypass PassLock after a rejected authorization.");
+        Check(dashboard.Contains("case \"settings\": NavigationSettings_Click", StringComparison.Ordinal) &&
+              dashboard.Contains("EnsurePassLock(PassLockArea.Settings, \"Settings\")", StringComparison.Ordinal),
+            "Main Settings navigation or search result route bypasses PassLock.");
+    }
+
+    private static void SetStage2CPolicy(PassLockSettings settings, PassLockArea area, bool value)
+    {
+        switch (area)
+        {
+            case PassLockArea.AnalyticsApplications: settings.AnalyticsApplications = value; break;
+            case PassLockArea.DnsBlockedServices: settings.DnsBlockedServices = value; break;
+            case PassLockArea.DnsSchedules: settings.DnsSchedules = value; break;
+            case PassLockArea.DnsSettings: settings.DnsSettings = value; break;
+            case PassLockArea.Sqm: settings.Sqm = value; break;
+            case PassLockArea.MaintenanceAdGuardHome: settings.MaintenanceAdGuardHome = value; break;
+            case PassLockArea.MaintenanceTailscale: settings.MaintenanceTailscale = value; break;
+            case PassLockArea.Devices: settings.Devices = value; break;
+            case PassLockArea.Settings: settings.Settings = value; break;
+            default: throw new ArgumentOutOfRangeException(nameof(area));
+        }
+    }
+
+    private static string ReadStage2CSource(string fileName) =>
+        File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", fileName));
+
+    private static void TestStage3RelockConcealment(string root)
+    {
+        var profile = Create(root, "stage3-relock");
+        profile.Lock.Configure("2468", new PassLockSettings { Enabled = true, Settings = true, Devices = true });
+        int lockEvents = 0;
+        profile.Lock.Locked += (_, _) => lockEvents++;
+        profile.Lock.Lock();
+        Check(lockEvents == 1 && profile.Lock.RequiresUnlock(PassLockArea.Settings) && profile.Lock.RequiresUnlock(PassLockArea.Devices),
+            "Explicit relock did not invalidate both displayed main-area policies.");
+        Check(!profile.Lock.TryUnlock("9999") && profile.Lock.RequiresUnlock(PassLockArea.Settings) && profile.Lock.RequiresUnlock(PassLockArea.Devices),
+            "Incorrect PIN after relock exposed Settings or Devices.");
+
+        // Failed PIN throttling deliberately prevents immediate retry; reconfigure
+        // this disposable fixture before testing successful restoration.
+        profile.Lock.Configure("2468", new PassLockSettings { Enabled = true, Settings = true, Devices = true });
+        profile.Lock.Lock();
+        var navigator = new PassLockAreaNavigator(profile.Lock, new PassLockLifecycleService(profile.Lock), new PassLockNavigationState());
+        int cancelledPrompts = 0;
+        Check(!navigator.TryNavigate(PassLockArea.Settings, _ => { cancelledPrompts++; return false; }, out _)
+              && !navigator.TryNavigate(PassLockArea.Settings, _ => { cancelledPrompts++; return false; }, out _)
+              && cancelledPrompts == 2 && profile.Lock.RequiresUnlock(PassLockArea.Settings),
+            "Cancelled Settings restoration exposed content or suppressed a legitimate later request.");
+        Check(navigator.TryNavigate(PassLockArea.Settings, _ => profile.Lock.TryUnlock("2468"), out _) &&
+              !profile.Lock.RequiresUnlock(PassLockArea.Settings) && !profile.Lock.RequiresUnlock(PassLockArea.Devices),
+            "Successful shared-session reauthentication did not restore authorized Settings and Devices access.");
+
+        var settingsOnly = Create(root, "stage3-settings-only");
+        settingsOnly.Lock.Configure("1357", new PassLockSettings { Enabled = true, Settings = true });
+        settingsOnly.Lock.Lock();
+        Check(settingsOnly.Lock.RequiresUnlock(PassLockArea.Settings) && !settingsOnly.Lock.RequiresUnlock(PassLockArea.Devices),
+            "Settings-only policy unnecessarily restricted Devices.");
+        var devicesOnly = Create(root, "stage3-devices-only");
+        devicesOnly.Lock.Configure("1357", new PassLockSettings { Enabled = true, Devices = true });
+        devicesOnly.Lock.Lock();
+        Check(!devicesOnly.Lock.RequiresUnlock(PassLockArea.Settings) && devicesOnly.Lock.RequiresUnlock(PassLockArea.Devices),
+            "Devices-only policy unnecessarily restricted Settings.");
+
+        string settings = ReadStage2CSource("SettingsView.xaml.cs");
+        string settingsXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "SettingsView.xaml"));
+        string clients = ReadStage2CSource("ClientsView.xaml.cs");
+        string details = ReadStage2CSource("ClientDetailsWindow.xaml.cs");
+        string dashboard = ReadStage2CSource("DashboardWindow.xaml.cs");
+        Check(settingsXaml.Contains("x:Name=\"SettingsProtectedContent\"", StringComparison.Ordinal) &&
+              settingsXaml.Contains("x:Name=\"SettingsLockedPanel\"", StringComparison.Ordinal) &&
+              settings.Contains("SettingsProtectedContent.Visibility = Visibility.Collapsed", StringComparison.Ordinal) &&
+              settings.Contains("Keyboard.ClearFocus()", StringComparison.Ordinal),
+            "Displayed Settings has no full protected-content concealment host.");
+        Check(settings.Contains("UnlockMainSettings_Click", StringComparison.Ordinal) &&
+              settings.Contains("AuthenticateForPassLockSettings()", StringComparison.Ordinal) &&
+              settings.Contains("DiscardPassLockDraft", StringComparison.Ordinal),
+            "Settings relock does not discard protected drafts or require reauthentication to restore access.");
+        Check(clients.Contains("ClientsPageScrollViewer.Visibility = Visibility.Collapsed", StringComparison.Ordinal) &&
+              clients.Contains("Deactivate();", StringComparison.Ordinal) &&
+              clients.Contains("Keyboard.ClearFocus()", StringComparison.Ordinal),
+            "Displayed Devices content remains visible, active, or focusable after relock.");
+        Check(details.Contains("_passLock.Locked += PassLock_Locked", StringComparison.Ordinal) &&
+              details.Contains("if (Dispatcher.CheckAccess()) Close();", StringComparison.Ordinal),
+            "An already-open client detail window is not secured on relock.");
+        Check(dashboard.Contains("CloseProtectedDeviceDetailWindows", StringComparison.Ordinal) &&
+              dashboard.Contains("lockedArea == PassLockArea.Devices", StringComparison.Ordinal),
+            "Dashboard does not close owned device-detail dialogs during a Devices relock.");
+    }
+
+    private static void TestStage5ConfigurationWorkflow(string root)
+    {
+        PassLockArea[] areas =
+        [
+            PassLockArea.AnalyticsApplications, PassLockArea.DnsBlockedServices,
+            PassLockArea.DnsSchedules, PassLockArea.DnsSettings, PassLockArea.Sqm,
+            PassLockArea.MaintenanceAdGuardHome, PassLockArea.MaintenanceTailscale,
+            PassLockArea.Devices, PassLockArea.Settings
+        ];
+        foreach (PassLockArea area in areas)
+        {
+            var profile = Create(root, "stage5-workflow-" + area);
+            var commands = new PassLockSettingsCommands(profile.Lock);
+            PassLockSettings enabled = new() { Enabled = true };
+            SetStage2CPolicy(enabled, area, true);
+            PassLockCommandResult initialSave = commands.SaveStagedSettings(
+                initialSetup: true, newPin: "2468", confirmation: "2468", recoveryAcknowledged: true,
+                policy: enabled, authenticatedSession: false, disableConfirmed: false);
+            Check(initialSave.Applied && IsStage5PolicyEnabled(commands.Load(), area),
+                $"Settings Save workflow did not retain the staged {area} switch.");
+
+            profile.Lock.Lock();
+            PassLockSettings disabledWhileLocked = new() { Enabled = true };
+            PassLockCommandResult rejected = commands.SaveAuthenticatedPolicy(disabledWhileLocked);
+            Check(rejected.Status == PassLockCommandStatus.Rejected && profile.Lock.RequiresUnlock(area),
+                $"Unauthenticated Settings Save changed {area} policy after relock.");
+            Check(profile.Lock.TryUnlock("2468"), $"{area} fixture could not restore its authorized session.");
+
+            var restartedPaths = new ApplicationDataPathProvider(profile.CurrentPath,
+                Path.Combine(root, "stage5-workflow-" + area, "legacy"));
+            var restarted = new PassLockService(new SettingsService(restartedPaths), restartedPaths);
+            Check(IsStage5PolicyEnabled(restarted.Options, area),
+                $"{area} switch was not persisted by the production Settings Save workflow.");
+            restarted.Lock();
+            Check(restarted.RequiresUnlock(area),
+                $"Persisted {area} policy did not reach live navigation authorization after restart.");
+            Check(restarted.TryUnlock("2468"), $"Persisted {area} policy rejected the configured PIN.");
+
+            var restartedCommands = new PassLockSettingsCommands(restarted);
+            PassLockSettings disabled = new() { Enabled = true };
+            PassLockCommandResult disableSave = restartedCommands.SaveAuthenticatedPolicy(disabled);
+            Check(disableSave.Applied && !IsStage5PolicyEnabled(restartedCommands.Load(), area),
+                $"Settings Save workflow did not disable staged {area} policy.");
+            var finalService = new PassLockService(new SettingsService(restartedPaths), restartedPaths);
+            Check(!IsStage5PolicyEnabled(finalService.Options, area) && !finalService.RequiresUnlock(area),
+                $"Disabled {area} policy did not persist through Settings reopen/restart.");
+        }
+    }
+
+    private static bool IsStage5PolicyEnabled(PassLockSettings settings, PassLockArea area) => area switch
+    {
+        PassLockArea.AnalyticsApplications => settings.AnalyticsApplications,
+        PassLockArea.DnsBlockedServices => settings.DnsBlockedServices,
+        PassLockArea.DnsSchedules => settings.DnsSchedules,
+        PassLockArea.DnsSettings => settings.DnsSettings,
+        PassLockArea.Sqm => settings.Sqm,
+        PassLockArea.MaintenanceAdGuardHome => settings.MaintenanceAdGuardHome,
+        PassLockArea.MaintenanceTailscale => settings.MaintenanceTailscale,
+        PassLockArea.Devices => settings.Devices,
+        PassLockArea.Settings => settings.Settings,
+        _ => throw new ArgumentOutOfRangeException(nameof(area))
+    };
+
     private static (PassLockService Lock, SettingsService Settings, string CurrentPath) Create(string root, string name)
     {
         string current = Path.Combine(root, name, "current");
@@ -708,10 +1018,10 @@ internal static class Program
             int beforeLeavingLock = lockedEvents;
             Check(navigator.TryNavigate(destination, Authenticate, out bool leftProtectedArea) && leftProtectedArea,
                 $"Navigation from {source} to {destination} did not complete a protected-area transition.");
-            Check(authenticationRequests == beforeDestinationAuthentication + 1 &&
-                  lockedEvents > beforeLeavingLock && navigator.ActiveArea == destination &&
+            Check(authenticationRequests == beforeDestinationAuthentication &&
+                  lockedEvents == beforeLeavingLock && navigator.ActiveArea == destination &&
                   !setup.Lock.RequiresUnlock(destination),
-                $"Protected-area transition {source} to {destination} carried authentication across areas.");
+                $"Protected-area transition {source} to {destination} did not preserve the valid shared session.");
 
             int sameAreaRequests = authenticationRequests;
             int sameAreaLocks = lockedEvents;
@@ -731,22 +1041,45 @@ internal static class Program
               authenticationRequests == beforeUnprotected + 1,
             "Returning to a protected area through an unprotected area reused the old authentication.");
 
-        int beforeCancelled = authenticationRequests;
-        bool cancelled = navigator.TryNavigate(PassLockArea.PortForwarding, _ =>
+        var cancellationProfile = Create(root, "area-scoped-cancelled-authentication");
+        cancellationProfile.Lock.Configure("8642", new PassLockSettings
         {
-            authenticationRequests++;
+            Enabled = true,
+            WirelessNetworks = true,
+            Vpn = true,
+            PortForwarding = true
+        });
+        cancellationProfile.Lock.Lock();
+        var cancellationNavigator = new PassLockAreaNavigator(
+            cancellationProfile.Lock,
+            new PassLockLifecycleService(cancellationProfile.Lock),
+            new PassLockNavigationState());
+        int cancellationPrompts = 0;
+        bool cancellationSourceEntered = cancellationNavigator.TryNavigate(
+            PassLockArea.WirelessNetworks,
+            _ => { cancellationPrompts++; return cancellationProfile.Lock.TryUnlock("8642"); },
+            out _);
+        Check(cancellationSourceEntered && !cancellationProfile.Lock.IsLocked,
+            "Cancellation fixture did not establish its own authenticated source area.");
+        cancellationProfile.Lock.Lock();
+        Check(cancellationProfile.Lock.IsLocked && cancellationProfile.Lock.RequiresUnlock(PassLockArea.PortForwarding),
+            "Cancellation fixture did not establish a locked session before destination navigation.");
+        int beforeCancelled = cancellationPrompts;
+        bool cancelled = cancellationNavigator.TryNavigate(PassLockArea.PortForwarding, _ =>
+        {
+            cancellationPrompts++;
             return false;
         }, out bool cancelledAfterLeaving);
-        Check(!cancelled && cancelledAfterLeaving && navigator.ActiveArea is null && setup.Lock.IsLocked &&
-              authenticationRequests == beforeCancelled + 1 && setup.Lock.RequiresUnlock(PassLockArea.PortForwarding),
+        Check(!cancelled && cancelledAfterLeaving && cancellationNavigator.ActiveArea == PassLockArea.WirelessNetworks && cancellationProfile.Lock.IsLocked &&
+              cancellationPrompts == beforeCancelled + 1 && cancellationProfile.Lock.RequiresUnlock(PassLockArea.PortForwarding),
             "Cancelled authentication after leaving a protected area retained the previous authorization or destination.");
 
         int beforeRapidSequence = authenticationRequests;
         for (int pass = 0; pass < 4; pass++)
         foreach (PassLockArea area in protectedAreas)
             Check(navigator.TryNavigate(area, Authenticate, out _), $"Rapid navigation to {area} failed.");
-        Check(authenticationRequests == beforeRapidSequence + 1 + (4 * protectedAreas.Length - 1),
-            "Rapid protected-area switching did not request a new PIN for every area transition.");
+        Check(authenticationRequests == beforeRapidSequence,
+            "Rapid protected-area switching produced duplicate authentication despite a valid session.");
 
         lifecycle.MinimizedToTray();
         Check(setup.Lock.IsLocked && setup.Lock.RequiresUnlock(PassLockArea.PrivacyAndSecurity),

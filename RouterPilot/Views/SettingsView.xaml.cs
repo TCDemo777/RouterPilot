@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Diagnostics;
 using System.ComponentModel;
+using System.Windows.Input;
 using RouterPilot.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Win32;
@@ -105,8 +106,28 @@ namespace RouterPilot.Views
         private void PassLock_Locked(object? sender, EventArgs e)
         {
             _passLockDiagnostics?.Record("settings.lock.event");
-            if (Dispatcher.CheckAccess()) DiscardPassLockDraft("PassLock locked. Authenticate again to edit settings.");
-            else _ = Dispatcher.BeginInvoke(new Action(() => DiscardPassLockDraft("PassLock locked. Authenticate again to edit settings.")));
+            void Conceal()
+            {
+                DiscardPassLockDraft("PassLock locked. Authenticate again to edit settings.");
+                if (_passLock.RequiresUnlock(PassLockArea.Settings))
+                {
+                    Keyboard.ClearFocus();
+                    SettingsProtectedContent.IsEnabled = false;
+                    SettingsProtectedContent.Visibility = Visibility.Collapsed;
+                    SettingsLockedPanel.Visibility = Visibility.Visible;
+                }
+            }
+            if (Dispatcher.CheckAccess()) Conceal();
+            else _ = Dispatcher.BeginInvoke(Conceal);
+        }
+
+        private void UnlockMainSettings_Click(object sender, RoutedEventArgs e)
+        {
+            if (!AuthenticateForPassLockSettings()) return;
+            SettingsLockedPanel.Visibility = Visibility.Collapsed;
+            SettingsProtectedContent.IsEnabled = true;
+            SettingsProtectedContent.Visibility = Visibility.Visible;
+            LoadPassLockPresentation();
         }
 
         private void SettingsView_Activated(object sender, RoutedEventArgs e)
@@ -186,6 +207,15 @@ namespace RouterPilot.Views
             WirelessNetworks = value.WirelessNetworks,
             Vpn = value.Vpn,
             PortForwarding = value.PortForwarding,
+            AnalyticsApplications = value.AnalyticsApplications,
+            DnsBlockedServices = value.DnsBlockedServices,
+            DnsSchedules = value.DnsSchedules,
+            DnsSettings = value.DnsSettings,
+            Sqm = value.Sqm,
+            MaintenanceAdGuardHome = value.MaintenanceAdGuardHome,
+            MaintenanceTailscale = value.MaintenanceTailscale,
+            Devices = value.Devices,
+            Settings = value.Settings,
             PrivacyAndSecurity = value.PrivacyAndSecurity,
             TimeoutMinutes = value.TimeoutMinutes,
             LockWhenLeavingProtectedArea = value.LockWhenLeavingProtectedArea,
@@ -197,6 +227,15 @@ namespace RouterPilot.Views
             SetSwitch(ProtectWirelessNetworks, options.WirelessNetworks);
             SetSwitch(ProtectVpn, options.Vpn);
             SetSwitch(ProtectPortForwarding, options.PortForwarding);
+            SetSwitch(ProtectAnalyticsApplications, options.AnalyticsApplications);
+            SetSwitch(ProtectDnsBlockedServices, options.DnsBlockedServices);
+            SetSwitch(ProtectDnsSchedules, options.DnsSchedules);
+            SetSwitch(ProtectDnsSettings, options.DnsSettings);
+            SetSwitch(ProtectSqm, options.Sqm);
+            SetSwitch(ProtectMaintenanceAdGuardHome, options.MaintenanceAdGuardHome);
+            SetSwitch(ProtectMaintenanceTailscale, options.MaintenanceTailscale);
+            SetSwitch(ProtectDevices, options.Devices);
+            SetSwitch(ProtectSettings, options.Settings);
         }
 
         private bool AuthenticateForPassLockSettings()
@@ -286,6 +325,15 @@ namespace RouterPilot.Views
                 WirelessNetworks = IsOn(ProtectWirelessNetworks),
                 Vpn = IsOn(ProtectVpn),
                 PortForwarding = IsOn(ProtectPortForwarding),
+                AnalyticsApplications = IsOn(ProtectAnalyticsApplications),
+                DnsBlockedServices = IsOn(ProtectDnsBlockedServices),
+                DnsSchedules = IsOn(ProtectDnsSchedules),
+                DnsSettings = IsOn(ProtectDnsSettings),
+                Sqm = IsOn(ProtectSqm),
+                MaintenanceAdGuardHome = IsOn(ProtectMaintenanceAdGuardHome),
+                MaintenanceTailscale = IsOn(ProtectMaintenanceTailscale),
+                Devices = IsOn(ProtectDevices),
+                Settings = IsOn(ProtectSettings),
                 PrivacyAndSecurity = prior.PrivacyAndSecurity,
                 // Preserve legacy fields on disk without exposing or applying
                 // their former configurable behaviour.
