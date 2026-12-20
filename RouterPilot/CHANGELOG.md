@@ -1,5 +1,15 @@
 # RouterPilot Changelog
 
+## 3.0.4 — Wi-Fi visibility and usability update
+
+- Adds colour-coded Main, Guest, IoT and Unknown network role badges across Wi-Fi Overview and Wireless Networks. Roles come from router configuration, not SSID names.
+- Separates connected-client distribution by frequency and network role, with deduplication, unknown classifications and stale/unavailable data messaging.
+- Uses existing device inventory names in Wi-Fi recommendations and opens matching client details when a reliable identity is available.
+- Adds network tooltips and clipboard actions for available SSID, role, frequency, channel, security and a non-sensitive summary. Passwords and authentication credentials are excluded.
+- Reuses existing router data and refresh paths without extra polling, router queries or configuration writes.
+
+See [`v3.0.4 release notes`](../docs/release-notes/v3.0.4.md) for details.
+
 ## 3.0.3 — Security, Wi-Fi & Reliability Update
 
 - Adds optional shared-PIN PassLock protection for Wireless Networks, VPN and Port Forwarding, with Privacy & Security protected automatically while PassLock is enabled.
