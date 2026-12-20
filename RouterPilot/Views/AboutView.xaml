@@ -49,6 +49,11 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="About.FundButton" TargetType="Button" BasedOn="{StaticResource Button.Primary}">
+            <Setter Property="MinWidth" Value="204"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="16,7"/>
+        </Style>
     </UserControl.Resources>
 
     <Grid x:Name="AboutRoot"
@@ -166,13 +171,42 @@
                                                FontSize="14"
                                                LineHeight="20"
                                                TextWrapping="Wrap"
-                                               Text="RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If RouterPilot makes managing your network a little easier, consider supporting its continued development."/>
+                                               Text="RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If RouterPilot makes managing your network a little easier, consider supporting my continued work on it."/>
                                     <TextBlock Margin="0,7,0,0"
                                                Foreground="{DynamicResource Brush.TextSecondary}"
                                                LineHeight="20"
                                                TextWrapping="Wrap"
                                                Text="Entirely optional. Always appreciated."/>
                                 </StackPanel>
+
+                                <Border Margin="0,16,0,0" Padding="14" Style="{DynamicResource Card.Compact}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Canvas Width="124" Height="194" VerticalAlignment="Center" AutomationProperties.Name="Flint 4 Development Fund progress: $70.00 of $425.00, 16.5 percent funded">
+                                            <Grid Canvas.Left="18" Canvas.Top="8" Width="30" Height="148">
+                                                <Border CornerRadius="15" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"/>
+                                                <Border x:Name="Flint4FundStemFill" Width="20" Height="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,5" CornerRadius="10" Background="{DynamicResource Brush.Warning}"/>
+                                            </Grid>
+                                            <Border Canvas.Left="10" Canvas.Top="142" Width="46" Height="46" CornerRadius="23" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"/>
+                                            <Ellipse x:Name="Flint4FundBulbFill" Canvas.Left="16" Canvas.Top="148" Width="34" Height="34" Fill="{DynamicResource Brush.Warning}" Opacity="0.35"/>
+                                            <Border Canvas.Left="56" Canvas.Top="8" Width="8" Height="1" Background="{DynamicResource Brush.BorderStrong}"/><TextBlock Canvas.Left="68" Canvas.Top="-1" Style="{DynamicResource Text.Muted}" Text="$425"/>
+                                            <Border Canvas.Left="56" Canvas.Top="41" Width="8" Height="1" Background="{DynamicResource Brush.Border}"/><TextBlock Canvas.Left="68" Canvas.Top="32" Style="{DynamicResource Text.Muted}" Text="$300"/>
+                                            <Border Canvas.Left="56" Canvas.Top="76" Width="8" Height="1" Background="{DynamicResource Brush.Border}"/><TextBlock Canvas.Left="68" Canvas.Top="67" Style="{DynamicResource Text.Muted}" Text="$200"/>
+                                            <Border Canvas.Left="56" Canvas.Top="111" Width="8" Height="1" Background="{DynamicResource Brush.Border}"/><TextBlock Canvas.Left="68" Canvas.Top="102" Style="{DynamicResource Text.Muted}" Text="$100"/>
+                                            <Border Canvas.Left="56" Canvas.Top="146" Width="8" Height="1" Background="{DynamicResource Brush.BorderStrong}"/><TextBlock Canvas.Left="68" Canvas.Top="137" Style="{DynamicResource Text.Muted}" Text="$0"/>
+                                        </Canvas>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{DynamicResource Text.CardHeading}" Text="Flint 4 Development Fund"/>
+                                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
+                                                       Text="Help me bring dedicated Flint 4 hardware testing to RouterPilot. Your contributions will help me purchase a test router for compatibility testing, troubleshooting and future development."/>
+                                            <TextBlock x:Name="Flint4FundAmountText" Margin="0,12,0,0" FontSize="22" FontWeight="SemiBold" Text="$70.00 raised of $425.00"/>
+                                            <TextBlock x:Name="Flint4FundSummaryText" Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="16.5% funded · $355.00 remaining"/>
+                                            <TextBlock x:Name="Flint4FundUpdateText" Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="Loading confirmed fundraising update…"/>
+                                            <TextBlock x:Name="Flint4FundMessageText" Margin="0,6,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="All previous and future contributions to RouterPilot count towards this fundraising goal. As a solo developer, I genuinely appreciate every contribution and the community's continued support."/>
+                                            <Button x:Name="Flint4FundButton" Margin="0,12,0,0" HorizontalAlignment="Left" Style="{StaticResource About.FundButton}" Click="BuyMeACoffee_Click" Content="Support the Flint 4 Fund" ToolTip="Open Buy Me a Coffee to support RouterPilot" AutomationProperties.Name="Support the Flint 4 Fund"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
 
                                 <StackPanel Margin="0,14,0,0">
                                     <WrapPanel VerticalAlignment="Top">

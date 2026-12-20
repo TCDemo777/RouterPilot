@@ -328,6 +328,20 @@ namespace RouterPilot.Views
                 draft => _viewModel.EditBlocklistAsync(blocklist, draft));
         }
 
+        private void CopyBlocklistUrl_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: string url } || string.IsNullOrWhiteSpace(url)) return;
+
+            try
+            {
+                Clipboard.SetText(url);
+            }
+            catch (Exception exception) when (exception is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+            {
+                MessageBox.Show("The blocklist URL could not be copied. Try again.", "Copy blocklist URL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private async void RemoveBlocklist_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not FrameworkElement { Tag: AdGuardBlocklist blocklist }) return;

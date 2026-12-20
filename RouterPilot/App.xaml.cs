@@ -59,7 +59,12 @@ namespace RouterPilot
                         : "Startup exited intentionally: another RouterPilot instance owns the single-instance mutex and was signalled for activation.");
                     if (avoidActivatingOtherBuild)
                     {
-                        StartupDiagnostics.Write("The competing executable path differs from this Debug build; exiting without opening a pre-window modal dialog.");
+                        StartupDiagnostics.Write("The competing executable path differs from this Debug build; displaying the single-instance explanation before exit.");
+                        MessageBox.Show(
+                            StartupInstanceConflictPresentation.DifferentExecutableMessage,
+                            "RouterPilot already running",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
                     }
                     Shutdown();
                     return;
@@ -133,6 +138,7 @@ namespace RouterPilot
             serviceCollection.AddSingleton<IClientPresenceHistoryService, ClientPresenceHistoryService>();
             serviceCollection.AddSingleton<ClientProfileService>();
             serviceCollection.AddSingleton<HttpClient>(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(3) });
+            serviceCollection.AddSingleton<Flint4FundService>();
             serviceCollection.AddSingleton<IDeviceIdentityResolver, DeviceIdentityResolver>();
             serviceCollection.AddSingleton<IMdnsIdentityService, MdnsIdentityService>();
             serviceCollection.AddSingleton<ClientInventoryState>();

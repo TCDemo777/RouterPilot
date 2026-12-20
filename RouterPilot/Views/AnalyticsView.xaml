@@ -14,38 +14,7 @@
              Known Devices. It is used by the session-history empty state. -->
         <local:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
 
-        <Style x:Key="Analytics.FilterSegment" TargetType="RadioButton">
-            <Setter Property="Margin" Value="1"/>
-            <Setter Property="Padding" Value="10,5"/>
-            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="SegmentBorder" Padding="{TemplateBinding Padding}" CornerRadius="6"
-                                Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SegmentBorder" Property="Background" Value="{DynamicResource Brush.SurfaceHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="SegmentBorder" Property="Background" Value="{DynamicResource Brush.PrimarySubtle}"/>
-                                <Setter TargetName="SegmentBorder" Property="BorderBrush" Value="{DynamicResource Brush.PrimarySubtleBorder}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource Brush.Primary}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="SegmentBorder" Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="Analytics.FilterSegment" TargetType="RadioButton" BasedOn="{StaticResource RouterPilot.SegmentedOption}"/>
 
         <Style x:Key="Analytics.RankingList" TargetType="ListBox">
             <Setter Property="Padding" Value="0" />

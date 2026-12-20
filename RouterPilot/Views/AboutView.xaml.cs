@@ -35,6 +35,7 @@ namespace RouterPilot.Views
         private readonly DiagnosticsExecutionService _diagnosticsExecutionService;
         private readonly RouterDiagnosticsToolService _routerDiagnosticsToolService;
         private readonly DiagnosticsHistoryService _diagnosticsHistoryService;
+        private readonly Flint4FundService _flint4FundService;
 
         private readonly StringBuilder _supportLog =
             new StringBuilder();
@@ -44,6 +45,7 @@ namespace RouterPilot.Views
         private bool _flightDeckActive;
         private CancellationTokenSource? _flightDeckCancellation;
         private CancellationTokenSource? _autopilotCancellation;
+        private CancellationTokenSource? _flint4FundCancellation;
         private LaunchSceneVariation? _launchSceneVariation;
         private int _previousCaptainLogIndex = -1;
         private bool _flightDeckChangelogScrollingEnabled;
@@ -138,6 +140,8 @@ namespace RouterPilot.Views
                 .GetRequiredService<RouterDiagnosticsToolService>();
             _diagnosticsHistoryService = ((App)Application.Current).Services
                 .GetRequiredService<DiagnosticsHistoryService>();
+            _flint4FundService = ((App)Application.Current).Services
+                .GetRequiredService<Flint4FundService>();
             _diagnosticsExecutionService.LatestResultChanged += DiagnosticsExecution_LatestResultChanged;
             Loaded += AboutView_Loaded;
             Unloaded += AboutView_Unloaded;
@@ -149,7 +153,7 @@ namespace RouterPilot.Views
             UpdateReleaseDisplay();
         }
 
-        private void AboutView_Loaded(object sender, RoutedEventArgs e)
+        private async void AboutView_Loaded(object sender, RoutedEventArgs e)
         {
             if (!_diagnosticsHistorySubscribed)
             {
@@ -159,11 +163,15 @@ namespace RouterPilot.Views
             }
 
             RefreshSupportLog();
+            _flint4FundCancellation?.Cancel();
+            _flint4FundCancellation = new CancellationTokenSource();
+            await LoadFlint4FundAsync(_flint4FundCancellation.Token);
         }
 
         private void AboutView_Unloaded(object sender, RoutedEventArgs e)
         {
             ResetFlightDeck();
+            _flint4FundCancellation?.Cancel();
             if (!_diagnosticsHistorySubscribed)
             {
                 return;
@@ -172,6 +180,41 @@ namespace RouterPilot.Views
             _diagnosticsHistoryService.HistoryChanged -=
                 DiagnosticsHistory_CollectionChanged;
             _diagnosticsHistorySubscribed = false;
+        }
+
+        private async Task LoadFlint4FundAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                ApplyFlint4Fund(_flint4FundService.Current);
+                Flint4FundSnapshot fund = await _flint4FundService.GetCurrentAsync(cancellationToken);
+                if (cancellationToken.IsCancellationRequested) return;
+
+                ApplyFlint4Fund(fund);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        }
+
+        private void ApplyFlint4Fund(Flint4FundSnapshot fund)
+        {
+                Flint4FundStemFill.Height = 138 * (double)(fund.FillPercent / 100m);
+                Flint4FundBulbFill.Opacity = fund.IsAvailable && fund.ConfirmedAmount > 0 ? 1 : 0.35;
+
+                Flint4FundAmountText.Text = fund.IsAvailable
+                    ? $"{fund.AmountDisplay} raised of {fund.TargetDisplay}"
+                    : "Fundraising progress unavailable";
+                Flint4FundSummaryText.Text = fund.PercentageDisplay + " · " + fund.RemainingDisplay;
+                Flint4FundUpdateText.Text = fund.LastUpdatedDisplay;
+                const string acknowledgement = "All previous and future contributions to RouterPilot count towards this fundraising goal. As a solo developer, I genuinely appreciate every contribution and the community's continued support.";
+                Flint4FundMessageText.Text = string.IsNullOrWhiteSpace(fund.Message)
+                    ? acknowledgement
+                    : acknowledgement + " " + fund.Message;
+                if (fund.IsGoalReached)
+                {
+                    Flint4FundSummaryText.Text = "Goal reached! Thank you to the RouterPilot community.";
+                    Flint4FundButton.Visibility = Visibility.Collapsed;
+                }
+                else Flint4FundButton.Visibility = Visibility.Visible;
         }
 
         private async void RouterPilotLogo_Changed(object sender, System.Windows.Input.MouseButtonEventArgs e)

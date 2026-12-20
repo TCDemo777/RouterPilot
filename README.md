@@ -183,9 +183,9 @@ Thank you to RouterPilot's supporters for helping the project continue to grow:
 - [**@gfondeur**](https://forum.gl-inet.com/u/gfondeur) — Project contributor and supporter.
 - [**@pokeefe0001**](https://forum.gl-inet.com/u/pokeefe0001) — Community feedback, testing and project supporter.
 
-Your support helps RouterPilot continue to grow and motivates its ongoing development. Thank you also to the wider GL.iNet community for its feedback, suggestions and testing.
+Your support helps me continue developing RouterPilot. Thank you also to the wider GL.iNet community for its feedback, suggestions and testing.
 
-RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If it makes managing your network a little easier, you can optionally support continued development through [GitHub Sponsors](https://github.com/sponsors/TCDemo777) or [Buy Me a Coffee](https://buymeacoffee.com/tcdemo777). Support is entirely optional; reporting issues, testing and sharing suggestions are appreciated too.
+RouterPilot is a passion project, built through countless early mornings, evenings and cups of coffee. If it makes managing your network a little easier, you can optionally support my continued development through [GitHub Sponsors](https://github.com/sponsors/TCDemo777) or [Buy Me a Coffee](https://buymeacoffee.com/tcdemo777). Support is entirely optional; reporting issues, testing and sharing suggestions are appreciated too.
 
 ## License and attribution
 

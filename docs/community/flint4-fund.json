@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "campaignId": "flint4-development-fund",
+  "campaignTitle": "Flint 4 Development Fund",
+  "currency": "USD",
+  "targetAmount": 425.00,
+  "confirmedAmount": 70.00,
+  "lastUpdated": "2026-12-20T16:30:00Z",
+  "campaignStatus": "fundraising-in-progress",
+  "message": ""
+}

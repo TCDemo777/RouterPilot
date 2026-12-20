@@ -1,3 +1,4 @@
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -97,8 +98,39 @@ namespace RouterPilot.Models
         public string LastUpdated { get; init; } = "";
         public string Status { get; init; } = "";
         public string EnabledDisplay => Enabled ? "Enabled" : "Disabled";
+        public string ToggleActionDisplay => Enabled ? "Disable" : "Enable";
         public string RuleCountDisplay => RuleCount.ToString("N0");
-        public string LastUpdatedDisplay => string.IsNullOrWhiteSpace(LastUpdated) ? "Not reported" : LastUpdated;
+        public string RuleCountLabel => $"Rules: {RuleCountDisplay}";
+        public string LastUpdatedDisplay => FormatLastUpdated(LastUpdated);
+        public string LastUpdatedLabel => $"Updated: {LastUpdatedDisplay}";
+
+        private static string FormatLastUpdated(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "Not reported";
+
+            // Preserve a source timestamp without a zone exactly as supplied.  DateTimeOffset
+            // would otherwise infer the local zone for it before formatting.
+            if (HasExplicitOffset(value) && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AllowWhiteSpaces, out DateTimeOffset offsetTimestamp))
+                return offsetTimestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+
+            return DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces,
+                out DateTime localTimestamp)
+                ? localTimestamp.ToString("g", CultureInfo.CurrentCulture)
+                : "Update time unavailable";
+        }
+
+        private static bool HasExplicitOffset(string value)
+        {
+            int timeSeparator = value.IndexOf('T');
+            if (timeSeparator < 0)
+                timeSeparator = value.IndexOf(' ');
+            if (timeSeparator < 0) return false;
+
+            return value.EndsWith("Z", StringComparison.OrdinalIgnoreCase) ||
+                   value.IndexOf('+', timeSeparator) >= 0 ||
+                   value.IndexOf('-', timeSeparator) >= 0;
+        }
     }
 
     public sealed class AdGuardBlocklistDraft
