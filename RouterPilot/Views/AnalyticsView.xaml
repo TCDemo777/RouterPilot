@@ -209,7 +209,7 @@
                                     <StackPanel><TextBlock Style="{StaticResource Text.SectionTitle}" Text="Application traffic"/><TextBlock Margin="0,2,0,0" Style="{StaticResource Text.Muted}" Text="DPI-classified traffic and application activity."/></StackPanel>
                                     <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Text.Muted}" Text="{Binding FullTablePeriod, StringFormat=Reporting period: {0}}" />
                                 </Grid>
-                                <Grid Height="160">
+                                <Grid MinHeight="240" MaxHeight="420">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <Grid Visibility="{Binding HasApplicationDistribution, Converter={StaticResource BooleanToVisibilityConverter}}">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -232,8 +232,11 @@
                                             </ItemsControl>
                                         </ScrollViewer>
                                     </Grid>
-                                    <Grid Grid.Column="1" Margin="10,0,0,0" Visibility="{Binding HasTopApps, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <lvc:CartesianChart Background="Transparent" LegendPosition="Top" Series="{Binding TrafficSeries}" XAxes="{Binding TrafficXAxes}" YAxes="{Binding TrafficYAxes}" />
+                                    <Grid Grid.Column="1" Margin="16,0,0,0" Visibility="{Binding HasTopApps, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <lvc:CartesianChart MinHeight="220" Background="Transparent" LegendPosition="Top" LegendTextSize="11"
+                                                            LegendTextPaint="{Binding TrafficLegendTextPaint, Mode=OneWay}"
+                                                            TooltipTextPaint="{Binding TrafficTooltipTextPaint, Mode=OneWay}"
+                                                            Series="{Binding TrafficSeries}" XAxes="{Binding TrafficXAxes}" YAxes="{Binding TrafficYAxes}" />
                                     </Grid>
                                 </Grid>
                             </StackPanel>

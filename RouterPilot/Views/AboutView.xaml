@@ -83,10 +83,20 @@
                     BorderBrush="{DynamicResource Brush.Border}"
                     BorderThickness="0">
             <TabItem Header="About">
-                <Grid x:Name="AboutSurface">
+                <Grid x:Name="AboutSurface"
+                      PreviewMouseMove="AboutSurface_PreviewMouseMove"
+                      PreviewMouseLeftButtonDown="AboutSurface_PreviewMouseLeftButtonDown"
+                      MouseLeave="AboutSurface_MouseLeave">
+                <Canvas x:Name="SeasonalSnowCanvas"
+                        Panel.ZIndex="3"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        ClipToBounds="True" />
                 <ScrollViewer x:Name="AboutContentHost"
+                              Panel.ZIndex="1"
                               VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="0,12,24,24">
+                    <Grid x:Name="AboutScrollableLayer">
+                    <StackPanel Panel.ZIndex="1" Margin="0,12,24,24">
                         <Border Style="{DynamicResource Card}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -158,6 +168,36 @@
 
                                 </StackPanel>
                             </Grid>
+                        </Border>
+
+                        <Border x:Name="FestiveTreePanel"
+                                Margin="0,14,0,0"
+                                Padding="16"
+                                Visibility="Collapsed"
+                                Style="{DynamicResource Card}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Canvas Width="220" Height="270" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                    <Ellipse Canvas.Left="28" Canvas.Top="237" Width="165" Height="22" Fill="#55FFFFFF"/>
+                                    <Polygon Points="110,4 116,22 136,22 120,34 126,53 110,42 94,53 100,34 84,22 104,22" Fill="#FFF4C542"/>
+                                    <Polygon Points="110,36 46,150 174,150" Fill="#FF1F7A42"/>
+                                    <Polygon Points="110,78 30,202 190,202" Fill="#FF176438"/>
+                                    <Rectangle Canvas.Left="97" Canvas.Top="195" Width="26" Height="48" RadiusX="4" RadiusY="4" Fill="#FF7A4A27"/>
+                                    <Ellipse Canvas.Left="73" Canvas.Top="112" Width="13" Height="13" Fill="#FFD83A3A"/>
+                                    <Ellipse Canvas.Left="136" Canvas.Top="125" Width="13" Height="13" Fill="#FF3C7FD6"/>
+                                    <Ellipse Canvas.Left="93" Canvas.Top="158" Width="13" Height="13" Fill="#FFCC4FC4"/>
+                                    <Ellipse Canvas.Left="148" Canvas.Top="177" Width="13" Height="13" Fill="#FFD83A3A"/>
+                                    <Ellipse x:Name="FestiveLightOne" Canvas.Left="104" Canvas.Top="94" Width="10" Height="10" Fill="#FFFFF4CC"/>
+                                    <Ellipse x:Name="FestiveLightTwo" Canvas.Left="57" Canvas.Top="172" Width="10" Height="10" Fill="#FFFFE08A"/>
+                                    <Ellipse x:Name="FestiveLightThree" Canvas.Left="123" Canvas.Top="188" Width="10" Height="10" Fill="#FFFFF4CC"/>
+                                    <Rectangle Canvas.Left="38" Canvas.Top="224" Width="42" Height="28" RadiusX="3" RadiusY="3" Fill="#FFB94040"/>
+                                    <Rectangle Canvas.Left="56" Canvas.Top="224" Width="6" Height="28" Fill="#FFF4C542"/>
+                                    <Rectangle Canvas.Left="143" Canvas.Top="219" Width="44" Height="33" RadiusX="3" RadiusY="3" Fill="#FF3C7FD6"/>
+                                    <Rectangle Canvas.Left="162" Canvas.Top="219" Width="6" Height="33" Fill="#FFF4C542"/>
+                                </Canvas>
+                                <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" TextAlignment="Center" Style="{DynamicResource Text.SectionTitle}" Text="Merry Christmas from RouterPilot!"/>
+                                <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" TextAlignment="Center" FontSize="14" LineHeight="20" TextWrapping="Wrap" Text="Thank you for being part of the RouterPilot community."/>
+                                <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" TextAlignment="Center" Style="{DynamicResource Text.Secondary}" FontStyle="Italic" TextWrapping="Wrap" Text="Built with passion. Improved by the community."/>
+                            </StackPanel>
                         </Border>
 
                         <Border Margin="0,14,0,0"
@@ -515,15 +555,41 @@
                                 BorderBrush="{DynamicResource Brush.Border}"
                                 BorderThickness="1"
                                 CornerRadius="10">
-                            <TextBlock HorizontalAlignment="Center"
+                            <TextBlock x:Name="BuiltWithPassionText"
+                                       HorizontalAlignment="Center"
                                        TextAlignment="Center"
                                        FontSize="16"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush.TextPrimary}"
-                                       Text="Built with passion. Improved by the community."/>
+                                       Text="Built with passion. Improved by the community."
+                                       Focusable="True"
+                                       PreviewMouseLeftButtonDown="BuiltWithPassion_Activate"
+                                       KeyDown="BuiltWithPassion_KeyDown"/>
                         </Border>
                     </StackPanel>
+                    <Canvas x:Name="SeasonalSplatCanvas"
+                            Panel.ZIndex="2"
+                            IsHitTestVisible="False"
+                            ClipToBounds="True" />
+                    </Grid>
                 </ScrollViewer>
+
+                <Canvas x:Name="SeasonalActionCanvas"
+                        Panel.ZIndex="4"
+                        IsHitTestVisible="False"
+                        ClipToBounds="True" />
+                <Canvas x:Name="SeasonalCursorCanvas"
+                        Panel.ZIndex="5"
+                        IsHitTestVisible="False"
+                        ClipToBounds="True"
+                        Visibility="Collapsed">
+                    <Ellipse x:Name="SeasonalSnowballCursor" Width="18" Height="18" Fill="#FFF7FBFF" Stroke="#FF91AFC3" StrokeThickness="1">
+                        <Ellipse.Effect>
+                            <DropShadowEffect BlurRadius="3" ShadowDepth="1" Opacity="0.35" Color="#FF6D8DA4"/>
+                        </Ellipse.Effect>
+                    </Ellipse>
+                    <Ellipse x:Name="SeasonalSnowballCursorHighlight" Width="7" Height="5" Fill="#66B5C9D8" Canvas.Left="5" Canvas.Top="7"/>
+                </Canvas>
 
                 <Border x:Name="FlightDeckPreflight"
                         Visibility="Collapsed"

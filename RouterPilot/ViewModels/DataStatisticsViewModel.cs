@@ -13,6 +13,9 @@ using CommunityToolkit.Mvvm.Input;
 using LiveChartsCore;
 using LiveChartsCore.Kernel;
 using LiveChartsCore.Measure;
+using LiveChartsCore.Painting;
+using LiveChartsCore.SkiaSharpView.Painting;
+using SkiaSharp;
 using LiveChartsCore.SkiaSharpView;
 using RouterPilot.Models;
 using RouterPilot.Services;
@@ -46,6 +49,9 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private readonly TrafficSessionAccumulator _trafficSession = new();
     private readonly ObservableCollection<TrafficSessionSample> _sessionTrafficPoints = new();
     private DateTime? _lastHistorySampleUtc;
+
+    public Paint TrafficLegendTextPaint { get; private set; } = new SolidColorPaint(SKColors.Black);
+    public Paint TrafficTooltipTextPaint { get; private set; } = new SolidColorPaint(SKColors.Black);
 
     [ObservableProperty] private bool isLoading;
     [ObservableProperty] private string statusTitle = "Data Statistics";
@@ -185,7 +191,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             {
                 Name = "Time",
                 Labeler = FormatTimeLabel,
-                MinStep = TimeSpan.FromMinutes(1).TotalSeconds
+                MinStep = TimeSpan.FromMinutes(15).TotalSeconds,
+                TextSize = 11
             }
         ];
         TrafficYAxes =
@@ -194,7 +201,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             {
                 Name = "Traffic per bucket",
                 MinLimit = 0,
-                Labeler = value => FormatBytes((long)Math.Max(0, value))
+                Labeler = value => FormatBytes((long)Math.Max(0, value)),
+                TextSize = 11
             }
         ];
         SessionTrafficXAxes =
@@ -203,7 +211,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             {
                 Name = "Observed time",
                 Labeler = FormatTimeLabel,
-                MinStep = TimeSpan.FromMinutes(1).Ticks
+                MinStep = TimeSpan.FromMinutes(1).Ticks,
+                TextSize = 11
             }
         ];
         SessionTrafficYAxes =
@@ -212,7 +221,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             {
                 Name = "Rate",
                 MinLimit = 0,
-                Labeler = value => FormatRate((long)Math.Max(0, value))
+                Labeler = value => FormatRate((long)Math.Max(0, value)),
+                TextSize = 11
             }
         ];
         // These instances deliberately outlive individual observations. Replacing
@@ -237,6 +247,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                 YToolTipLabelFormatter = point => point.Model is TrafficSessionSample sample ? $"Upload: {FormatRate(sample.UploadBytesPerSecond)}" : "Upload: 0 B/s"
             }
         ];
+        ThemeService.ThemeChanged += ThemeService_ThemeChanged;
+        UpdateTrafficChartTheme();
     }
 
     public Task EnsureLoadedAsync() => _loaded ? Task.CompletedTask : RefreshAsync();
@@ -461,6 +473,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                     }
                 }
                 TrafficSeries = BuildTrafficSeries(snapshot.TopApps);
+                UpdateApplicationTrafficAxes(snapshot.TopApps, snapshot.PeriodSeconds);
                 break;
 
             case
@@ -974,6 +987,70 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         })
         .ToArray();
 
+    private void UpdateApplicationTrafficAxes(IReadOnlyList<ApplicationTrafficStat> apps, long? periodSeconds)
+    {
+        long peak = apps.SelectMany(app => app.TimeSeries).Select(point => point.TotalBytes).DefaultIfEmpty(0).Max();
+        double upperBound = NiceTrafficAxisUpperBound(peak);
+        double step = NiceTrafficAxisStep(upperBound / 4d);
+        TrafficYAxes[0].MinLimit = 0;
+        TrafficYAxes[0].MaxLimit = upperBound;
+        TrafficYAxes[0].MinStep = step;
+        TrafficYAxes[0].ForceStepToMin = true;
+        TrafficXAxes[0].MinStep = periodSeconds switch
+        {
+            <= 3600 => TimeSpan.FromMinutes(15).TotalSeconds,
+            <= 86400 => TimeSpan.FromHours(4).TotalSeconds,
+            <= 604800 => TimeSpan.FromDays(1).TotalSeconds,
+            _ => TimeSpan.FromDays(7).TotalSeconds
+        };
+        OnPropertyChanged(nameof(TrafficXAxes));
+        OnPropertyChanged(nameof(TrafficYAxes));
+    }
+
+    private static double NiceTrafficAxisUpperBound(long maximum)
+    {
+        if (maximum <= 0) return 4;
+        double step = NiceTrafficAxisStep(maximum / 4d);
+        return Math.Ceiling(maximum / step) * step;
+    }
+
+    private static double NiceTrafficAxisStep(double value)
+    {
+        if (value <= 1) return 1;
+        double magnitude = Math.Pow(10, Math.Floor(Math.Log10(value)));
+        double normalized = value / magnitude;
+        double nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+        return nice * magnitude;
+    }
+
+    private void ThemeService_ThemeChanged(object? sender, EventArgs e) => UpdateTrafficChartTheme();
+
+    private void UpdateTrafficChartTheme()
+    {
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(UpdateTrafficChartTheme);
+            return;
+        }
+
+        SKColor text = SKColor.Parse(ThemeService.IsDarkActive ? "#CBD5E1" : "#475569");
+        SKColor grid = SKColor.Parse(ThemeService.IsDarkActive ? "#55343A46" : "#66CBD5E1");
+        TrafficLegendTextPaint = new SolidColorPaint(text);
+        TrafficTooltipTextPaint = new SolidColorPaint(text);
+        foreach (Axis axis in TrafficXAxes.Concat(TrafficYAxes).Concat(SessionTrafficXAxes).Concat(SessionTrafficYAxes))
+        {
+            axis.LabelsPaint = new SolidColorPaint(text);
+            axis.NamePaint = new SolidColorPaint(text);
+            axis.SeparatorsPaint = new SolidColorPaint(grid) { StrokeThickness = 1 };
+        }
+        OnPropertyChanged(nameof(TrafficLegendTextPaint));
+        OnPropertyChanged(nameof(TrafficTooltipTextPaint));
+        OnPropertyChanged(nameof(TrafficXAxes));
+        OnPropertyChanged(nameof(TrafficYAxes));
+        OnPropertyChanged(nameof(SessionTrafficXAxes));
+        OnPropertyChanged(nameof(SessionTrafficYAxes));
+    }
+
     // This is deliberately an in-process observation chart. Each point is a
     // real accepted counter delta; no gaps are filled and it is reset whenever
     // the counter source changes or the user resets the session.
@@ -1338,6 +1415,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         _disposed = true;
         if (_routerProfiles is not null)
             _routerProfiles.ActiveProfileChanged -= ActiveRouterProfileChanged;
+        ThemeService.ThemeChanged -= ThemeService_ThemeChanged;
         _applicationStateLoadCancellation?.Cancel();
         _dataStatisticsService.ApplicationProtectionStateChanged -= ApplicationProtectionStateChanged;
         _disposeCancellation.Cancel();

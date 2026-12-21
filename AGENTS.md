@@ -15,3 +15,15 @@
 - Keep canonical source release notes in `docs/release-notes/`, named `v<major>.<minor>.<patch>.md` (for example, `docs/release-notes/v3.0.3.md`). Use this location for v3.0.3 and future releases.
 - Update repository documentation links to the canonical source path when adding release notes.
 - Downloadable release assets must retain the established release packaging filename convention. Prepare those assets from the canonical source note without renaming historical GitHub assets or changing published checksums.
+
+### Easter Eggs and Hidden Decorative Features
+
+Optional Easter eggs and hidden decorative interactions are intentionally discovery-based features.
+
+Do not explicitly describe or reveal these features, their activation mechanisms or their trigger conditions in README files, changelogs, rolling development logs, release notes, public documentation or promotional materials.
+
+Use accurate, neutral descriptions when documenting associated technical improvements.
+
+Preserve readable source code, necessary technical comments, regression tests, accessibility, security and open-source transparency.
+
+This policy must not be used to conceal security-relevant behaviour, data collection, network activity or functional changes affecting users.

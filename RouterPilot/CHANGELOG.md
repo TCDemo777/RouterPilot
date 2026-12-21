@@ -2,6 +2,10 @@
 
 ## Development validation — firmware branch awareness and router identity isolation
 
+- Adds About page visual refinements with a centred decorative rendering area and reduced-motion support. The existing fundraising panel and About-page workflows remain unchanged.
+- Improves decorative rendering lifecycle, interaction pass-through, resource cleanup and bounded animation performance.
+- Refines decorative rendering with varied vector shapes, particle limits and gradual visual transitions.
+- Corrects Analytics Applications chart rendering: responsive plot height, bounded major ticks, theme-aware legend/axis/tooltip paints and subtle major gridlines now prevent the compressed, unreadable traffic plot while preserving reporting data and periods.
 - Suspends v3.0.6 publication pending owner review of two community-reported firmware defects.
 - Prevents a numerically newer public-catalog release from being recommended across a confirmed firmware branch. RouterPilot now requires matching explicit branch metadata and reports an unconfirmed branch instead of making an unverified recommendation.
 - Excludes partner firmware images from generic model recommendations and retains the router's own read-only firmware response as the primary source.

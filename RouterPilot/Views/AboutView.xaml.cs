@@ -12,6 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Navigation;
@@ -19,6 +21,7 @@ using System.Windows.Threading;
 using Ellipse = System.Windows.Shapes.Ellipse;
 using Line = System.Windows.Shapes.Line;
 using Polygon = System.Windows.Shapes.Polygon;
+using ShapePath = System.Windows.Shapes.Path;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using RouterPilot.Models;
 using RouterPilot.Services;
@@ -37,6 +40,7 @@ namespace RouterPilot.Views
         private readonly RouterDiagnosticsToolService _routerDiagnosticsToolService;
         private readonly DiagnosticsHistoryService _diagnosticsHistoryService;
         private readonly Flint4FundService _flint4FundService;
+        private readonly SeasonalExperienceService _seasonalExperience;
 
         private readonly StringBuilder _supportLog =
             new StringBuilder();
@@ -48,6 +52,22 @@ namespace RouterPilot.Views
         private CancellationTokenSource? _autopilotCancellation;
         private CancellationTokenSource? _flint4FundCancellation;
         private bool _flint4FundRefreshing;
+        private readonly Random _seasonalRandom = new();
+        private readonly SnowballImpactProfileGenerator _snowballImpactProfiles;
+        private readonly DispatcherTimer _seasonalDateTimer;
+        private Window? _seasonalHostWindow;
+        private bool _seasonalAnimationsRunning;
+        private bool _seasonalSnowVisible;
+        private bool _seasonalTreeVisible;
+        private bool _seasonalWasAnimated;
+        private readonly Queue<UIElement> _seasonalSnowSplats = new();
+        private int _snowballAnimationGeneration;
+        private int _activeThrownSnowballs;
+        private int _activeImpactParticles;
+        private int _activeMeltingEffects;
+        private const int MaximumActiveThrownSnowballs = 16;
+        private const int MaximumActiveImpactParticles = 80;
+        private const int MaximumActiveMeltingEffects = 8;
         private LaunchSceneVariation? _launchSceneVariation;
         private int _previousCaptainLogIndex = -1;
         private bool _flightDeckChangelogScrollingEnabled;
@@ -144,6 +164,14 @@ namespace RouterPilot.Views
                 .GetRequiredService<DiagnosticsHistoryService>();
             _flint4FundService = ((App)Application.Current).Services
                 .GetRequiredService<Flint4FundService>();
+            _seasonalExperience = ((App)Application.Current).Services
+                .GetRequiredService<SeasonalExperienceService>();
+            _snowballImpactProfiles = new SnowballImpactProfileGenerator(_seasonalRandom);
+            _seasonalDateTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMinutes(1)
+            };
+            _seasonalDateTimer.Tick += SeasonalDateTimer_Tick;
             _diagnosticsExecutionService.LatestResultChanged += DiagnosticsExecution_LatestResultChanged;
             Loaded += AboutView_Loaded;
             Unloaded += AboutView_Unloaded;
@@ -166,6 +194,7 @@ namespace RouterPilot.Views
             }
 
             RefreshSupportLog();
+            StartSeasonalExperience();
             _flint4FundCancellation?.Cancel();
             _flint4FundCancellation = new CancellationTokenSource();
             await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: false);
@@ -174,12 +203,21 @@ namespace RouterPilot.Views
         private async void AboutView_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (IsLoaded && IsVisible && _flint4FundCancellation is not null)
+            {
+                StartSeasonalExperience();
                 await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: false);
+            }
+            else if (!IsVisible)
+            {
+                SuspendSeasonalAnimations();
+                ClearSnowballEffects(clearSplats: true);
+            }
         }
 
         private void AboutView_Unloaded(object sender, RoutedEventArgs e)
         {
             ResetFlightDeck();
+            StopSeasonalExperience();
             _flint4FundCancellation?.Cancel();
             if (!_diagnosticsHistorySubscribed)
             {
@@ -189,6 +227,478 @@ namespace RouterPilot.Views
             _diagnosticsHistoryService.HistoryChanged -=
                 DiagnosticsHistory_CollectionChanged;
             _diagnosticsHistorySubscribed = false;
+        }
+
+        private void StartSeasonalExperience()
+        {
+            if (!IsLoaded || !IsVisible) return;
+            if (_seasonalHostWindow is null)
+            {
+                _seasonalHostWindow = Window.GetWindow(this);
+                if (_seasonalHostWindow is not null)
+                {
+                    _seasonalHostWindow.StateChanged += SeasonalHostWindow_StateChanged;
+                    _seasonalHostWindow.Deactivated += SeasonalHostWindow_Deactivated;
+                    _seasonalHostWindow.Activated += SeasonalHostWindow_Activated;
+                }
+            }
+
+            _seasonalDateTimer.Start();
+            UpdateSeasonalExperience();
+        }
+
+        private void StopSeasonalExperience()
+        {
+            _seasonalDateTimer.Stop();
+            if (_seasonalHostWindow is not null)
+            {
+                _seasonalHostWindow.StateChanged -= SeasonalHostWindow_StateChanged;
+                _seasonalHostWindow.Deactivated -= SeasonalHostWindow_Deactivated;
+                _seasonalHostWindow.Activated -= SeasonalHostWindow_Activated;
+            }
+            _seasonalHostWindow = null;
+            SuspendSeasonalAnimations(clearSnow: true);
+            ClearSnowballEffects(clearSplats: true);
+        }
+
+        private void SeasonalDateTimer_Tick(object? sender, EventArgs e) => UpdateSeasonalExperience();
+
+        private void SeasonalHostWindow_StateChanged(object? sender, EventArgs e) => UpdateSeasonalExperience();
+
+        private void SeasonalHostWindow_Deactivated(object? sender, EventArgs e)
+        {
+            HideSnowballCursor();
+            ClearActiveSnowballAnimations();
+        }
+
+        private void SeasonalHostWindow_Activated(object? sender, EventArgs e) => UpdateSeasonalExperience();
+
+        private void UpdateSeasonalExperience()
+        {
+            if (!IsLoaded || !IsVisible) return;
+
+            AboutSeasonalState state = _seasonalExperience.GetState(DateTime.Now);
+            bool canAnimate = SystemParameters.ClientAreaAnimation &&
+                _seasonalHostWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+            if (state.ShowSnowfall == _seasonalSnowVisible && state.ShowChristmasTree == _seasonalTreeVisible &&
+                canAnimate == _seasonalWasAnimated && (state.ShowSnowfall ? SeasonalSnowCanvas.Children.Count > 0 : true))
+                return;
+
+            SuspendSeasonalAnimations(clearSnow: true);
+            _seasonalSnowVisible = state.ShowSnowfall;
+            _seasonalTreeVisible = state.ShowChristmasTree;
+            _seasonalWasAnimated = canAnimate;
+            SeasonalSnowCanvas.Visibility = state.ShowSnowfall ? Visibility.Visible : Visibility.Collapsed;
+            FestiveTreePanel.Visibility = state.ShowChristmasTree ? Visibility.Visible : Visibility.Collapsed;
+
+            if (state.ShowSnowfall)
+                RenderSnowfall(canAnimate);
+            else
+                ClearSnowballEffects(clearSplats: true);
+            if (state.ShowChristmasTree && canAnimate)
+                StartFestiveLightTwinkle();
+        }
+
+        private void RenderSnowfall(bool animate)
+        {
+            double width = Math.Max(AboutSurface.ActualWidth, 480);
+            double height = Math.Max(AboutSurface.ActualHeight, 520);
+            for (int index = 0; index < 28; index++)
+            {
+                double size = 2.5 + _seasonalRandom.NextDouble() * 4.5;
+                Ellipse snowflake = new()
+                {
+                    Width = size,
+                    Height = size,
+                    Fill = Brushes.LightSteelBlue,
+                    Opacity = 0.30 + _seasonalRandom.NextDouble() * 0.45,
+                    IsHitTestVisible = false,
+                    RenderTransform = new TranslateTransform()
+                };
+                Canvas.SetLeft(snowflake, _seasonalRandom.NextDouble() * width);
+                Canvas.SetTop(snowflake, _seasonalRandom.NextDouble() * height);
+                SeasonalSnowCanvas.Children.Add(snowflake);
+                if (!animate || snowflake.RenderTransform is not TranslateTransform translation)
+                    continue;
+
+                TimeSpan duration = TimeSpan.FromSeconds(7 + _seasonalRandom.NextDouble() * 7);
+                double drift = 10 + _seasonalRandom.NextDouble() * 20;
+                translation.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(-20, height + 24, duration) { RepeatBehavior = RepeatBehavior.Forever });
+                DoubleAnimationUsingKeyFrames horizontal = new() { RepeatBehavior = RepeatBehavior.Forever };
+                horizontal.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+                horizontal.KeyFrames.Add(new SplineDoubleKeyFrame(drift, KeyTime.FromPercent(0.5), new KeySpline(0.4, 0, 0.6, 1)));
+                horizontal.KeyFrames.Add(new LinearDoubleKeyFrame(-drift * 0.45, KeyTime.FromPercent(1)));
+                translation.BeginAnimation(TranslateTransform.XProperty, horizontal);
+            }
+            _seasonalAnimationsRunning = animate;
+        }
+
+        private void StartFestiveLightTwinkle()
+        {
+            foreach (Ellipse light in new[] { FestiveLightOne, FestiveLightTwo, FestiveLightThree })
+            {
+                light.BeginAnimation(OpacityProperty, new DoubleAnimation(0.38, 1, TimeSpan.FromMilliseconds(1100 + _seasonalRandom.Next(600)))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever
+                });
+            }
+        }
+
+        private void SuspendSeasonalAnimations(bool clearSnow = false)
+        {
+            foreach (UIElement flake in SeasonalSnowCanvas.Children)
+            {
+                if (flake.RenderTransform is TranslateTransform transform)
+                {
+                    transform.BeginAnimation(TranslateTransform.XProperty, null);
+                    transform.BeginAnimation(TranslateTransform.YProperty, null);
+                }
+            }
+            foreach (Ellipse light in new[] { FestiveLightOne, FestiveLightTwo, FestiveLightThree })
+            {
+                light.BeginAnimation(OpacityProperty, null);
+                light.Opacity = 1;
+            }
+            if (clearSnow) SeasonalSnowCanvas.Children.Clear();
+            ClearActiveSnowballAnimations();
+            _seasonalAnimationsRunning = false;
+        }
+
+        private void AboutSurface_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!CanUseSnowballExperience() || IsInteractiveAboutElement(e.OriginalSource))
+            {
+                HideSnowballCursor();
+                return;
+            }
+
+            Point pointer = e.GetPosition(AboutSurface);
+            Canvas.SetLeft(SeasonalSnowballCursor, pointer.X - 5);
+            Canvas.SetTop(SeasonalSnowballCursor, pointer.Y - 5);
+            Canvas.SetLeft(SeasonalSnowballCursorHighlight, pointer.X);
+            Canvas.SetTop(SeasonalSnowballCursorHighlight, pointer.Y + 2);
+            SeasonalCursorCanvas.Visibility = Visibility.Visible;
+            AboutSurface.Cursor = System.Windows.Input.Cursors.None;
+        }
+
+        private void AboutSurface_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e) => HideSnowballCursor();
+
+        private void AboutSurface_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!CanUseSnowballExperience() || IsInteractiveAboutElement(e.OriginalSource)) return;
+
+            Point target = e.GetPosition(AboutSurface);
+            Point contentTarget = e.GetPosition(AboutScrollableLayer);
+            ThrowSnowball(target, contentTarget);
+        }
+
+        private bool CanUseSnowballExperience() => _seasonalSnowVisible && IsLoaded && IsVisible &&
+            _seasonalHostWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+        private bool IsInteractiveAboutElement(object? source)
+        {
+            for (DependencyObject? current = source as DependencyObject; current is not null; current = ParentOf(current))
+            {
+                if (ReferenceEquals(current, BuiltWithPassionText) || ReferenceEquals(current, RouterPilotLogo) ||
+                    current is System.Windows.Controls.Primitives.ButtonBase or Hyperlink or TextBoxBase or PasswordBox or ScrollBar or ComboBox)
+                    return true;
+            }
+            return false;
+        }
+
+        private static DependencyObject? ParentOf(DependencyObject current) => current switch
+        {
+            Visual or System.Windows.Media.Media3D.Visual3D => VisualTreeHelper.GetParent(current),
+            _ => LogicalTreeHelper.GetParent(current)
+        };
+
+        private void ThrowSnowball(Point target, Point contentTarget)
+        {
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                AddSnowSplat(contentTarget);
+                return;
+            }
+
+            if (_activeThrownSnowballs >= MaximumActiveThrownSnowballs)
+            {
+                AddSnowSplat(contentTarget);
+                return;
+            }
+
+            int generation = _snowballAnimationGeneration;
+            _activeThrownSnowballs++;
+            double size = 10 + _seasonalRandom.NextDouble() * 6;
+            Vector trajectory = new(-55 - _seasonalRandom.NextDouble() * 58, 30 + _seasonalRandom.NextDouble() * 55);
+            Point start = target + trajectory;
+            Ellipse shadow = new()
+            {
+                Width = size * 1.2,
+                Height = size * 0.34,
+                Fill = new SolidColorBrush(Color.FromArgb(70, 62, 93, 112)),
+                IsHitTestVisible = false,
+                RenderTransform = new TranslateTransform()
+            };
+            Ellipse snowball = new()
+            {
+                Width = size,
+                Height = size,
+                Fill = Brushes.AliceBlue,
+                Stroke = Brushes.LightSteelBlue,
+                StrokeThickness = 1,
+                IsHitTestVisible = false,
+                RenderTransform = new TranslateTransform()
+            };
+            Canvas.SetLeft(shadow, start.X - shadow.Width / 2);
+            Canvas.SetTop(shadow, start.Y + size * 0.6);
+            Canvas.SetLeft(snowball, start.X - size / 2);
+            Canvas.SetTop(snowball, start.Y - size / 2);
+            SeasonalActionCanvas.Children.Add(shadow);
+            SeasonalActionCanvas.Children.Add(snowball);
+            TimeSpan duration = TimeSpan.FromMilliseconds(190 + _seasonalRandom.Next(90));
+            TranslateTransform ballTransform = (TranslateTransform)snowball.RenderTransform;
+            TranslateTransform shadowTransform = (TranslateTransform)shadow.RenderTransform;
+            shadowTransform.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(0, target.X - start.X, duration) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+            shadowTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(0, target.Y - start.Y, duration) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } });
+            ballTransform.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(0, target.X - start.X, duration) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+            DoubleAnimation impactTravel = new(0, target.Y - start.Y, duration) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+            impactTravel.Completed += (_, _) =>
+            {
+                if (generation != _snowballAnimationGeneration) return;
+                SeasonalActionCanvas.Children.Remove(snowball);
+                SeasonalActionCanvas.Children.Remove(shadow);
+                _activeThrownSnowballs = Math.Max(0, _activeThrownSnowballs - 1);
+                AddSnowSplat(contentTarget);
+                AddSnowImpact(target, generation);
+            };
+            ballTransform.BeginAnimation(TranslateTransform.YProperty, impactTravel);
+        }
+
+        private void AddSnowImpact(Point target, int generation)
+        {
+            int particleCount = Math.Min(7, MaximumActiveImpactParticles - _activeImpactParticles);
+            for (int particle = 0; particle < particleCount; particle++)
+            {
+                double size = 2 + _seasonalRandom.NextDouble() * 3;
+                Ellipse flake = new() { Width = size, Height = size, Fill = Brushes.AliceBlue, Opacity = 0.85, IsHitTestVisible = false, RenderTransform = new TranslateTransform() };
+                Canvas.SetLeft(flake, target.X - size / 2);
+                Canvas.SetTop(flake, target.Y - size / 2);
+                SeasonalActionCanvas.Children.Add(flake);
+                _activeImpactParticles++;
+                TranslateTransform transform = (TranslateTransform)flake.RenderTransform;
+                double angle = _seasonalRandom.NextDouble() * Math.PI * 2;
+                double distance = 12 + _seasonalRandom.NextDouble() * 17;
+                TimeSpan duration = TimeSpan.FromMilliseconds(220 + _seasonalRandom.Next(140));
+                DoubleAnimation fade = new(0.85, 0, duration);
+                fade.Completed += (_, _) =>
+                {
+                    if (generation == _snowballAnimationGeneration)
+                        SeasonalActionCanvas.Children.Remove(flake);
+                    _activeImpactParticles = Math.Max(0, _activeImpactParticles - 1);
+                };
+                transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, Math.Cos(angle) * distance, duration));
+                transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, Math.Sin(angle) * distance + 8, duration));
+                flake.BeginAnimation(OpacityProperty, fade);
+            }
+        }
+
+        private void AddSnowSplat(Point contentTarget)
+        {
+            SnowballImpactProfile profile = _snowballImpactProfiles.Next();
+            double margin = profile.Spread * profile.Width + 12;
+            Canvas splat = new()
+            {
+                Width = profile.Width + margin * 2,
+                Height = profile.Height + margin * 2 + (profile.Category == SnowballImpactCategory.Melting ? profile.MeltDistance + 12 : 0),
+                IsHitTestVisible = false,
+                RenderTransform = new RotateTransform(profile.Rotation, (profile.Width + margin * 2) / 2, (profile.Height + margin * 2) / 2)
+            };
+            AddOrganicSnowDeposit(splat, profile, margin);
+            Canvas.SetLeft(splat, contentTarget.X - splat.Width / 2);
+            Canvas.SetTop(splat, contentTarget.Y - (profile.Height + margin * 2) / 2);
+            SeasonalSplatCanvas.Children.Add(splat);
+            _seasonalSnowSplats.Enqueue(splat);
+            SeasonalSnowballRetention.Enforce(_seasonalSnowSplats, splatToRemove => SeasonalSplatCanvas.Children.Remove(splatToRemove));
+            if (profile.Category == SnowballImpactCategory.Melting && SystemParameters.ClientAreaAnimation && _activeMeltingEffects < MaximumActiveMeltingEffects)
+                StartMeltingSnow(splat, profile, margin, _snowballAnimationGeneration);
+        }
+
+        private void AddOrganicSnowDeposit(Canvas splat, SnowballImpactProfile profile, double margin)
+        {
+            ShapePath outer = new()
+            {
+                Data = CreateOrganicSplatGeometry(profile.Width, profile.Height, profile.Spread),
+                Fill = new SolidColorBrush(Color.FromArgb((byte)(profile.Opacity * 175), 188, 214, 231)),
+                Stroke = new SolidColorBrush(Color.FromArgb((byte)(profile.Opacity * 110), 159, 190, 211)),
+                StrokeThickness = 0.8
+            };
+            Canvas.SetLeft(outer, margin);
+            Canvas.SetTop(outer, margin);
+            splat.Children.Add(outer);
+            ShapePath inner = new()
+            {
+                Data = CreateOrganicSplatGeometry(profile.Width * 0.78, profile.Height * 0.72, profile.Spread * 0.55),
+                Fill = new SolidColorBrush(Color.FromArgb((byte)(profile.Opacity * 245), 248, 252, 255))
+            };
+            Canvas.SetLeft(inner, margin + profile.Width * 0.11);
+            Canvas.SetTop(inner, margin + profile.Height * 0.13);
+            splat.Children.Add(inner);
+            Ellipse highlight = new() { Width = profile.Width * 0.28, Height = profile.Height * 0.20, Fill = new SolidColorBrush(Color.FromArgb(125, 255, 255, 255)), IsHitTestVisible = false };
+            Canvas.SetLeft(highlight, margin + profile.Width * 0.28);
+            Canvas.SetTop(highlight, margin + profile.Height * 0.20);
+            splat.Children.Add(highlight);
+
+            for (int fragment = 0; fragment < profile.FragmentCount; fragment++)
+            {
+                double size = Math.Max(2, profile.Width * (0.035 + _seasonalRandom.NextDouble() * 0.09));
+                double angle = _seasonalRandom.NextDouble() * Math.PI * 2;
+                double radius = profile.Width * (0.50 + _seasonalRandom.NextDouble() * profile.Spread);
+                Ellipse deposit = new()
+                {
+                    Width = size * (0.7 + _seasonalRandom.NextDouble() * 0.6),
+                    Height = size,
+                    Fill = new SolidColorBrush(Color.FromArgb((byte)(120 + _seasonalRandom.Next(95)), 219, 235, 245)),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(deposit, margin + profile.Width / 2 + Math.Cos(angle) * radius - deposit.Width / 2);
+                Canvas.SetTop(deposit, margin + profile.Height / 2 + Math.Sin(angle) * radius * 0.55 - deposit.Height / 2);
+                splat.Children.Add(deposit);
+            }
+        }
+
+        private StreamGeometry CreateOrganicSplatGeometry(double width, double height, double spread)
+        {
+            const int points = 10;
+            Point[] outline = new Point[points];
+            for (int index = 0; index < points; index++)
+            {
+                double angle = Math.PI * 2 * index / points;
+                double variation = 0.75 + _seasonalRandom.NextDouble() * (0.35 + spread * 0.25);
+                outline[index] = new Point(width / 2 + Math.Cos(angle) * width / 2 * variation,
+                    height / 2 + Math.Sin(angle) * height / 2 * variation);
+            }
+            StreamGeometry geometry = new();
+            using StreamGeometryContext context = geometry.Open();
+            Point initial = new((outline[0].X + outline[1].X) / 2, (outline[0].Y + outline[1].Y) / 2);
+            context.BeginFigure(initial, true, true);
+            for (int index = 0; index < points; index++)
+            {
+                Point current = outline[(index + 1) % points];
+                Point next = outline[(index + 2) % points];
+                context.QuadraticBezierTo(current, new Point((current.X + next.X) / 2, (current.Y + next.Y) / 2), true, false);
+            }
+            geometry.Freeze();
+            return geometry;
+        }
+
+        private void StartMeltingSnow(Canvas splat, SnowballImpactProfile profile, double margin, int generation)
+        {
+            _activeMeltingEffects++;
+            int trailCount = 1 + _seasonalRandom.Next(2);
+            int completions = 0;
+            for (int trailIndex = 0; trailIndex < trailCount; trailIndex++)
+            {
+                double width = Math.Max(3, profile.Width * (0.07 + _seasonalRandom.NextDouble() * 0.08));
+                double length = profile.MeltDistance * (0.45 + _seasonalRandom.NextDouble() * 0.65);
+                Border trail = new()
+                {
+                    Width = width,
+                    Height = Math.Max(8, length * 0.55),
+                    Background = new SolidColorBrush(Color.FromArgb(175, 226, 240, 249)),
+                    CornerRadius = new CornerRadius(width / 2),
+                    Opacity = 0,
+                    IsHitTestVisible = false,
+                    RenderTransform = new TranslateTransform()
+                };
+                Canvas.SetLeft(trail, margin + profile.Width * (0.25 + _seasonalRandom.NextDouble() * 0.5));
+                Canvas.SetTop(trail, margin + profile.Height * 0.66);
+                splat.Children.Add(trail);
+                TranslateTransform translation = (TranslateTransform)trail.RenderTransform;
+                translation.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, length, profile.MeltDuration) { BeginTime = profile.MeltDelay });
+                DoubleAnimationUsingKeyFrames opacity = new();
+                opacity.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.66, KeyTime.FromTimeSpan(profile.MeltDelay + TimeSpan.FromMilliseconds(600))));
+                opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.12, KeyTime.FromTimeSpan(profile.MeltDelay + profile.MeltDuration)));
+                opacity.Completed += (_, _) =>
+                {
+                    completions++;
+                    if (completions != trailCount) return;
+                    if (generation == _snowballAnimationGeneration)
+                        _activeMeltingEffects = Math.Max(0, _activeMeltingEffects - 1);
+                };
+                trail.BeginAnimation(OpacityProperty, opacity);
+                if (_activeImpactParticles < MaximumActiveImpactParticles && _seasonalRandom.NextDouble() < 0.65)
+                    AddMeltingDroplet(splat, trail, profile, generation);
+            }
+        }
+
+        private void AddMeltingDroplet(Canvas splat, Border trail, SnowballImpactProfile profile, int generation)
+        {
+            Ellipse droplet = new() { Width = 4 + _seasonalRandom.NextDouble() * 4, Height = 6 + _seasonalRandom.NextDouble() * 5, Fill = new SolidColorBrush(Color.FromArgb(190, 225, 241, 250)), Opacity = 0, IsHitTestVisible = false, RenderTransform = new TranslateTransform() };
+            Canvas.SetLeft(droplet, Canvas.GetLeft(trail) + trail.Width / 2);
+            Canvas.SetTop(droplet, Canvas.GetTop(trail) + trail.Height);
+            splat.Children.Add(droplet);
+            _activeImpactParticles++;
+            TranslateTransform transform = (TranslateTransform)droplet.RenderTransform;
+            TimeSpan delay = profile.MeltDelay + TimeSpan.FromMilliseconds(profile.MeltDuration.TotalMilliseconds * (0.3 + _seasonalRandom.NextDouble() * 0.35));
+            TimeSpan duration = TimeSpan.FromMilliseconds(700 + _seasonalRandom.Next(800));
+            droplet.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.75, TimeSpan.FromMilliseconds(200)) { BeginTime = delay });
+            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, profile.MeltDistance * (0.35 + _seasonalRandom.NextDouble() * 0.65), duration) { BeginTime = delay });
+            DoubleAnimation fade = new(0.75, 0, duration) { BeginTime = delay };
+            fade.Completed += (_, _) =>
+            {
+                if (generation == _snowballAnimationGeneration) splat.Children.Remove(droplet);
+                _activeImpactParticles = Math.Max(0, _activeImpactParticles - 1);
+            };
+            droplet.BeginAnimation(OpacityProperty, fade);
+        }
+
+        private void ClearActiveSnowballAnimations()
+        {
+            _snowballAnimationGeneration++;
+            SeasonalActionCanvas.Children.Clear();
+            _activeThrownSnowballs = 0;
+            _activeImpactParticles = 0;
+            HideSnowballCursor();
+        }
+
+        private void ClearSnowballEffects(bool clearSplats)
+        {
+            ClearActiveSnowballAnimations();
+            if (!clearSplats) return;
+            SeasonalSplatCanvas.Children.Clear();
+            _seasonalSnowSplats.Clear();
+            _activeMeltingEffects = 0;
+        }
+
+        private void HideSnowballCursor()
+        {
+            SeasonalCursorCanvas.Visibility = Visibility.Collapsed;
+            AboutSurface.Cursor = null;
+        }
+
+        private void BuiltWithPassion_Activate(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            RegisterSeasonalActivation();
+        }
+
+        private void BuiltWithPassion_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)) return;
+            e.Handled = true;
+            RegisterSeasonalActivation();
+        }
+
+        private void RegisterSeasonalActivation()
+        {
+            if (_seasonalExperience.RegisterActivationClick(DateTime.Now))
+                UpdateSeasonalExperience();
         }
 
         private async Task LoadFlint4FundAsync(CancellationToken cancellationToken, bool forceRefresh)

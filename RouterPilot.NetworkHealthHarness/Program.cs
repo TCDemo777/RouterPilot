@@ -1182,6 +1182,49 @@ Require(FirmwareBranchIdentity.Matches("release", "RELEASE"), "explicit stable f
 Require(FirmwareBranchIdentity.Matches("op25", FirmwareBranchIdentity.FromMetadata(null, "4.11.2-op25")), "version qualifiers can corroborate an explicit OP25 branch.");
 Require(!FirmwareBranchIdentity.Matches("op25", "release"), "a numerically higher release-branch image is not accepted for OP25.");
 Require(!FirmwareBranchIdentity.Matches(string.Empty, "release"), "ambiguous firmware branch metadata does not produce an upgrade recommendation.");
+var seasonalExperience = new SeasonalExperienceService();
+Require(seasonalExperience.GetState(new DateTime(2026, 11, 30, 23, 59, 0)) is { ShowSnowfall: false, ShowChristmasTree: false }, "About page has no seasonal decorations before December.");
+Require(seasonalExperience.GetState(new DateTime(2026, 12, 1, 0, 0, 0)) is { ShowSnowfall: true, ShowChristmasTree: false } &&
+        seasonalExperience.GetState(new DateTime(2026, 12, 24, 12, 0, 0)) is { ShowSnowfall: true, ShowChristmasTree: false }, "December begins with snowfall only.");
+Require(seasonalExperience.GetState(new DateTime(2026, 12, 25, 12, 0, 0)) is { ShowSnowfall: true, ShowChristmasTree: true, IsChristmasDay: true }, "Christmas Day enables the complete festive experience.");
+Require(seasonalExperience.GetState(new DateTime(2026, 12, 26, 0, 0, 0)) is { ShowSnowfall: true, ShowChristmasTree: false } &&
+        seasonalExperience.GetState(new DateTime(2026, 12, 31, 23, 59, 0)) is { ShowSnowfall: true, ShowChristmasTree: false } &&
+        seasonalExperience.GetState(new DateTime(2027, 1, 1, 0, 0, 0)) is { ShowSnowfall: false, ShowChristmasTree: false }, "seasonal state transitions correctly across midnight and recurs annually.");
+DateTime activationStart = new(2026, 6, 1, 12, 0, 0);
+for (int click = 0; click < 6; click++)
+    Require(!seasonalExperience.RegisterActivationClick(activationStart.AddMilliseconds(click * 400)), "first six hidden seasonal activation clicks remain silent.");
+Require(seasonalExperience.RegisterActivationClick(activationStart.AddMilliseconds(2400)) &&
+        seasonalExperience.GetState(activationStart).ShowChristmasTree && seasonalExperience.GetState(activationStart).ShowSnowfall,
+    "the seventh hidden activation click enables a full year-round Christmas experience.");
+for (int click = 0; click < 6; click++)
+    Require(!seasonalExperience.RegisterActivationClick(activationStart.AddSeconds(10).AddMilliseconds(click * 400)), "first six toggle-off clicks remain silent.");
+Require(seasonalExperience.RegisterActivationClick(activationStart.AddSeconds(12.4)) &&
+        seasonalExperience.GetState(activationStart) is { ShowSnowfall: false, ShowChristmasTree: false }, "seven further clicks restore normal non-December behaviour.");
+Require(!seasonalExperience.RegisterActivationClick(activationStart.AddSeconds(20)) &&
+        !seasonalExperience.RegisterActivationClick(activationStart.AddSeconds(26)) &&
+        seasonalExperience.GetState(activationStart) is { IsSessionOverride: false }, "an incomplete hidden sequence expires after inactivity without changing session state.");
+var restartedSeasonalExperience = new SeasonalExperienceService();
+Require(restartedSeasonalExperience.GetState(activationStart) is { IsSessionOverride: false, ShowSnowfall: false }, "seasonal Easter-egg state is session-only and clears on restart.");
+Require(restartedSeasonalExperience.GetState(new DateTime(2027, 12, 25, 12, 0, 0)) is { ShowSnowfall: true, ShowChristmasTree: true }, "the calendar-driven Christmas experience recurs in future years without configuration changes.");
+Queue<int> retainedSplats = new(Enumerable.Range(1, 42));
+var removedSplats = new List<int>();
+SeasonalSnowballRetention.Enforce(retainedSplats, removedSplats.Add);
+Require(retainedSplats.Count == SeasonalSnowballRetention.MaximumSplats && removedSplats.SequenceEqual([1, 2]) && retainedSplats.Peek() == 3,
+    "snowball splat retention caps one About-page visit at forty and removes the oldest visual first.");
+var seededSnowballProfilesA = new SnowballImpactProfileGenerator(new Random(714));
+var seededSnowballProfilesB = new SnowballImpactProfileGenerator(new Random(714));
+SnowballImpactProfile[] deterministicProfilesA = Enumerable.Range(0, 80).Select(_ => seededSnowballProfilesA.Next()).ToArray();
+SnowballImpactProfile[] deterministicProfilesB = Enumerable.Range(0, 80).Select(_ => seededSnowballProfilesB.Next()).ToArray();
+Require(deterministicProfilesA.SequenceEqual(deterministicProfilesB), "seeded snowball impact profiles are deterministic for regression fixtures.");
+Require(deterministicProfilesA.GroupBy(profile => profile.Category).Count() == 5 &&
+        deterministicProfilesA.Any(profile => profile.Category == SnowballImpactCategory.Melting && profile.MeltDelay >= TimeSpan.FromSeconds(1) && profile.MeltDelay <= TimeSpan.FromSeconds(4) && profile.MeltDistance is >= 15 and <= 70) &&
+        deterministicProfilesA.All(profile => profile.Width > 0 && profile.Height > 0 && profile.FragmentCount >= 3 && profile.Opacity is > 0.6 and < 0.9),
+    "randomized snowball profiles cover all weighted organic impact categories with bounded fragments, opacity and melting behaviour.");
+Require(deterministicProfilesA.Where(profile => profile.Category == SnowballImpactCategory.Small).All(profile => profile.Width is >= 15 and <= 30) &&
+        deterministicProfilesA.Where(profile => profile.Category == SnowballImpactCategory.Medium).All(profile => profile.Width is >= 30 and <= 55) &&
+        deterministicProfilesA.Where(profile => profile.Category == SnowballImpactCategory.Large).All(profile => profile.Width is >= 55 and <= 90) &&
+        deterministicProfilesA.Where(profile => profile.Category == SnowballImpactCategory.ExtraLarge).All(profile => profile.Width is >= 90 and <= 130),
+    "randomized snowball impact dimensions remain within their visual categories.");
 Require(FirmwareBranchBadgePresentation.Create("release") is { Text: "Stable Release", StyleKind: "Success" }, "stable firmware branch has the green Stable Release badge.");
 Require(FirmwareBranchBadgePresentation.Create("op25") is { Text: "OP25", StyleKind: "Information" }, "OP25 firmware branch has the blue badge.");
 Require(FirmwareBranchBadgePresentation.Create("beta") is { Text: "Beta", StyleKind: "Warning" } &&

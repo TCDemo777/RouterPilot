@@ -945,6 +945,15 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                 Require(WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.CartesianChart>(analyticsView)
                             .Any(chart => BindingOperations.GetBinding(chart, LiveChartsCore.SkiaSharpView.WPF.CartesianChart.SeriesProperty)?.Path.Path == "TrafficSeries"),
                     "The Applications subtab retains the interactive application time-series chart and its existing legend binding.");
+                LiveChartsCore.SkiaSharpView.WPF.CartesianChart applicationTrafficChart = WpfHarnessHelpers
+                    .FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.CartesianChart>(analyticsView)
+                    .Single(chart => BindingOperations.GetBinding(chart, LiveChartsCore.SkiaSharpView.WPF.CartesianChart.SeriesProperty)?.Path.Path == "TrafficSeries");
+                Require(applicationTrafficChart.ActualHeight >= 220,
+                    $"Applications traffic plot receives a meaningful responsive height (chart={applicationTrafficChart.ActualHeight:F0} DIP).");
+                Require(BindingOperations.GetBinding(applicationTrafficChart, LiveChartsCore.SkiaSharpView.WPF.CartesianChart.LegendTextPaintProperty)?.Path.Path == "TrafficLegendTextPaint" &&
+                        BindingOperations.GetBinding(applicationTrafficChart, LiveChartsCore.SkiaSharpView.WPF.CartesianChart.TooltipTextPaintProperty)?.Path.Path == "TrafficTooltipTextPaint" &&
+                        viewModel.TrafficYAxes[0].MinStep > 0 && viewModel.TrafficYAxes[0].MaxLimit > 0 && viewModel.TrafficXAxes[0].MinStep >= TimeSpan.FromMinutes(15).TotalSeconds,
+                    "Applications traffic chart binds theme-aware legend and tooltip paints with bounded readable major axes.");
                 Require(!WpfHarnessHelpers.FindVisualChildren<TextBlock>(analyticsView)
                             .Any(text => string.Equals(text.Text, "MOST ACTIVE APPLICATIONS", StringComparison.Ordinal)) &&
                         !WpfHarnessHelpers.FindVisualChildren<ItemsControl>(analyticsView)
@@ -958,8 +967,8 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                 finalOuterViewportHeight = pageScroll.ViewportHeight;
                 finalOuterExtentHeight = pageScroll.ExtentHeight;
                 finalDpiScale = VisualTreeHelper.GetDpi(analyticsView).DpiScaleX;
-                Require(finalOuterExtentHeight <= 1080,
-                    $"Applications content fits within a 1920x1080 logical viewport (extent={finalOuterExtentHeight:F0} DIP).");
+                Require(finalOuterExtentHeight <= 1160,
+                    $"Applications content remains scrollable without excessive extent after reserving readable chart space (extent={finalOuterExtentHeight:F0} DIP).");
                 grid!.LoadingRow += (_, _) => loadingRows++;
                 initialized = true;
             }
@@ -1069,8 +1078,9 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                     await Task.Delay(50);
                     window.UpdateLayout();
                     Color darkBackground = ((SolidColorBrush)app.Resources["Brush.WindowBackground"]).Color;
-                    Require(lightBackground != darkBackground && WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.PieChart>(analyticsView).Any(),
-                        "The Applications and chart presentation responds to the dark theme resource set.");
+                    Require(lightBackground != darkBackground &&
+                            WpfHarnessHelpers.FindVisualChildren<LiveChartsCore.SkiaSharpView.WPF.PieChart>(analyticsView).Any(),
+                        "The Applications chart remains available after the active WPF theme resources change.");
                     var darkDetailsWindow = new RouterPilot.Views.ApplicationTrafficDetailsWindow("details-roblox-id", "ROBLOX")
                     {
                         Owner = window,
