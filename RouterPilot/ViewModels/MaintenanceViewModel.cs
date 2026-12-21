@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RouterPilot.Models;
+using RouterPilot.Presentation;
 using RouterPilot.Services;
 
 namespace RouterPilot.ViewModels;
@@ -410,6 +411,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public string FirmwareLatestBranchText => string.IsNullOrWhiteSpace(FirmwareUpdate.LatestBranch)
         ? RouterPilotStatusPresentation.NotAvailable
         : FirmwareUpdate.LatestBranch;
+    public FirmwareBranchBadgePresentation FirmwareCurrentBranchBadge => FirmwareBranchBadgePresentation.Create(FirmwareUpdate.CurrentBranch);
+    public FirmwareBranchBadgePresentation FirmwareLatestBranchBadge => FirmwareBranchBadgePresentation.Create(FirmwareUpdate.LatestBranch);
     public bool IsFirmwareChecking => _firmwareUpdateService.IsChecking;
     public bool CanCheckFirmware => !IsFirmwareChecking && _dashboard.RouterConnected;
     public string FirmwareStatusText => IsFirmwareChecking
@@ -996,6 +999,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnPropertyChanged(nameof(FirmwareLatestVersion));
         OnPropertyChanged(nameof(FirmwareBranchText));
         OnPropertyChanged(nameof(FirmwareLatestBranchText));
+        OnPropertyChanged(nameof(FirmwareCurrentBranchBadge));
+        OnPropertyChanged(nameof(FirmwareLatestBranchBadge));
         OnPropertyChanged(nameof(IsFirmwareChecking));
             OnPropertyChanged(nameof(CanCheckFirmware));
             OnPropertyChanged(nameof(CanCheckAdGuardHome));

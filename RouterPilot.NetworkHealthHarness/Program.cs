@@ -1182,6 +1182,12 @@ Require(FirmwareBranchIdentity.Matches("release", "RELEASE"), "explicit stable f
 Require(FirmwareBranchIdentity.Matches("op25", FirmwareBranchIdentity.FromMetadata(null, "4.11.2-op25")), "version qualifiers can corroborate an explicit OP25 branch.");
 Require(!FirmwareBranchIdentity.Matches("op25", "release"), "a numerically higher release-branch image is not accepted for OP25.");
 Require(!FirmwareBranchIdentity.Matches(string.Empty, "release"), "ambiguous firmware branch metadata does not produce an upgrade recommendation.");
+Require(FirmwareBranchBadgePresentation.Create("release") is { Text: "Stable Release", StyleKind: "Success" }, "stable firmware branch has the green Stable Release badge.");
+Require(FirmwareBranchBadgePresentation.Create("op25") is { Text: "OP25", StyleKind: "Information" }, "OP25 firmware branch has the blue badge.");
+Require(FirmwareBranchBadgePresentation.Create("beta") is { Text: "Beta", StyleKind: "Warning" } &&
+        FirmwareBranchBadgePresentation.Create("snapshot") is { Text: "Snapshot", StyleKind: "Warning" }, "beta and snapshot firmware branches have amber badges.");
+Require(FirmwareBranchBadgePresentation.Create(null) is { Text: "Unknown Branch", StyleKind: "Neutral" }, "unconfirmed firmware branch has the neutral unknown badge.");
+Require(FirmwareBranchBadgePresentation.Create("partner-expressvpn") is { Text: "partner-expressvpn", StyleKind: "Neutral", ToolTip: "partner-expressvpn" }, "recognised non-standard firmware branch remains identifiable without a stable classification.");
 using JsonDocument partnerFirmwareCatalog = JsonDocument.Parse("""
 { "code": 0, "info": [
   { "model": "mt6000", "version": "4.11.2", "stage": "RELEASE", "partner": null },

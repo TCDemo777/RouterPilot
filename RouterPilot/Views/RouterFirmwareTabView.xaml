@@ -23,13 +23,35 @@
                             <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding RouterIdentityText}" />
                             <TextBlock Style="{DynamicResource Text.Muted}" Text="Current firmware" />
                             <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding FirmwareCurrentVersion}" />
-                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareBranchText, StringFormat=Branch: {0}}" />
+                            <Border Margin="0,4,0,0" ToolTip="{Binding FirmwareCurrentBranchBadge.ToolTip}">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Badge}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FirmwareCurrentBranchBadge.StyleKind}" Value="Success"><Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}" /><Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding FirmwareCurrentBranchBadge.StyleKind}" Value="Information"><Setter Property="Background" Value="{DynamicResource Brush.PrimarySubtle}" /><Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding FirmwareCurrentBranchBadge.StyleKind}" Value="Warning"><Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" /><Setter Property="BorderBrush" Value="{DynamicResource Brush.Warning}" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding FirmwareCurrentBranchBadge.Text}" />
+                            </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
                             <TextBlock Style="{DynamicResource Text.Muted}" Text="Update status" />
                             <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{Binding FirmwareStatusColour}" Text="{Binding FirmwareStatusText}" />
                             <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLatestVersion, StringFormat=Latest: {0}}" />
-                            <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLatestBranchText, StringFormat=Latest branch: {0}}" />
+                            <Border Margin="0,4,0,0" ToolTip="{Binding FirmwareLatestBranchBadge.ToolTip}">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Badge}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FirmwareLatestBranchBadge.StyleKind}" Value="Success"><Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}" /><Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding FirmwareLatestBranchBadge.StyleKind}" Value="Information"><Setter Property="Background" Value="{DynamicResource Brush.PrimarySubtle}" /><Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding FirmwareLatestBranchBadge.StyleKind}" Value="Warning"><Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" /><Setter Property="BorderBrush" Value="{DynamicResource Brush.Warning}" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding FirmwareLatestBranchBadge.Text}" />
+                            </Border>
                             <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLastChecked, StringFormat=Last checked: {0}}" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Margin="20,0,0,0" VerticalAlignment="Top">
