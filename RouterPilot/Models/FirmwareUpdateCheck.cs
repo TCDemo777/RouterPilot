@@ -12,8 +12,16 @@ public enum FirmwareUpdateCheckStatus
 
 public sealed class FirmwareUpdateCheck
 {
+    // The saved router-profile id is the cache boundary. It deliberately is
+    // not derived from a management IP address: separate routers commonly
+    // reuse the same default address.
+    public string RouterProfileId { get; set; } = string.Empty;
+    public string RouterModel { get; set; } = string.Empty;
     public string CurrentVersion { get; set; } = string.Empty;
     public string LatestVersion { get; set; } = string.Empty;
+    public string CurrentBranch { get; set; } = string.Empty;
+    public string LatestBranch { get; set; } = string.Empty;
+    public string OpenWrtBase { get; set; } = string.Empty;
     public string ReleaseChannel { get; set; } = string.Empty;
     public DateTimeOffset? ReleaseDate { get; set; }
     public string? ReleaseNotesUrl { get; set; }

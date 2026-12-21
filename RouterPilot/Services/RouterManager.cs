@@ -233,8 +233,12 @@ namespace RouterPilot.Services
                 "current_version", "current_firmware_version");
             string latest = ReadFirmwareValue(result,
                 "new_firmware_version", "new_version", "version_new", "latest_version");
-            string channel = ReadFirmwareValue(result,
-                "new_firmware_type", "current_type", "channel", "firmware_type");
+            string currentBranchMetadata = ReadFirmwareValue(result,
+                "current_firmware_type", "current_type", "current_channel", "current_branch", "firmware_type", "channel");
+            string latestBranchMetadata = ReadFirmwareValue(result,
+                "new_firmware_type", "new_type", "new_channel", "new_branch", "latest_channel", "channel", "firmware_type");
+            string currentBranch = FirmwareBranchIdentity.FromMetadata(currentBranchMetadata, current);
+            string latestBranch = FirmwareBranchIdentity.FromMetadata(latestBranchMetadata, latest);
 
             bool? updateAvailable = ReadNullableBool(result, "update_available", "has_update", "new_version_available");
 
@@ -242,7 +246,10 @@ namespace RouterPilot.Services
             {
                 CurrentVersion = current,
                 LatestVersion = latest,
-                ReleaseChannel = channel,
+                CurrentBranch = currentBranch,
+                LatestBranch = latestBranch,
+                ReleaseChannel = latestBranchMetadata,
+                OpenWrtBase = ReadFirmwareValue(result, "openwrt_version", "openwrt_base", "openwrt", "base_version"),
                 ReleaseDate = ReadFirmwareDate(result, "new_firmware_time", "release_date", "date"),
                 ReleaseNotesUrl = ValidateFirmwareUrl(ReadFirmwareValue(result,
                     "release_notes_url", "release_note_url", "changelog_url")),
@@ -253,13 +260,14 @@ namespace RouterPilot.Services
                 LastChecked = DateTimeOffset.UtcNow
             };
 
-            if (TryCompareFirmwareVersions(current, latest, out int comparison))
+            if (FirmwareBranchIdentity.Matches(currentBranch, latestBranch) &&
+                TryCompareFirmwareVersions(current, latest, out int comparison))
             {
                 check.Status = comparison < 0
                     ? FirmwareUpdateCheckStatus.UpdateAvailable
                     : FirmwareUpdateCheckStatus.UpToDate;
             }
-            else if (updateAvailable == false)
+            else if (updateAvailable == false && FirmwareBranchIdentity.Matches(currentBranch, latestBranch))
             {
                 // Only an explicit negative update flag proves a successful
                 // no-update result. Ambiguous prompt/version fields fail closed.
@@ -267,10 +275,13 @@ namespace RouterPilot.Services
             }
             else
             {
-                // A router prompt without a comparable concrete version is not enough
-                // to claim an update. Keep the result explicit and safe.
-                check.Status = FirmwareUpdateCheckStatus.Error;
-                check.ErrorCategory = "version-comparison-unavailable";
+                // A router prompt without matching explicit branch metadata is
+                // not enough to claim an update. Never infer a branch from a
+                // numeric version or recommend a possible cross-branch image.
+                check.Status = FirmwareUpdateCheckStatus.NotAvailable;
+                check.ErrorCategory = FirmwareBranchIdentity.IsConfirmed(currentBranch) || FirmwareBranchIdentity.IsConfirmed(latestBranch)
+                    ? "branch-mismatch"
+                    : "branch-unconfirmed";
             }
 
             return check;

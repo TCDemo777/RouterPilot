@@ -53,6 +53,10 @@ public sealed class AppSettings
     public string LastNotifiedUpdateVersion { get; set; } = string.Empty;
     public string LastNotifiedFirmwareVersion { get; set; } = string.Empty;
     public FirmwareUpdateCheck FirmwareUpdateCheck { get; set; } = new();
+    // Kept per saved profile so a result from one router can never become a
+    // recommendation for another router at the same management address.
+    public Dictionary<string, FirmwareUpdateCheck> FirmwareUpdateChecksByProfile { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> LastNotifiedFirmwareVersionsByProfile { get; set; } = new(StringComparer.Ordinal);
     public bool SpeedTestBandwidthWarningAcknowledged { get; set; }
     public NotificationPreferences NotificationPreferences { get; set; } = new();
     public List<DashboardCardPreference> DashboardCards { get; set; } = new();

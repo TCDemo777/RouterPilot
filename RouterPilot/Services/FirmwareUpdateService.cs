@@ -15,6 +15,7 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
     private readonly NotificationService _notificationService;
     private readonly TimelineService _timelineService;
     private readonly GlInetFirmwareCatalogService _catalogService;
+    private readonly IActiveRouterContext _activeRouter;
     private readonly SemaphoreSlim _checkGate = new(1, 1);
     private FirmwareUpdateCheck _current;
     private bool _isChecking;
@@ -24,14 +25,16 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
         IRouterManagerProvider routerManagerProvider,
         NotificationService notificationService,
         TimelineService timelineService,
-        GlInetFirmwareCatalogService catalogService)
+        GlInetFirmwareCatalogService catalogService,
+        IActiveRouterContext activeRouter)
     {
         _settingsService = settingsService;
         _routerManagerProvider = routerManagerProvider;
         _notificationService = notificationService;
         _timelineService = timelineService;
         _catalogService = catalogService;
-        _current = _settingsService.Load().FirmwareUpdateCheck ?? new FirmwareUpdateCheck();
+        _activeRouter = activeRouter;
+        _current = LoadForActiveProfile();
     }
 
     public FirmwareUpdateCheck Current => _current;
@@ -46,11 +49,11 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
 
     public void ResetForRouterSession()
     {
-        _current = new FirmwareUpdateCheck();
+        // Do not carry a prior profile's result into a new router session.
+        // Existing global v3.0.5 storage is intentionally not reused because
+        // it lacks a trustworthy router identity.
+        _current = LoadForActiveProfile();
         _hasAuthoritativeCurrentVersion = false;
-        AppSettings settings = _settingsService.Load();
-        settings.FirmwareUpdateCheck = _current;
-        _settingsService.Save(settings);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Current)));
     }
 
@@ -83,29 +86,38 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
         }
         catch (Exception exception)
         {
+            string profileId = _activeRouter.TryGetCurrentProfileId(out string currentProfileId) ? currentProfileId : string.Empty;
+            long routerContextVersion = _activeRouter.Version;
             var failed = new FirmwareUpdateCheck
             {
+                RouterProfileId = profileId,
                 CurrentVersion = _current.CurrentVersion,
                 Status = FirmwareUpdateCheckStatus.Error,
                 LastChecked = DateTimeOffset.UtcNow,
                 ErrorCategory = ClassifyFailure(exception)
             };
-            await PersistAsync(failed);
-            await RecordFailureAsync(failed);
+            if (profileId.Length > 0)
+                await PersistAsync(failed, profileId, routerContextVersion);
+            await RecordFailureAsync(failed, profileId);
         }
     }
 
     private async Task CheckAsync(RouterManager router, string? knownCurrentVersion, string? knownModel,
         CancellationToken cancellationToken)
     {
-        if (!await _checkGate.WaitAsync(0, cancellationToken))
-            return;
+        string profileId = _activeRouter.CurrentProfileId;
+        long routerContextVersion = _activeRouter.Version;
+        await _checkGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
+            if (!IsCurrentRouter(profileId, routerContextVersion)) return;
             System.Diagnostics.Debug.WriteLine("Firmware update check started (GL.iNet read-only RPC).");
             SetChecking(true);
             FirmwareUpdateCheck result = await router.CheckFirmwareUpdateAsync(cancellationToken);
+            if (!IsCurrentRouter(profileId, routerContextVersion)) return;
+            result.RouterProfileId = profileId;
+            result.RouterModel = GlInetFirmwareCatalogService.NormalizeModel(knownModel ?? string.Empty);
             if (string.IsNullOrWhiteSpace(result.CurrentVersion))
                 result.CurrentVersion = knownCurrentVersion ?? string.Empty;
 
@@ -113,10 +125,18 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
             {
                 try
                 {
+                    // The router RPC remains the primary source. The public
+                    // catalog is only a fallback when the router supplied an
+                    // explicit branch and the catalog entry has that same
+                    // branch. This blocks an OP25/custom/partner build from
+                    // being compared to a numerically newer generic release.
                     GlInetFirmwareRelease? release = await _catalogService.GetLatestAsync(knownModel, cancellationToken: cancellationToken);
-                    if (release is not null)
+                    if (!IsCurrentRouter(profileId, routerContextVersion)) return;
+                    if (release is not null && FirmwareBranchIdentity.Matches(result.CurrentBranch, release.Branch))
                     {
                         result.LatestVersion = release.Version;
+                        result.LatestBranch = release.Branch ?? string.Empty;
+                        result.ReleaseChannel = release.Stage;
                         result.ReleaseDate = release.ReleaseDate;
                         result.DownloadUrl = release.DownloadUrl;
                         result.ReleaseNotes = release.ReleaseNotes;
@@ -125,6 +145,13 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
                             : FirmwareUpdateCheckStatus.Error;
                         result.ErrorCategory = result.Status == FirmwareUpdateCheckStatus.Error ? "version-comparison-unavailable" : null;
                         System.Diagnostics.Debug.WriteLine($"GL.iNet public firmware lookup completed for model family {GlInetFirmwareCatalogService.NormalizeModel(knownModel)}: {result.Status}.");
+                    }
+                    else if (release is not null && result.Status != FirmwareUpdateCheckStatus.UpdateAvailable)
+                    {
+                        result.Status = FirmwareUpdateCheckStatus.NotAvailable;
+                        result.ErrorCategory = FirmwareBranchIdentity.IsConfirmed(result.CurrentBranch)
+                            ? "catalog-branch-mismatch"
+                            : "branch-unconfirmed";
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -143,7 +170,8 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
             }
 
             FirmwareUpdateCheck previous = _current;
-            await PersistAsync(result);
+            await PersistAsync(result, profileId, routerContextVersion);
+            if (!IsCurrentRouter(profileId, routerContextVersion)) return;
             System.Diagnostics.Debug.WriteLine($"Firmware update check completed: {result.Status}; current={(!string.IsNullOrWhiteSpace(result.CurrentVersion) ? "available" : "missing")}; latest={(!string.IsNullOrWhiteSpace(result.LatestVersion) ? "available" : "not returned") }.");
 
             // A persisted value may predate the authoritative GL.iNet firmware
@@ -170,7 +198,7 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
                     Message = $"{previous.CurrentVersion} → {result.CurrentVersion}.",
                     Severity = TimelineSeverity.Success,
                     Source = "Firmware check",
-                    DeduplicationKey = $"firmware-changed:{_settingsService.Load().RouterHost}:{previous.CurrentVersion}:{result.CurrentVersion}"
+                    DeduplicationKey = $"firmware-changed:{profileId}:{previous.CurrentVersion}:{result.CurrentVersion}"
                 });
             }
 
@@ -185,9 +213,11 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
                     Message = $"Current: {result.CurrentVersion}; latest: {result.LatestVersion}.",
                     Severity = TimelineSeverity.Information,
                     Source = "Firmware check",
-                    DeduplicationKey = $"firmware-update:{settings.RouterHost}:{result.LatestVersion}"
+                    DeduplicationKey = $"firmware-update:{profileId}:{result.LatestVersion}"
                 });
-                if (string.Equals(settings.LastNotifiedFirmwareVersion, result.LatestVersion,
+                settings.LastNotifiedFirmwareVersionsByProfile ??= new(StringComparer.Ordinal);
+                if (settings.LastNotifiedFirmwareVersionsByProfile.TryGetValue(profileId, out string? notifiedVersion) &&
+                    string.Equals(notifiedVersion, result.LatestVersion,
                         StringComparison.OrdinalIgnoreCase))
                 {
                     return;
@@ -200,23 +230,23 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
                     Severity = NotificationSeverity.Information,
                     Category = NotificationCategory.Firmware,
                     EventType = NotificationEventType.FirmwareUpdateAvailable,
-                    DeduplicationKey = $"FirmwareUpdate-{settings.RouterHost}-{result.LatestVersion}"
+                    DeduplicationKey = $"FirmwareUpdate-{profileId}-{result.LatestVersion}"
                 });
 
                 if (delivered)
                 {
-                    settings.LastNotifiedFirmwareVersion = result.LatestVersion;
-                    settings.FirmwareUpdateCheck = result;
+                    settings.LastNotifiedFirmwareVersionsByProfile[profileId] = result.LatestVersion;
+                    settings.FirmwareUpdateChecksByProfile[profileId] = result;
                     _settingsService.Save(settings);
                 }
             }
             else if (result.Status == FirmwareUpdateCheckStatus.UpToDate)
             {
                 AppSettings settings = _settingsService.Load();
-                if (!string.IsNullOrEmpty(settings.LastNotifiedFirmwareVersion))
+                settings.LastNotifiedFirmwareVersionsByProfile ??= new(StringComparer.Ordinal);
+                if (settings.LastNotifiedFirmwareVersionsByProfile.Remove(profileId))
                 {
-                    settings.LastNotifiedFirmwareVersion = string.Empty;
-                    settings.FirmwareUpdateCheck = result;
+                    settings.FirmwareUpdateChecksByProfile[profileId] = result;
                     _settingsService.Save(settings);
                 }
             }
@@ -235,8 +265,9 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
                 LastChecked = DateTimeOffset.UtcNow,
                 ErrorCategory = ClassifyFailure(exception)
             };
-            await PersistAsync(failed);
-            await RecordFailureAsync(failed);
+            if (IsCurrentRouter(profileId, routerContextVersion))
+                await PersistAsync(failed, profileId, routerContextVersion);
+            await RecordFailureAsync(failed, profileId);
         }
         finally
         {
@@ -245,17 +276,35 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
         }
     }
 
-    private Task PersistAsync(FirmwareUpdateCheck result)
+    private Task PersistAsync(FirmwareUpdateCheck result, string profileId, long routerContextVersion)
     {
+        if (!IsCurrentRouter(profileId, routerContextVersion)) return Task.CompletedTask;
         _current = result;
         AppSettings settings = _settingsService.Load();
-        settings.FirmwareUpdateCheck = result;
+        settings.FirmwareUpdateChecksByProfile ??= new(StringComparer.Ordinal);
+        settings.FirmwareUpdateChecksByProfile[profileId] = result;
         _settingsService.Save(settings);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Current)));
         return Task.CompletedTask;
     }
 
-    private async Task RecordFailureAsync(FirmwareUpdateCheck failed)
+    private FirmwareUpdateCheck LoadForActiveProfile()
+    {
+        if (!_activeRouter.TryGetCurrentProfileId(out string profileId))
+            return new FirmwareUpdateCheck();
+        AppSettings settings = _settingsService.Load();
+        if (settings.FirmwareUpdateChecksByProfile is not null &&
+            settings.FirmwareUpdateChecksByProfile.TryGetValue(profileId, out FirmwareUpdateCheck? cached) &&
+            string.Equals(cached.RouterProfileId, profileId, StringComparison.Ordinal))
+            return cached;
+        return new FirmwareUpdateCheck { RouterProfileId = profileId };
+    }
+
+    private bool IsCurrentRouter(string profileId, long routerContextVersion) =>
+        _activeRouter.Version == routerContextVersion &&
+        string.Equals(_activeRouter.CurrentProfileId, profileId, StringComparison.Ordinal);
+
+    private async Task RecordFailureAsync(FirmwareUpdateCheck failed, string profileId)
     {
         await _timelineService.AddAsync(new TimelineEvent
         {
@@ -265,7 +314,7 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
             Message = "RouterPilot could not check for firmware updates.",
             Severity = TimelineSeverity.Error,
             Source = "Firmware check",
-            DeduplicationKey = $"firmware-check-failed:{_settingsService.Load().RouterHost}:{failed.ErrorCategory}:{DateTimeOffset.UtcNow:yyyyMMddHH}"
+            DeduplicationKey = $"firmware-check-failed:{profileId}:{failed.ErrorCategory}:{DateTimeOffset.UtcNow:yyyyMMddHH}"
         });
     }
 

@@ -46,7 +46,7 @@ public sealed class GlInetFirmwareCatalogService
                 item.TryGetProperty("stage", out JsonElement stage) && string.Equals(stage.GetString(), wantedStage, StringComparison.OrdinalIgnoreCase))
                 return new GlInetFirmwareRelease(v.GetString()!.Trim(), stage.GetString()!.Trim(),
                     item.TryGetProperty("release_time", out JsonElement date) && DateTimeOffset.TryParse(date.GetString(), out DateTimeOffset parsed) ? parsed : null,
-                    ReadDownloadUrl(item), ReadReleaseNotes(item));
+                    ReadDownloadUrl(item), ReadReleaseNotes(item), ReadModel(item), ReadBranch(item));
         return null;
     }
 
@@ -63,12 +63,13 @@ public sealed class GlInetFirmwareCatalogService
                            version.ValueKind == JsonValueKind.String &&
                            !string.IsNullOrWhiteSpace(version.GetString()) &&
                            item.TryGetProperty("stage", out JsonElement stage) &&
-                           string.Equals(stage.GetString(), wantedStage, StringComparison.OrdinalIgnoreCase))
+                           string.Equals(stage.GetString(), wantedStage, StringComparison.OrdinalIgnoreCase) &&
+                           (!item.TryGetProperty("partner", out JsonElement partner) || partner.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined || string.IsNullOrWhiteSpace(partner.GetString())))
             .Select(item => new GlInetFirmwareRelease(
                 item.GetProperty("version").GetString()!.Trim(),
                 item.GetProperty("stage").GetString()!.Trim(),
                 item.TryGetProperty("release_time", out JsonElement date) && DateTimeOffset.TryParse(date.GetString(), out DateTimeOffset parsed) ? parsed : null,
-                ReadDownloadUrl(item), ReadReleaseNotes(item)))
+                ReadDownloadUrl(item), ReadReleaseNotes(item), ReadModel(item), ReadBranch(item)))
             .ToList();
         GlInetFirmwareRelease? latest = null;
         foreach (GlInetFirmwareRelease release in releases)
@@ -83,6 +84,26 @@ public sealed class GlInetFirmwareCatalogService
             return null;
         return downloads.EnumerateArray().Select(download => download.TryGetProperty("link", out JsonElement link) ? link.GetString() : null)
             .FirstOrDefault(link => Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps);
+    }
+
+    private static string? ReadModel(JsonElement item) =>
+        item.TryGetProperty("model", out JsonElement model) && model.ValueKind == JsonValueKind.String
+            ? NormalizeModel(model.GetString() ?? string.Empty)
+            : null;
+
+    private static string ReadBranch(JsonElement item)
+    {
+        string stage = item.TryGetProperty("stage", out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
+        string? partner = item.TryGetProperty("partner", out JsonElement partnerValue) && partnerValue.ValueKind == JsonValueKind.String
+            ? partnerValue.GetString()
+            : null;
+        // Partner images are a distinct compatibility branch even when their
+        // semantic version equals the ordinary release image.
+        return !string.IsNullOrWhiteSpace(partner)
+            ? FirmwareBranchIdentity.Normalize("partner-" + partner.Replace(' ', '-'))
+            : FirmwareBranchIdentity.Normalize(stage);
     }
 
     private static string? ReadReleaseNotes(JsonElement item)
