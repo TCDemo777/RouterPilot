@@ -182,7 +182,7 @@
                                 <Border Margin="0,16,0,0" Padding="14" Style="{DynamicResource Card.Compact}">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <Canvas Width="124" Height="194" VerticalAlignment="Center" AutomationProperties.Name="Flint 4 Development Fund progress: $70.00 of $425.00, 16.5 percent funded">
+                                        <Canvas Width="124" Height="194" VerticalAlignment="Center" AutomationProperties.Name="Flint 4 Development Fund progress: $133.88 of $425.00, 31.5 percent funded">
                                             <Grid Canvas.Left="18" Canvas.Top="8" Width="30" Height="148">
                                                 <Border CornerRadius="15" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"/>
                                                 <Border x:Name="Flint4FundStemFill" Width="20" Height="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,5" CornerRadius="10" Background="{DynamicResource Brush.Warning}"/>
@@ -199,11 +199,11 @@
                                             <TextBlock Style="{DynamicResource Text.CardHeading}" Text="Flint 4 Development Fund"/>
                                             <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
                                                        Text="Help me bring dedicated Flint 4 hardware testing to RouterPilot. Your contributions will help me purchase a test router for compatibility testing, troubleshooting and future development."/>
-                                            <TextBlock x:Name="Flint4FundAmountText" Margin="0,12,0,0" FontSize="22" FontWeight="SemiBold" Text="$70.00 raised of $425.00"/>
-                                            <TextBlock x:Name="Flint4FundSummaryText" Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="16.5% funded · $355.00 remaining"/>
+                                            <TextBlock x:Name="Flint4FundAmountText" Margin="0,12,0,0" FontSize="22" FontWeight="SemiBold" Text="$133.88 raised of $425.00"/>
+                                            <TextBlock x:Name="Flint4FundSummaryText" Margin="0,2,0,0" Style="{DynamicResource Text.Secondary}" Text="31.5% funded · $291.12 remaining"/>
                                             <StackPanel Margin="0,8,0,0" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBlock x:Name="Flint4FundUpdateText" VerticalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="Loading confirmed fundraising update…"/>
-                                                <Button x:Name="Flint4FundRefreshButton" Margin="8,0,0,0" Padding="7,2" Style="{DynamicResource Button.Secondary}" Click="RefreshFlint4Fund_Click" Content="Refresh" ToolTip="Refresh fundraising progress" AutomationProperties.Name="Refresh fundraising progress"/>
+                                                <Button x:Name="Flint4FundRefreshButton" Margin="8,0,0,0" Padding="7,2" Style="{DynamicResource Button.Secondary}" Click="RefreshFlint4Fund_Click" Content="↻" ToolTip="Refresh fundraising figures" AutomationProperties.Name="Refresh fundraising figures"/>
                                             </StackPanel>
                                             <TextBlock x:Name="Flint4FundMessageText" Margin="0,6,0,0" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Text="All previous and future contributions to RouterPilot count towards this fundraising goal. As a solo developer, I genuinely appreciate every contribution and the community's continued support."/>
                                             <Button x:Name="Flint4FundButton" Margin="0,12,0,0" HorizontalAlignment="Left" Style="{StaticResource About.FundButton}" Click="BuyMeACoffee_Click" Content="Support the Flint 4 Fund" ToolTip="Open Buy Me a Coffee to support RouterPilot" AutomationProperties.Name="Support the Flint 4 Fund"/>

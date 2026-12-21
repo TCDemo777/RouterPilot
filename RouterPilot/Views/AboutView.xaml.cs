@@ -147,6 +147,7 @@ namespace RouterPilot.Views
             _diagnosticsExecutionService.LatestResultChanged += DiagnosticsExecution_LatestResultChanged;
             Loaded += AboutView_Loaded;
             Unloaded += AboutView_Unloaded;
+            IsVisibleChanged += AboutView_IsVisibleChanged;
             VersionTextBlock.Text = "Version " + GetApplicationVersion();
             BuildDateTextBlock.Text = "Build date: " + GetBuildDate();
             LoadChangelog();
@@ -168,6 +169,12 @@ namespace RouterPilot.Views
             _flint4FundCancellation?.Cancel();
             _flint4FundCancellation = new CancellationTokenSource();
             await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: false);
+        }
+
+        private async void AboutView_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (IsLoaded && IsVisible && _flint4FundCancellation is not null)
+                await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: false);
         }
 
         private void AboutView_Unloaded(object sender, RoutedEventArgs e)
@@ -213,8 +220,7 @@ namespace RouterPilot.Views
 
         private async void RefreshFlint4Fund_Click(object sender, RoutedEventArgs e)
         {
-            _flint4FundCancellation?.Cancel();
-            _flint4FundCancellation = new CancellationTokenSource();
+            if (_flint4FundRefreshing || _flint4FundCancellation is null) return;
             await LoadFlint4FundAsync(_flint4FundCancellation.Token, forceRefresh: true);
         }
 

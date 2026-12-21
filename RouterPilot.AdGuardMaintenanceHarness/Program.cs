@@ -27,6 +27,7 @@ static class Program
         VerifyAdGuardStatisticsCompatibilityFixtures();
         VerifyBlocklistPresentation();
         VerifyFlint4FundPresentation();
+        await VerifyFlint4FundRefreshAsync();
         VerifyStartupInstanceConflictPresentation();
         VerifyVersionPreparation();
         if (args.Contains("--live-pty-input", StringComparer.Ordinal))
@@ -244,14 +245,14 @@ static class Program
 
     private static void VerifyFlint4FundPresentation()
     {
-        const string partial = """{"schemaVersion":1,"campaignId":"flint4-development-fund","campaignTitle":"Flint 4 Development Fund","currency":"USD","targetAmount":425,"confirmedAmount":70,"lastUpdated":"2026-12-20T10:30:00Z","campaignStatus":"fundraising-in-progress"}""";
+        const string partial = """{"schemaVersion":1,"campaignId":"flint4-development-fund","campaignTitle":"Flint 4 Development Fund","currency":"USD","targetAmount":425,"confirmedAmount":125,"lastUpdated":"2026-12-20T10:30:00Z","campaignStatus":"fundraising-in-progress"}""";
         Assert(Flint4FundService.TryParse(partial, out Flint4FundSnapshot fund), "valid Flint 4 fund document parses");
-        Assert(fund.AmountDisplay == "$70.00" && fund.FillPercent > 16.4m && fund.FillPercent < 16.5m && fund.RemainingAmount == 355m && fund.PercentageDisplay == "16.5% funded", "USD Flint 4 progress is calculated");
-        Assert(Flint4FundService.TryParse(partial.Replace("70", "425", StringComparison.Ordinal), out Flint4FundSnapshot reached) && reached.IsGoalReached && reached.RemainingAmount == 0m, "Flint 4 target is recognised");
-        Assert(Flint4FundService.TryParse(partial.Replace("70", "500", StringComparison.Ordinal), out Flint4FundSnapshot exceeded) && exceeded.FillPercent == 100m && exceeded.AmountDisplay == "$500.00", "Flint 4 over-target amount remains visible");
+        Assert(fund.AmountDisplay == "$125.00" && fund.FillPercent > 29.4m && fund.FillPercent < 29.5m && fund.RemainingAmount == 300m && fund.PercentageDisplay == "29.4% funded", "USD Flint 4 progress is calculated");
+        Assert(Flint4FundService.TryParse(partial.Replace("125", "425", StringComparison.Ordinal), out Flint4FundSnapshot reached) && reached.IsGoalReached && reached.RemainingAmount == 0m, "Flint 4 target is recognised");
+        Assert(Flint4FundService.TryParse(partial.Replace("125", "500", StringComparison.Ordinal), out Flint4FundSnapshot exceeded) && exceeded.FillPercent == 100m && exceeded.AmountDisplay == "$500.00", "Flint 4 over-target amount remains visible");
         Assert(!Flint4FundService.TryParse(partial.Replace("USD", "GBP", StringComparison.Ordinal), out _), "previous GBP fund document is rejected rather than reinterpreted");
-        Assert(!Flint4FundService.TryParse(partial.Replace("70", "-1", StringComparison.Ordinal), out _), "negative fund amount is rejected");
-        Assert(Flint4FundService.TryParse(partial.Replace("70", "null", StringComparison.Ordinal), out Flint4FundSnapshot pending) && !pending.IsAvailable, "unknown historical total remains unavailable");
+        Assert(!Flint4FundService.TryParse(partial.Replace("125", "-1", StringComparison.Ordinal), out _), "negative fund amount is rejected");
+        Assert(Flint4FundService.TryParse(partial.Replace("125", "null", StringComparison.Ordinal), out Flint4FundSnapshot pending) && !pending.IsAvailable, "unknown historical total remains unavailable");
         Assert(Flint4FundService.TryParse(File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "docs", "community", "flint4-fund.json")), out Flint4FundSnapshot bundled) &&
                bundled.IsAvailable && bundled.TargetAmount == Flint4FundSnapshot.Target && bundled.ConfirmedAmount >= 0 &&
                bundled.LastUpdated is not null && bundled.CampaignStatus == "fundraising-in-progress", "canonical bundled fund data satisfies campaign rules");
@@ -267,6 +268,51 @@ static class Program
                Flint4FundService.ChooseLatestConfirmed(bundled, newer) == newer, "newer confirmed data supersedes the bundled balance without addition");
     }
 
+    private static async Task VerifyFlint4FundRefreshAsync()
+    {
+        static string Document(decimal amount, DateTimeOffset updated) =>
+            $$"""{"schemaVersion":1,"campaignId":"flint4-development-fund","campaignTitle":"Flint 4 Development Fund","currency":"USD","targetAmount":425,"confirmedAmount":{{amount.ToString(CultureInfo.InvariantCulture)}},"lastUpdated":"{{updated:O}}","campaignStatus":"fundraising-in-progress"}""";
+
+        DateTimeOffset start = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
+        var clock = new ManualTimeProvider(start);
+        string fixtureRoot = Path.Combine(Path.GetTempPath(), "RouterPilot-Flint4Fund-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixtureRoot);
+        try
+        {
+            var paths = new ApplicationDataPathProvider(fixtureRoot, Path.Combine(fixtureRoot, "legacy"));
+            var handler = new TestReleaseHandler((call, _) => Task.FromResult(call switch
+            {
+                1 => JsonResponse(Document(140m, start.AddMinutes(1))),
+                2 => JsonResponse(Document(125m, start)),
+                3 => JsonResponse(Document(120m, start.AddMinutes(2))), // legitimate correction/refund
+                4 => JsonResponse("{ malformed"),
+                _ => new HttpResponseMessage(HttpStatusCode.NotModified)
+            }));
+            using var client = new HttpClient(handler);
+            var service = new Flint4FundService(client, paths, clock);
+
+            Flint4FundSnapshot newer = await service.GetCurrentAsync();
+            Assert(handler.CallCount == 1 && newer.ConfirmedAmount == 140m && !newer.IsStale,
+                "initial About activation retrieves and applies the newer confirmed aggregate");
+            await service.GetCurrentAsync();
+            Assert(handler.CallCount == 1, "cached About return observes the five-minute automatic refresh cooldown");
+            Flint4FundSnapshot older = await service.GetCurrentAsync(forceRefresh: true);
+            Assert(handler.CallCount == 2 && older.ConfirmedAmount == 140m,
+                "manual refresh bypasses cooldown but older confirmed data cannot replace newer data");
+            clock.Advance(TimeSpan.FromMinutes(6));
+            Flint4FundSnapshot corrected = await service.GetCurrentAsync();
+            Assert(handler.CallCount == 3 && corrected.ConfirmedAmount == 120m && !corrected.IsStale,
+                "newer confirmed refund or correction replaces the older aggregate without addition");
+            Flint4FundSnapshot fallback = await service.GetCurrentAsync(forceRefresh: true);
+            Assert(handler.CallCount == 4 && fallback.ConfirmedAmount == 120m && fallback.IsStale,
+                "invalid remote data preserves the last confirmed aggregate as cached fallback");
+        }
+        finally
+        {
+            if (Directory.Exists(fixtureRoot)) Directory.Delete(fixtureRoot, recursive: true);
+        }
+    }
+
     private static void VerifyStartupInstanceConflictPresentation()
     {
         string message = StartupInstanceConflictPresentation.DifferentExecutableMessage;
@@ -280,10 +326,10 @@ static class Program
         string root = Directory.GetCurrentDirectory();
         string project = File.ReadAllText(Path.Combine(root, "RouterPilot", "RouterPilot.csproj"));
         string installer = File.ReadAllText(Path.Combine(root, "RouterPilot.Installer", "Package.wxs"));
-        Assert(project.Contains("<Version>3.0.5</Version>", StringComparison.Ordinal) &&
-               project.Contains("<InformationalVersion>3.0.5</InformationalVersion>", StringComparison.Ordinal) &&
-               installer.Contains("Version=\"3.0.5\"", StringComparison.Ordinal),
-            "v3.0.5 application and installer metadata remain aligned");
+        Assert(project.Contains("<Version>3.0.6</Version>", StringComparison.Ordinal) &&
+               project.Contains("<InformationalVersion>3.0.6</InformationalVersion>", StringComparison.Ordinal) &&
+               installer.Contains("Version=\"3.0.6\"", StringComparison.Ordinal),
+            "v3.0.6 application and installer metadata remain aligned");
     }
 
     static async Task VerifyAdGuardUpdateSchedulingAsync()

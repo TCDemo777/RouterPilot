@@ -9,17 +9,24 @@ namespace RouterPilot.Services;
 public sealed class Flint4FundService
 {
     internal static readonly Uri ProgressUri = new("https://raw.githubusercontent.com/TCDemo777/RouterPilot/master/docs/community/flint4-fund.json");
-    private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
     private readonly HttpClient _client;
     private readonly string _cachePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeProvider _clock;
     private Flint4FundSnapshot _current = Flint4FundSnapshot.Unavailable;
     private DateTimeOffset? _fetchedAt;
     public DateTimeOffset? LastSuccessfulRefresh => _fetchedAt;
 
     public Flint4FundService(HttpClient client, ApplicationDataPathProvider paths)
+        : this(client, paths, TimeProvider.System)
+    {
+    }
+
+    public Flint4FundService(HttpClient client, ApplicationDataPathProvider paths, TimeProvider clock)
     {
         _client = client;
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _cachePath = Path.Combine(paths.CurrentPath, "flint4-fund-cache.json");
         _current = ChooseLatestConfirmed(LoadBundledSnapshot(), LoadCachedSnapshot());
     }
@@ -29,13 +36,13 @@ public sealed class Flint4FundService
 
     public async Task<Flint4FundSnapshot> GetCurrentAsync(bool forceRefresh, CancellationToken cancellationToken = default)
     {
-        if (!forceRefresh && _fetchedAt is DateTimeOffset fetched && DateTimeOffset.UtcNow - fetched < CacheLifetime)
+        if (!forceRefresh && _fetchedAt is DateTimeOffset fetched && _clock.GetUtcNow() - fetched < CacheLifetime)
             return _current;
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!forceRefresh && _fetchedAt is DateTimeOffset refreshed && DateTimeOffset.UtcNow - refreshed < CacheLifetime)
+            if (!forceRefresh && _fetchedAt is DateTimeOffset refreshed && _clock.GetUtcNow() - refreshed < CacheLifetime)
                 return _current;
 
             using var request = new HttpRequestMessage(HttpMethod.Get, ProgressUri);
@@ -43,7 +50,7 @@ public sealed class Flint4FundService
             using HttpResponseMessage response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.NotModified)
             {
-                _fetchedAt = DateTimeOffset.UtcNow;
+                _fetchedAt = _clock.GetUtcNow();
                 return _current;
             }
             string rawJson = response.IsSuccessStatusCode
@@ -55,7 +62,7 @@ public sealed class Flint4FundService
             _current = ChooseLatestConfirmed(_current, parsed);
             if (ReferenceEquals(_current, parsed))
                 SaveCachedSnapshot(rawJson);
-            _fetchedAt = DateTimeOffset.UtcNow;
+            _fetchedAt = _clock.GetUtcNow();
             return _current;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
