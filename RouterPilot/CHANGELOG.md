@@ -1,7 +1,19 @@
 # RouterPilot Changelog
 
+## 3.0.6 — Enhanced Privacy & Access Control
+
+- Expands PassLock with nine independently configurable policies: Analytics Applications; DNS & Protection Blocked Services, Schedules and Settings; Router & System SQM; Maintenance AdGuard Home and Tailscale; Devices; and main Settings.
+- Strengthens the shared-session authentication lifecycle and protected-content gating across cached and restored navigation, global search, Known Devices and direct client-detail routes. Settings and Devices now conceal protected content after relock and dismiss protected client-detail windows.
+- Corrects the secure Settings save boundary so all nine newer policy values persist, restore correctly and update the active policy after authorised save operations.
+- Replaces the fundraising regression harness's historical fixed balance with deterministic aggregate, timestamp, cooldown, manual-refresh, correction/refund and offline-fallback fixtures.
+- Improves the About-page Flint 4 Development Fund experience with activation and cached-view refresh, a five-minute automatic cooldown, non-overlapping manual refresh, clear retrieval/fallback state and retention of the last confirmed figures during failures.
+- Validation completed with 529 PassLock checks and the AdGuard Maintenance, Client Navigation, Wi-Fi Radio and Data Statistics / Analytics harnesses. Owner acceptance completed for PassLock (21/21) and fundraising (10/10).
+
+See [`v3.0.6 release notes`](../docs/release-notes/v3.0.6.md) for release scope and validation details.
+
 ## Development validation — PassLock navigation and relock protection
 
+- Fundraising reliability validation replaces the historical fixed-balance fixture with deterministic aggregate, timestamp, cooldown, manual-refresh, correction/refund and offline-fallback coverage. The About page now presents the latest bundled approved fallback immediately, refreshes on activation or cached return with a five-minute cooldown, and provides a non-overlapping manual refresh control. The published aggregate endpoint was verified at $133.88 USD against the $425 target; owner acceptance is complete.
 - Corrects a production Settings Save defect where the secure PassLock command boundary copied only the original policies and discarded the nine newer policy values. The complete staged-save, persistence, restart, active-policy and authorized-disable workflow is now regression-tested for every new option.
 - Stages 5A and 5B completed: the corrected Settings workflow passed 529 PassLock checks, Client Navigation regression validation, canonical development build and owner live acceptance for policy persistence and authentication behavior.
 - Adds nine independently configurable PassLock policies for Analytics Applications; DNS & Protection Blocked Services, Schedules and Settings; Router & System SQM; Maintenance AdGuard Home and Tailscale; Devices; and main RouterPilot Settings.
@@ -9,7 +21,7 @@
 - Gates protected WPF content until authorization completes, corrects the Known Devices direct-detail navigation bypass, and keeps protected content concealed following cancellation or failed authentication.
 - Adds full main Settings and Devices relock concealment, including protected draft discard, focus removal, Devices refresh deactivation and automatic dismissal of protected client-detail windows.
 - Automated validation: PassLock harness 457 checks passed; Client Navigation, Wi-Fi Radio and Data Statistics harnesses passed; application compilation and XAML compilation passed with zero warnings or errors; `git diff --check` passed.
-- Outstanding owner acceptance: visually review the PassLock switches and locked-state recovery experience in light/dark themes, with a normal router profile, before release approval.
+- Owner acceptance completed: PassLock 21/21 and fundraising 10/10 live checks confirmed.
 
 ## Community update — Flint 4 Development Fund
 
