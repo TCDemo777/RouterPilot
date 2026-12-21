@@ -4,9 +4,8 @@
 
 | Version | Support status |
 | --- | --- |
-| 2.1.1 | Supported |
-| 1.8.1 | Update recommended |
-| Older releases | Update recommended |
+| 3.0.6 | Current stable release |
+| Earlier releases | Update recommended |
 
 ## Reporting a Vulnerability
 

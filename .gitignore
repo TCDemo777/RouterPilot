@@ -82,6 +82,7 @@ artifacts/
 *.sqlite3
 diagnostics/
 diagnostic-exports/
+/release-staging/
 
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt

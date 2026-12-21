@@ -16,6 +16,26 @@
 - Update repository documentation links to the canonical source path when adding release notes.
 - Downloadable release assets must retain the established release packaging filename convention. Prepare those assets from the canonical source note without renaming historical GitHub assets or changing published checksums.
 
+## Security, router communication and data handling
+
+- Preserve Windows DPAPI protection for saved credentials. Do not add plaintext persistence, export, logging or fallback handling for passwords, keys, tokens, cookies or sessions.
+- Preserve SSH host-key and HTTPS certificate trust-on-first-use protections. Do not silently accept a changed host key or certificate, downgrade HTTPS, or bypass the established authenticated router-session and transport services.
+- Router reads and mutations must remain scoped to the active router profile and context. Do not add ad-hoc SSH/RPC paths, unbounded polling, arbitrary shell commands, or router mutation without explicit owner approval and authoritative read-back where the workflow requires it.
+- Keep diagnostics and activity output sanitized. Do not commit local settings, profiles, backups, diagnostics, exports, credentials, private keys or personal network data.
+
+## Regression, packaging and release discipline
+
+- Run the relevant regression harnesses before committing behaviour-affecting changes. Before a release, run every available harness and report actual results without treating historical results as current evidence.
+- Package only from the approved committed source revision. Build fresh self-contained Windows x64 and MSI artifacts; never reuse development-validation output. Verify archive contents, executable version metadata, installer output and SHA-256 checksums before publication.
+- Do not alter an existing release tag, published release, uploaded asset, checksum or Git history. Do not push, tag, package or publish without explicit owner authorisation.
+- Do not stage generated binaries, release-staging output, local IDE state, diagnostic output or unrelated files. Preserve historical release notes in `docs/release-notes/`.
+
+## Repository maintenance
+
+- Before deleting or consolidating a file, verify project references, XAML/resource loading, runtime/dynamic use, installer inputs, harnesses, scripts and GitHub workflows. When the purpose remains uncertain, retain it and report it for owner review.
+- Keep the root `AGENTS.md` as the canonical instruction source. Add a directory-specific instruction file only when a distinct, enduring workflow requires it.
+- Preserve public documentation history and the established Tailscale and AdGuard Home community-tool attribution. Do not document abandoned experiments as removed features.
+
 ### Easter Eggs and Hidden Decorative Features
 
 Optional Easter eggs and hidden decorative interactions are intentionally discovery-based features.

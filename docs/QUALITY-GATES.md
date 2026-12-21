@@ -4,7 +4,7 @@ These checks are intentionally scoped to new or changed code. Existing
 framework-bound WPF patterns and known dependency/installer warnings remain
 visible and are not blanket-suppressed.
 
-Run `powershell -ExecutionPolicy Bypass -File .\scripts\quality-gates.ps1`
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\quality-gates.ps1`
 before committing. The script checks changed C# files for silent catches,
 blocking `.Result`/`.Wait()` calls, and non-event `async void` declarations.
 

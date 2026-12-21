@@ -5,16 +5,22 @@ Expected repository layout:
   RouterPilot.sln
   RouterPilot\
   RouterPilot.Installer\
-  publish\win-x64\RouterPilot.exe
+  scripts\Start-RouterPilotDevelopment.ps1
 
-Before building the MSI, publish the application from the solution directory:
+Use the canonical development script for development build and runtime validation:
 
-  dotnet publish .\RouterPilot\RouterPilot.csproj -c Release -r win-x64 --self-contained true -o .\publish\win-x64
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-RouterPilotDevelopment.ps1
 
-Then rebuild RouterPilot.Installer in Visual Studio.
+For release packaging, build the installer project from the approved committed
+source revision. The installer project performs its own self-contained
+win-x64 publish into its ignored intermediate directory:
+
+  dotnet build .\RouterPilot.Installer\RouterPilot.Installer.wixproj -c Release -p:Platform=x64
 
 Expected v3.0.6 MSI output name:
 
   RouterPilot-3.0.6-x64.msi
 
-Do not commit bin, obj, or publish output folders.
+Do not commit bin, obj, publish, or release-staging output folders. Generate
+the portable ZIP, release-note copy and SHA-256 manifest from the same source
+revision as the MSI.
