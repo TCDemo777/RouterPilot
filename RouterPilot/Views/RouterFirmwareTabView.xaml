@@ -12,18 +12,24 @@
             <Border Padding="14" Style="{DynamicResource Card}">
                 <StackPanel>
                     <TextBlock Style="{DynamicResource Text.CardCaption}" Text="CONNECTED ROUTER" />
+                    <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="Router model" />
+                    <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding RouterIdentityText}" />
                     <Grid Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,14,0">
-                            <TextBlock Style="{DynamicResource Text.Muted}" Text="Router model" />
-                            <TextBlock Margin="0,4,0,0" FontWeight="SemiBold" Text="{Binding RouterIdentityText}" />
-                            <TextBlock Style="{DynamicResource Text.Muted}" Text="Current firmware" />
-                            <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding FirmwareCurrentVersion}" />
-                            <Border Margin="0,4,0,0" ToolTip="{Binding FirmwareCurrentBranchBadge.ToolTip}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Margin="0,0,14,0" Style="{DynamicResource Text.Muted}" Text="Current firmware" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Style="{DynamicResource Text.Muted}" Text="Latest firmware" />
+                        <TextBlock Grid.Row="1" Margin="0,4,14,0" FontSize="16" FontWeight="SemiBold" Text="{Binding FirmwareCurrentVersion}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding FirmwareLatestVersion}" />
+                        <Border Grid.Row="2" Margin="0,6,14,0" HorizontalAlignment="Left" ToolTip="{Binding FirmwareCurrentBranchBadge.ToolTip}">
                                 <Border.Style>
                                     <Style TargetType="Border" BasedOn="{StaticResource Badge}">
                                         <Style.Triggers>
@@ -34,13 +40,8 @@
                                     </Style>
                                 </Border.Style>
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding FirmwareCurrentBranchBadge.Text}" />
-                            </Border>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Style="{DynamicResource Text.Muted}" Text="Update status" />
-                            <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{Binding FirmwareStatusColour}" Text="{Binding FirmwareStatusText}" />
-                            <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLatestVersion, StringFormat=Latest: {0}}" />
-                            <Border Margin="0,4,0,0" ToolTip="{Binding FirmwareLatestBranchBadge.ToolTip}">
+                        </Border>
+                        <Border Grid.Row="2" Grid.Column="1" Margin="0,6,0,0" HorizontalAlignment="Left" ToolTip="{Binding FirmwareLatestBranchBadge.ToolTip}">
                                 <Border.Style>
                                     <Style TargetType="Border" BasedOn="{StaticResource Badge}">
                                         <Style.Triggers>
@@ -51,15 +52,18 @@
                                     </Style>
                                 </Border.Style>
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding FirmwareLatestBranchBadge.Text}" />
-                            </Border>
-                            <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLastChecked, StringFormat=Last checked: {0}}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Margin="20,0,0,0" VerticalAlignment="Top">
+                        </Border>
+                        <StackPanel Grid.RowSpan="3" Grid.Column="2" Margin="20,0,0,0" VerticalAlignment="Top">
                             <Button Width="144" Height="36" Style="{DynamicResource Button.Primary}" Content="Check for Updates"
                                     IsEnabled="{Binding CanCheckFirmware}" Click="CheckFirmware_Click" />
                             <Button Width="144" Height="36" Margin="0,8,0,0" Style="{DynamicResource Button.Secondary}" Content="Release Notes" IsEnabled="{Binding CanOpenFirmwareReleaseNotes}" Click="ReleaseNotes_Click" />
                         </StackPanel>
                     </Grid>
+                    <StackPanel Margin="0,12,0,0">
+                        <TextBlock Style="{DynamicResource Text.Muted}" Text="Update status" />
+                        <TextBlock Margin="0,4,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{Binding FirmwareStatusColour}" Text="{Binding FirmwareStatusText}" />
+                        <TextBlock Margin="0,2,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareLastChecked, StringFormat=Last checked: {0}}" />
+                    </StackPanel>
                     <TextBlock Margin="0,12,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding UpdateReadinessText}" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
