@@ -21,6 +21,8 @@
 - Corrects the secure Settings save boundary so all nine newer policy values persist, restore correctly and update the active policy after authorised save operations.
 - Replaces the fundraising regression harness's historical fixed balance with deterministic aggregate, timestamp, cooldown, manual-refresh, correction/refund and offline-fallback fixtures.
 - Improves the About-page Flint 4 Development Fund experience with activation and cached-view refresh, a five-minute automatic cooldown, non-overlapping manual refresh, clear retrieval/fallback state and retention of the last confirmed figures during failures.
+- Improves firmware recommendations with branch-aware compatibility checks, profile-scoped cache and notification state, stale-response protection, and consistent branch-badge presentation across the Overview and Firmware pages.
+- Improves Applications-chart readability with responsive plot sizing, bounded major ticks, theme-aware legend, axis and tooltip paints, and clearer major gridlines without changing reporting data or periods.
 - Validation completed with 529 PassLock checks and the AdGuard Maintenance, Client Navigation, Wi-Fi Radio and Data Statistics / Analytics harnesses. Owner acceptance completed for PassLock (21/21) and fundraising (10/10).
 
 See [`v3.0.6 release notes`](../docs/release-notes/v3.0.6.md) for release scope and validation details.
