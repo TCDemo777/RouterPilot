@@ -1178,6 +1178,24 @@ using JsonDocument firmwareCatalog = JsonDocument.Parse("""
 GlInetFirmwareRelease? latestRelease = GlInetFirmwareCatalogService.ParseLatest(firmwareCatalog.RootElement);
 Require(latestRelease?.Version == "4.9.1", "Public GL.iNet release selection was not semantic or stable-only.");
 Require(GlInetFirmwareCatalogService.NormalizeModel("GL-MT6000") == "MT6000", "GL.iNet model normalization failed.");
+Require(FirmwareBranchIdentity.Matches("release", "RELEASE"), "explicit stable firmware branch metadata is compatible.");
+Require(FirmwareBranchIdentity.Matches("op25", FirmwareBranchIdentity.FromMetadata(null, "4.11.2-op25")), "version qualifiers can corroborate an explicit OP25 branch.");
+Require(!FirmwareBranchIdentity.Matches("op25", "release"), "a numerically higher release-branch image is not accepted for OP25.");
+Require(!FirmwareBranchIdentity.Matches(string.Empty, "release"), "ambiguous firmware branch metadata does not produce an upgrade recommendation.");
+using JsonDocument partnerFirmwareCatalog = JsonDocument.Parse("""
+{ "code": 0, "info": [
+  { "model": "mt6000", "version": "4.11.2", "stage": "RELEASE", "partner": null },
+  { "model": "mt6000", "version": "4.11.5", "stage": "RELEASE", "partner": "ExpressVPN" }
+] }
+""");
+Require(GlInetFirmwareCatalogService.ParseLatest(partnerFirmwareCatalog.RootElement)?.Version == "4.11.2", "partner firmware is excluded from generic model recommendations.");
+var profileFirmwareCache = new Dictionary<string, FirmwareUpdateCheck>
+{
+    ["flint2"] = new() { RouterProfileId = "flint2", RouterModel = "MT6000", CurrentVersion = "4.11.2", CurrentBranch = "op25" },
+    ["axt1800"] = new() { RouterProfileId = "axt1800", RouterModel = "AXT1800", CurrentVersion = "4.2.1", CurrentBranch = "release" }
+};
+Require(profileFirmwareCache["axt1800"].RouterModel == "AXT1800" && profileFirmwareCache["axt1800"].CurrentVersion == "4.2.1", "profile-keyed firmware cache isolates routers sharing an address.");
+Require(profileFirmwareCache["flint2"].RouterModel == "MT6000" && profileFirmwareCache["flint2"].CurrentBranch == "op25", "switching back restores only the same router profile's firmware context.");
 Require(new SqmConfiguration(true, 885, 100, "cake").IsValid && new SqmConfiguration(false, 10000, 1, "fq_codel").IsValid,
     "native SQM contract accepts the two proven queue rules and the inclusive 1-10000 Mbps range");
 Require(!new SqmConfiguration(true, 0, 100, "cake").IsValid && !new SqmConfiguration(true, 100, 10001, "fq_codel").IsValid && !new SqmConfiguration(true, 100, 100, "unknown").IsValid,

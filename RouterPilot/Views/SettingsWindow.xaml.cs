@@ -94,6 +94,8 @@ namespace RouterPilot.Views
                                 StringComparer.OrdinalIgnoreCase),
                         FirmwareUpdateCheck = existing.FirmwareUpdateCheck ?? new FirmwareUpdateCheck(),
                         LastNotifiedFirmwareVersion = existing.LastNotifiedFirmwareVersion,
+                        FirmwareUpdateChecksByProfile = existing.FirmwareUpdateChecksByProfile ?? new Dictionary<string, FirmwareUpdateCheck>(StringComparer.Ordinal),
+                        LastNotifiedFirmwareVersionsByProfile = existing.LastNotifiedFirmwareVersionsByProfile ?? new Dictionary<string, string>(StringComparer.Ordinal),
                         Theme = existing.Theme,
                         RefreshIntervalSeconds = existing.RefreshIntervalSeconds,
                         DefaultPauseMinutes = existing.DefaultPauseMinutes,

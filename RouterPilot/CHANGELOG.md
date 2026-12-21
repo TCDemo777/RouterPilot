@@ -1,5 +1,13 @@
 # RouterPilot Changelog
 
+## Development validation — firmware branch awareness and router identity isolation
+
+- Suspends v3.0.6 publication pending owner review of two community-reported firmware defects.
+- Prevents a numerically newer public-catalog release from being recommended across a confirmed firmware branch. RouterPilot now requires matching explicit branch metadata and reports an unconfirmed branch instead of making an unverified recommendation.
+- Excludes partner firmware images from generic model recommendations and retains the router's own read-only firmware response as the primary source.
+- Associates firmware result, notification and persisted cache state with the saved router profile rather than the management IP address. Router switches clear the visible result immediately, retain valid same-profile cache only, and discard late responses from the previous router context.
+- Adds deterministic coverage for stable, OP25, partner, ambiguous-branch and profile-isolation firmware cases. Final automated validation and owner acceptance remain pending.
+
 ## 3.0.6 — Enhanced Privacy & Access Control
 
 - Expands PassLock with nine independently configurable policies: Analytics Applications; DNS & Protection Blocked Services, Schedules and Settings; Router & System SQM; Maintenance AdGuard Home and Tailscale; Devices; and main Settings.

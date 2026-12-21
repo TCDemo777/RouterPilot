@@ -404,6 +404,12 @@ public sealed partial class MaintenanceViewModel : ObservableObject
             ? "No newer version available"
             : RouterPilotStatusPresentation.NotAvailable
         : FirmwareUpdate.LatestVersion;
+    public string FirmwareBranchText => string.IsNullOrWhiteSpace(FirmwareUpdate.CurrentBranch)
+        ? "Firmware branch could not be confirmed"
+        : FirmwareUpdate.CurrentBranch;
+    public string FirmwareLatestBranchText => string.IsNullOrWhiteSpace(FirmwareUpdate.LatestBranch)
+        ? RouterPilotStatusPresentation.NotAvailable
+        : FirmwareUpdate.LatestBranch;
     public bool IsFirmwareChecking => _firmwareUpdateService.IsChecking;
     public bool CanCheckFirmware => !IsFirmwareChecking && _dashboard.RouterConnected;
     public string FirmwareStatusText => IsFirmwareChecking
@@ -414,6 +420,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
             FirmwareUpdateCheckStatus.UpdateAvailable => "Update available",
             FirmwareUpdateCheckStatus.Error => "Unable to check",
             FirmwareUpdateCheckStatus.NotChecked or FirmwareUpdateCheckStatus.Pending => "Not checked",
+            FirmwareUpdateCheckStatus.NotAvailable when FirmwareUpdate.ErrorCategory is "branch-unconfirmed" or "branch-mismatch" or "catalog-branch-mismatch" => "Firmware branch could not be confirmed",
             FirmwareUpdateCheckStatus.NotAvailable => "Unable to check",
             _ => "Unavailable"
         };
@@ -432,6 +439,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public string DhcpReservationCountText => Dashboard.DhcpLoaded ? Dashboard.DhcpReservations.Count.ToString() : RouterPilotStatusPresentation.NotAvailable;
     public string UpdateReadinessText => FirmwareUpdate.Status == FirmwareUpdateCheckStatus.UpdateAvailable
         ? "Review the release and create a secure backup before updating."
+        : FirmwareUpdate.Status == FirmwareUpdateCheckStatus.NotAvailable && FirmwareUpdate.ErrorCategory is "branch-unconfirmed" or "branch-mismatch" or "catalog-branch-mismatch"
+        ? "RouterPilot could not verify a compatible firmware branch. Use the official GL.iNet firmware information for this router."
         : "Firmware identity is read-only; no update is downloaded or installed by RouterPilot.";
 
     public async Task RunDiagnosticsAsync(Func<Task> refreshAll)
@@ -508,6 +517,9 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public bool HasFirmwareReleaseNotes => !string.IsNullOrWhiteSpace(FirmwareUpdate.ReleaseNotes) ||
                                             !string.IsNullOrWhiteSpace(FirmwareUpdate.ReleaseNotesUrl) ||
                                             !string.IsNullOrWhiteSpace(FirmwareUpdate.DownloadUrl);
+    public bool CanOpenFirmwareReleaseNotes =>
+        FirmwareBranchIdentity.Matches(FirmwareUpdate.CurrentBranch, FirmwareUpdate.LatestBranch) &&
+        !string.IsNullOrWhiteSpace(FirmwareUpdate.LatestVersion);
     public string? FirmwareLink => FirmwareUpdate.ReleaseNotesUrl ?? FirmwareUpdate.DownloadUrl;
     public Task<(string? Notes, DateTimeOffset? Date)> GetFirmwareReleaseNotesAsync(string model, string version, CancellationToken cancellationToken = default) =>
         _firmwareUpdateService.GetReleaseNotesAsync(model, version, cancellationToken);
@@ -982,6 +994,8 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnPropertyChanged(nameof(FirmwareUpdate));
         OnPropertyChanged(nameof(FirmwareCurrentVersion));
         OnPropertyChanged(nameof(FirmwareLatestVersion));
+        OnPropertyChanged(nameof(FirmwareBranchText));
+        OnPropertyChanged(nameof(FirmwareLatestBranchText));
         OnPropertyChanged(nameof(IsFirmwareChecking));
             OnPropertyChanged(nameof(CanCheckFirmware));
             OnPropertyChanged(nameof(CanCheckAdGuardHome));
@@ -993,6 +1007,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
             OnPropertyChanged(nameof(CanLaunchTailscaleRestore));
         OnPropertyChanged(nameof(FirmwareStatusText));
         OnPropertyChanged(nameof(FirmwareStatusColour));
+        OnPropertyChanged(nameof(CanOpenFirmwareReleaseNotes));
         OnPropertyChanged(nameof(FirmwareLastChecked));
         OnPropertyChanged(nameof(HasFirmwareReleaseNotes));
         OnPropertyChanged(nameof(FirmwareLink));

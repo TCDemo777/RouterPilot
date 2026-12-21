@@ -68,7 +68,7 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
 
         // CheckFirmwareUpdateAsync is the authoritative GL.iNet firmware source.
         // Do not compare its version against LuCI/OpenWrt release information.
-        return CheckAsync(router, null, null, cancellationToken);
+        return CheckAsync(router, null, null, _activeRouter.CurrentProfileId, _activeRouter.Version, cancellationToken);
     }
 
     public async Task CheckManuallyAsync(string? knownCurrentVersion = null,
@@ -77,8 +77,11 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
     {
         try
         {
+            string profileId = _activeRouter.CurrentProfileId;
+            long routerContextVersion = _activeRouter.Version;
             RouterManager router = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken);
-            await CheckAsync(router, knownCurrentVersion, knownModel, cancellationToken);
+            if (!IsCurrentRouter(profileId, routerContextVersion)) return;
+            await CheckAsync(router, knownCurrentVersion, knownModel, profileId, routerContextVersion, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -103,10 +106,8 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
     }
 
     private async Task CheckAsync(RouterManager router, string? knownCurrentVersion, string? knownModel,
-        CancellationToken cancellationToken)
+        string profileId, long routerContextVersion, CancellationToken cancellationToken)
     {
-        string profileId = _activeRouter.CurrentProfileId;
-        long routerContextVersion = _activeRouter.Version;
         await _checkGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
@@ -117,7 +118,8 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
             FirmwareUpdateCheck result = await router.CheckFirmwareUpdateAsync(cancellationToken);
             if (!IsCurrentRouter(profileId, routerContextVersion)) return;
             result.RouterProfileId = profileId;
-            result.RouterModel = GlInetFirmwareCatalogService.NormalizeModel(knownModel ?? string.Empty);
+            result.RouterModel = GlInetFirmwareCatalogService.NormalizeModel(
+                !string.IsNullOrWhiteSpace(knownModel) ? knownModel : result.RouterModel);
             if (string.IsNullOrWhiteSpace(result.CurrentVersion))
                 result.CurrentVersion = knownCurrentVersion ?? string.Empty;
 
@@ -266,8 +268,10 @@ public sealed class FirmwareUpdateService : INotifyPropertyChanged
                 ErrorCategory = ClassifyFailure(exception)
             };
             if (IsCurrentRouter(profileId, routerContextVersion))
+            {
                 await PersistAsync(failed, profileId, routerContextVersion);
-            await RecordFailureAsync(failed, profileId);
+                await RecordFailureAsync(failed, profileId);
+            }
         }
         finally
         {

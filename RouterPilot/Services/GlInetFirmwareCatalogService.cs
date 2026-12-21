@@ -44,9 +44,10 @@ public sealed class GlInetFirmwareCatalogService
         foreach (JsonElement item in info.EnumerateArray())
             if (item.TryGetProperty("version", out JsonElement v) && string.Equals(v.GetString()?.Trim(), version.Trim(), StringComparison.OrdinalIgnoreCase) &&
                 item.TryGetProperty("stage", out JsonElement stage) && string.Equals(stage.GetString(), wantedStage, StringComparison.OrdinalIgnoreCase))
-                return new GlInetFirmwareRelease(v.GetString()!.Trim(), stage.GetString()!.Trim(),
-                    item.TryGetProperty("release_time", out JsonElement date) && DateTimeOffset.TryParse(date.GetString(), out DateTimeOffset parsed) ? parsed : null,
-                    ReadDownloadUrl(item), ReadReleaseNotes(item), ReadModel(item), ReadBranch(item));
+                if (!item.TryGetProperty("partner", out JsonElement partner) || partner.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined || string.IsNullOrWhiteSpace(partner.GetString()))
+                    return new GlInetFirmwareRelease(v.GetString()!.Trim(), stage.GetString()!.Trim(),
+                        item.TryGetProperty("release_time", out JsonElement date) && DateTimeOffset.TryParse(date.GetString(), out DateTimeOffset parsed) ? parsed : null,
+                        ReadDownloadUrl(item), ReadReleaseNotes(item), ReadModel(item), ReadBranch(item));
         return null;
     }
 

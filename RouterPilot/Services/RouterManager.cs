@@ -244,6 +244,7 @@ namespace RouterPilot.Services
 
             var check = new FirmwareUpdateCheck
             {
+                RouterModel = ReadFirmwareValue(result, "model", "model_id", "device_model"),
                 CurrentVersion = current,
                 LatestVersion = latest,
                 CurrentBranch = currentBranch,

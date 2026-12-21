@@ -634,6 +634,8 @@ namespace RouterPilot.ViewModels
                                 StringComparer.OrdinalIgnoreCase),
                         FirmwareUpdateCheck = existing.FirmwareUpdateCheck ?? new FirmwareUpdateCheck(),
                         LastNotifiedFirmwareVersion = existing.LastNotifiedFirmwareVersion,
+                        FirmwareUpdateChecksByProfile = existing.FirmwareUpdateChecksByProfile ?? new Dictionary<string, FirmwareUpdateCheck>(StringComparer.Ordinal),
+                        LastNotifiedFirmwareVersionsByProfile = existing.LastNotifiedFirmwareVersionsByProfile ?? new Dictionary<string, string>(StringComparer.Ordinal),
                         LastSuccessfulUpdateCheckUtc = existing.LastSuccessfulUpdateCheckUtc,
                         LatestVersionSeen = existing.LatestVersionSeen,
                         LastNotifiedUpdateVersion = existing.LastNotifiedUpdateVersion,
