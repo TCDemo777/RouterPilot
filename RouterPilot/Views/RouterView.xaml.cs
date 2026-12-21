@@ -100,6 +100,8 @@ public partial class RouterView : UserControl
 
     public void NavigateToFirmware() => RouterTabs.SelectedIndex = 8;
 
+    private void FirmwareDetails_Click(object sender, RoutedEventArgs e) => NavigateToFirmware();
+
     private void PackageInventoryExpander_Expanded(object sender, RoutedEventArgs e)
     {
         if (PackageInventoryContent.Content is null)

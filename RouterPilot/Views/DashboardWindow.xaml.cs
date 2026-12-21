@@ -631,8 +631,7 @@ namespace RouterPilot.Views
         private void UpdateFirmwareHealthState()
         {
             FirmwareUpdateCheck cached = _firmwareUpdateService.Current;
-            _viewModel.FirmwareUpdateStatus = cached.Status;
-            _viewModel.FirmwareLatestVersion = cached.LatestVersion ?? string.Empty;
+            _viewModel.UpdateFirmwarePresentation(cached);
         }
 
         private async Task RefreshAdGuardAsync(
@@ -938,6 +937,7 @@ namespace RouterPilot.Views
                 try
                 {
                     _firmwareUpdateService.ResetForRouterSession();
+                    UpdateFirmwareHealthState();
                     _viewModel.ClearMapSelection();
                     _viewModel.ClearWifiRadiosForRouterSwitch();
                     _viewModel.WifiRefreshError = string.Empty;

@@ -102,7 +102,7 @@
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Style="{StaticResource Text.SectionTitle}" Text="System Monitor"/><Button Grid.Column="1" Padding="8,3" Style="{DynamicResource Button.Secondary}" Tag="router" Content="Router &amp; System" Click="HealthIssueNavigate_Click"/></Grid>
                                 <Grid Grid.Row="1" Margin="0,10,0,0">
-                                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <UniformGrid Columns="3">
                                         <StackPanel Margin="0,0,12,0">
                                             <TextBlock Style="{StaticResource Overview.MetricLabel}" Text="PROCESSOR"/>
@@ -132,6 +132,14 @@
                                         <StackPanel Orientation="Horizontal"><TextBlock Style="{DynamicResource Text.Muted}" Text="Router temperature"/><TextBlock Margin="8,0,0,0" FontWeight="SemiBold" Foreground="{Binding TemperatureHealthColour}" Text="{Binding Temperature}" ToolTip="{Binding TemperatureHealthToolTip}"/></StackPanel>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"><TextBlock Style="{DynamicResource Text.Muted}" Text="Uptime"/><TextBlock Margin="8,0,0,0" FontWeight="SemiBold" Text="{Binding Uptime}"/></StackPanel>
                                     </Grid>
+                                    <Button Grid.Row="2" Margin="0,10,0,0" Padding="4,2" HorizontalContentAlignment="Stretch" Style="{StaticResource Overview.HealthRowButton}" Tag="router-firmware" Click="HealthIssueNavigate_Click" ToolTip="Open Router &amp; System firmware details">
+                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock VerticalAlignment="Center" Style="{StaticResource Overview.MetricLabel}" Text="FIRMWARE"/>
+                                            <TextBlock Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding RouterFirmwareVersion}"/>
+                                            <Border Grid.Column="2" Margin="8,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" ToolTip="{Binding FirmwareCurrentBranchBadge.ToolTip}"><Border.Style><Style TargetType="Border" BasedOn="{StaticResource Badge}"><Style.Triggers><DataTrigger Binding="{Binding FirmwareCurrentBranchBadge.StyleKind}" Value="Success"><Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}"/><Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}"/></DataTrigger><DataTrigger Binding="{Binding FirmwareCurrentBranchBadge.StyleKind}" Value="Information"><Setter Property="Background" Value="{DynamicResource Brush.PrimarySubtle}"/><Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}"/></DataTrigger><DataTrigger Binding="{Binding FirmwareCurrentBranchBadge.StyleKind}" Value="Warning"><Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}"/><Setter Property="BorderBrush" Value="{DynamicResource Brush.Warning}"/></DataTrigger></Style.Triggers></Style></Border.Style><TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding FirmwareCurrentBranchBadge.Text}"/></Border>
+                                            <StackPanel Grid.Column="3" Margin="10,0,0,0" HorizontalAlignment="Right"><TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{Binding FirmwareOverviewStatusColour}" Text="{Binding FirmwareOverviewStatusText}"/><TextBlock FontSize="10" Style="{DynamicResource Text.Muted}" Text="{Binding FirmwareOverviewLatestVersion, StringFormat=Latest: {0}}"/></StackPanel>
+                                        </Grid>
+                                    </Button>
                                 </Grid>
                             </Grid>
                         </Border>

@@ -1188,6 +1188,15 @@ Require(FirmwareBranchBadgePresentation.Create("beta") is { Text: "Beta", StyleK
         FirmwareBranchBadgePresentation.Create("snapshot") is { Text: "Snapshot", StyleKind: "Warning" }, "beta and snapshot firmware branches have amber badges.");
 Require(FirmwareBranchBadgePresentation.Create(null) is { Text: "Unknown Branch", StyleKind: "Neutral" }, "unconfirmed firmware branch has the neutral unknown badge.");
 Require(FirmwareBranchBadgePresentation.Create("partner-expressvpn") is { Text: "partner-expressvpn", StyleKind: "Neutral", ToolTip: "partner-expressvpn" }, "recognised non-standard firmware branch remains identifiable without a stable classification.");
+var firmwareOverview = new DashboardViewModel { RouterFirmwareVersion = "4.11.2-op25" };
+firmwareOverview.UpdateFirmwarePresentation(new FirmwareUpdateCheck
+{
+    CurrentVersion = "4.11.2-op25", CurrentBranch = "op25", LatestVersion = "4.11.2", LatestBranch = "op25",
+    Status = FirmwareUpdateCheckStatus.UpToDate, LastChecked = new DateTimeOffset(2026, 12, 21, 7, 0, 0, TimeSpan.Zero)
+});
+Require(firmwareOverview.FirmwareCurrentBranchBadge.Text == "OP25" && firmwareOverview.FirmwareOverviewLatestVersion == "4.11.2" && firmwareOverview.FirmwareOverviewStatusText == "Up to date", "overview firmware summary consumes the shared compatible profile result.");
+firmwareOverview.UpdateFirmwarePresentation(new FirmwareUpdateCheck { Status = FirmwareUpdateCheckStatus.NotAvailable, ErrorCategory = "branch-unconfirmed" });
+Require(firmwareOverview.FirmwareCurrentBranchBadge.Text == "Unknown Branch" && firmwareOverview.FirmwareOverviewLatestVersion == "Unavailable" && firmwareOverview.FirmwareOverviewStatusText == "Branch unconfirmed", "overview firmware summary clears stale profile data and preserves conservative unknown-branch status.");
 using JsonDocument partnerFirmwareCatalog = JsonDocument.Parse("""
 { "code": 0, "info": [
   { "model": "mt6000", "version": "4.11.2", "stage": "RELEASE", "partner": null },

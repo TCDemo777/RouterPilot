@@ -195,7 +195,60 @@ namespace RouterPilot.ViewModels
         [ObservableProperty]
         private string firmwareLatestVersion = string.Empty;
 
+        [ObservableProperty]
+        private string firmwareCurrentBranch = string.Empty;
+
+        [ObservableProperty]
+        private string firmwareLatestBranch = string.Empty;
+
+        [ObservableProperty]
+        private DateTimeOffset? firmwareLastChecked;
+
+        [ObservableProperty]
+        private string firmwareErrorCategory = string.Empty;
+
         public bool FirmwareUpdateAvailable => FirmwareUpdateStatus == FirmwareUpdateCheckStatus.UpdateAvailable;
+        public FirmwareBranchBadgePresentation FirmwareCurrentBranchBadge => FirmwareBranchBadgePresentation.Create(FirmwareCurrentBranch);
+        public FirmwareBranchBadgePresentation FirmwareLatestBranchBadge => FirmwareBranchBadgePresentation.Create(FirmwareLatestBranch);
+        public string FirmwareOverviewLatestVersion =>
+            FirmwareBranchIdentity.Matches(FirmwareCurrentBranch, FirmwareLatestBranch) && !string.IsNullOrWhiteSpace(FirmwareLatestVersion)
+                ? FirmwareLatestVersion
+                : "Unavailable";
+        public string FirmwareOverviewStatusText => FirmwareUpdateStatus switch
+        {
+            FirmwareUpdateCheckStatus.UpdateAvailable => "Update available",
+            FirmwareUpdateCheckStatus.UpToDate => "Up to date",
+            FirmwareUpdateCheckStatus.Pending => "Checking…",
+            FirmwareUpdateCheckStatus.NotAvailable when FirmwareErrorCategory is "branch-unconfirmed" or "branch-mismatch" or "catalog-branch-mismatch" => "Branch unconfirmed",
+            FirmwareUpdateCheckStatus.NotChecked or FirmwareUpdateCheckStatus.Pending => "Unavailable",
+            _ => "Unavailable"
+        };
+        public string FirmwareOverviewStatusColour => RouterPilotStatusPresentation.Colour(FirmwareUpdateStatus switch
+        {
+            FirmwareUpdateCheckStatus.UpToDate => RouterPilotStatus.Active,
+            FirmwareUpdateCheckStatus.UpdateAvailable or FirmwareUpdateCheckStatus.Pending => RouterPilotStatus.Pending,
+            FirmwareUpdateCheckStatus.Error => RouterPilotStatus.Error,
+            _ => RouterPilotStatus.NotAvailable
+        });
+        public string FirmwareLastCheckedDisplay => FirmwareLastChecked is { } value
+            ? value.ToLocalTime().ToString("dd MMM HH:mm")
+            : "Not checked";
+
+        public void UpdateFirmwarePresentation(FirmwareUpdateCheck check)
+        {
+            FirmwareUpdateStatus = check.Status;
+            FirmwareLatestVersion = check.LatestVersion ?? string.Empty;
+            FirmwareCurrentBranch = check.CurrentBranch ?? string.Empty;
+            FirmwareLatestBranch = check.LatestBranch ?? string.Empty;
+            FirmwareLastChecked = check.LastChecked;
+            FirmwareErrorCategory = check.ErrorCategory ?? string.Empty;
+            OnPropertyChanged(nameof(FirmwareCurrentBranchBadge));
+            OnPropertyChanged(nameof(FirmwareLatestBranchBadge));
+            OnPropertyChanged(nameof(FirmwareOverviewLatestVersion));
+            OnPropertyChanged(nameof(FirmwareOverviewStatusText));
+            OnPropertyChanged(nameof(FirmwareOverviewStatusColour));
+            OnPropertyChanged(nameof(FirmwareLastCheckedDisplay));
+        }
 
         [ObservableProperty]
         private string hostname = "-";

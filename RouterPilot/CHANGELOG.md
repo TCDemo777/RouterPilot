@@ -8,6 +8,7 @@
 - Associates firmware result, notification and persisted cache state with the saved router profile rather than the management IP address. Router switches clear the visible result immediately, retain valid same-profile cache only, and discard late responses from the previous router context.
 - Adds deterministic coverage for stable, OP25, partner, ambiguous-branch and profile-isolation firmware cases. Final automated validation and owner acceptance remain pending.
 - Refines the Router Firmware presentation with compact, accessible branch badges: Stable Release, OP25, Beta, Snapshot, Unknown Branch and neutral preserved identifiers. Badges expose the original detected identifier by tooltip and do not alter recommendation behaviour.
+- Extends the same profile-scoped firmware summary to the main Overview System Monitor and Router & System Overview, including compact branch badges and navigation to the dedicated Firmware tab without additional firmware checks or caches.
 
 ## 3.0.6 — Enhanced Privacy & Access Control
 
