@@ -4,6 +4,23 @@ namespace RouterPilot.Services;
 
 public partial class RouterManager
 {
+    /// <summary>Collects only the fixed preconditions required before the community updater can be offered.</summary>
+    public async Task<AdGuardCommunityUpdaterPreflight> GetAdGuardCommunityUpdaterPreflightAsync(CancellationToken cancellationToken = default)
+    {
+        const string command = "arch=$(uname -m 2>/dev/null); fw=$(cut -c1 /etc/glversion 2>/dev/null); free=$(df -Pk / 2>/dev/null | awk 'END { print int($4/1024) }'); " +
+            "bin=0; [ -x /usr/bin/AdGuardHome ] && bin=1; config=0; [ -d /etc/AdGuardHome ] && config=1; init=0; [ -x /etc/init.d/adguardhome ] && init=1; sha=0; command -v sha256sum >/dev/null 2>&1 && sha=1; " +
+            "printf 'A=%s\\nF=%s\\nS=%s\\nB=%s\\nC=%s\\nI=%s\\nH=%s\\n' \"$arch\" \"$fw\" \"$free\" \"$bin\" \"$config\" \"$init\" \"$sha\"";
+        string output = await _ssh.RunCommandAsync(command, cancellationToken).ConfigureAwait(false);
+        Dictionary<string, string> values = output.Replace("\r", string.Empty).Split('\n')
+            .Select(line => line.Split('=', 2)).Where(parts => parts.Length == 2)
+            .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
+        bool Flag(string key) => values.TryGetValue(key, out string? value) && value == "1";
+        int? Number(string key) => values.TryGetValue(key, out string? value) && int.TryParse(value, out int number) && number >= 0 ? number : null;
+        return new AdGuardCommunityUpdaterPreflight(
+            values.TryGetValue("A", out string? architecture) ? architecture.Trim() : null,
+            Number("F"), Number("S"), Flag("B"), Flag("C"), Flag("I"), Flag("H"));
+    }
+
     /// <summary>Reads only fixed community-updater recovery markers. It never returns file contents.</summary>
     public async Task<AdGuardHomeRecoveryState> GetAdGuardHomeRecoveryStateAsync(CancellationToken cancellationToken = default)
     {

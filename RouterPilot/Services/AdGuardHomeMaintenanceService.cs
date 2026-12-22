@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using RouterPilot.Models;
@@ -11,6 +12,7 @@ namespace RouterPilot.Services;
 public sealed class AdGuardHomeMaintenanceService
 {
     private static readonly Uri ReleasesUri = new("https://api.github.com/repos/AdguardTeam/AdGuardHome/releases?per_page=100");
+    private static readonly Uri CommunityReleasesUri = new("https://api.github.com/repos/Admonstrator/glinet-adguard-updater/releases?per_page=30");
     private static readonly TimeSpan AutomaticCheckInterval = TimeSpan.FromHours(24);
     private readonly IRouterManagerProvider? _routerManagerProvider;
     private readonly IActiveRouterContext? _activeRouter;
@@ -198,6 +200,8 @@ public sealed class AdGuardHomeMaintenanceService
                 string? error = statusError ?? (updateStatus is AdGuardHomeUpdateStatus.Unavailable or AdGuardHomeUpdateStatus.CompatibilityUnknown
                     ? "version-comparison-unavailable"
                     : null);
+                AdGuardCommunityUpdateAvailability community = await CheckCommunityAvailabilityAsync(
+                    installed, buildKind, updateStatus, token).ConfigureAwait(false);
                 Publish(new AdGuardHomeMaintenanceSnapshot(
                     installed ?? cached.InstalledVersion,
                     latest,
@@ -207,7 +211,8 @@ public sealed class AdGuardHomeMaintenanceService
                     error,
                     now,
                     IsVendorSpecificBuild: buildKind == AdGuardHomeBuildKind.VendorSpecific,
-                    LastSuccessfulCheckAt: now), context, generation);
+                    LastSuccessfulCheckAt: now,
+                    CommunityUpdate: community), context, generation);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || checkCancellation?.IsCancellationRequested == true)
@@ -234,6 +239,138 @@ public sealed class AdGuardHomeMaintenanceService
             _gate.Release();
         }
     }
+
+    private async Task<AdGuardCommunityUpdateAvailability> CheckCommunityAvailabilityAsync(
+        string? installed, AdGuardHomeBuildKind buildKind, AdGuardHomeUpdateStatus officialStatus, CancellationToken token)
+    {
+        if (officialStatus != AdGuardHomeUpdateStatus.UpdateAvailable ||
+            buildKind is not (AdGuardHomeBuildKind.UpstreamStable or AdGuardHomeBuildKind.Beta))
+            return new AdGuardCommunityUpdateAvailability(AdGuardCommunityUpdateChannel.Stable, null, null, null, null,
+                "No compatible community update was established.", false);
+
+        AdGuardCommunityUpdateChannel channel = buildKind == AdGuardHomeBuildKind.Beta
+            ? AdGuardCommunityUpdateChannel.Testing : AdGuardCommunityUpdateChannel.Stable;
+        // Compatibility includes router facts.  Do not treat public metadata alone
+        // as an actionable update candidate.
+        if (_routerManagerProvider is null)
+            return new(channel, null, null, null, null, "Router compatibility could not be verified.", false);
+        try
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, CommunityReleasesUri);
+            using HttpResponseMessage response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await using Stream stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using JsonDocument releases = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
+            JsonElement? release = SelectCommunityRelease(releases.RootElement, channel);
+            if (release is null)
+                return new(channel, null, null, null, null, "Community release metadata is unavailable.", false);
+
+            CommunityAssetSet? assets = ParseCommunityAssets(release.Value);
+            if (assets is null || string.IsNullOrEmpty(assets.VersionUrl) || string.IsNullOrEmpty(assets.ChecksumsUrl))
+                return new(channel, null, null, null, null, "Community version or checksum metadata is unavailable.", false);
+
+            string versionText = await GetTextAsync(assets.VersionUrl, token).ConfigureAwait(false);
+            string? version = NormalizeVersion(versionText);
+            if (!Compare(installed, version, out int comparison) || comparison >= 0)
+                return new(channel, version, null, null, null, "Community release is not newer than the installed build.", false);
+
+            RouterManager router = await _routerManagerProvider.GetRouterManagerAsync(token).ConfigureAwait(false);
+            AdGuardCommunityUpdaterPreflight preflight = await router.GetAdGuardCommunityUpdaterPreflightAsync(token).ConfigureAwait(false);
+            string? assetName = FindCommunityBinaryAsset(assets.BinaryNames, preflight.Architecture);
+            if (assetName is null || !preflight.HasSupportedFirmware || !preflight.HasRequiredSpace || !preflight.HasSupportedLayout || !preflight.Sha256Available)
+                return AdGuardCommunityUpdatePolicy.Evaluate(installed, buildKind, channel, version, preflight, assetName, null, null, metadataCurrent: true);
+
+            string checksums = await GetTextAsync(assets.ChecksumsUrl, token).ConfigureAwait(false);
+            string? checksum = FindChecksum(checksums, assetName);
+            if (checksum is null)
+                return AdGuardCommunityUpdatePolicy.Evaluate(installed, buildKind, channel, version, preflight, assetName, null, null, metadataCurrent: true);
+
+            string? scriptSha = null;
+            if (channel == AdGuardCommunityUpdateChannel.Testing)
+            {
+                string script = await GetTextAsync(AdGuardHomeUpdaterCommand.TestingScriptUrl, token).ConfigureAwait(false);
+                if (!SupportsTestingFlag(script))
+                    return new(channel, version, preflight.Architecture, checksum, null, "Community testing script does not advertise --testing.", false);
+                scriptSha = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(script))).ToLowerInvariant();
+            }
+
+            return AdGuardCommunityUpdatePolicy.Evaluate(installed, buildKind, channel, version, preflight, assetName, checksum, scriptSha, metadataCurrent: true);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            return new(channel, null, null, null, null, "Community availability could not be verified: " + ClassifyFailure(exception) + ".", false);
+        }
+    }
+
+    private async Task<string> GetTextAsync(string url, CancellationToken token)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Get, new Uri(url));
+        using HttpResponseMessage response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+    }
+
+    private static JsonElement? SelectCommunityRelease(JsonElement root, AdGuardCommunityUpdateChannel channel)
+    {
+        if (root.ValueKind != JsonValueKind.Array) return null;
+        foreach (JsonElement release in root.EnumerateArray())
+        {
+            if (release.ValueKind != JsonValueKind.Object) continue;
+            bool draft = release.TryGetProperty("draft", out JsonElement draftValue) && draftValue.ValueKind == JsonValueKind.True;
+            bool prerelease = release.TryGetProperty("prerelease", out JsonElement prereleaseValue) && prereleaseValue.ValueKind == JsonValueKind.True;
+            if (!draft && prerelease == (channel == AdGuardCommunityUpdateChannel.Testing)) return release;
+        }
+        return null;
+    }
+
+    private sealed record CommunityAssetSet(string? VersionUrl, string? ChecksumsUrl, IReadOnlyList<string> BinaryNames);
+    private static CommunityAssetSet? ParseCommunityAssets(JsonElement release)
+    {
+        if (!release.TryGetProperty("assets", out JsonElement assets) || assets.ValueKind != JsonValueKind.Array) return null;
+        string? version = null, checksums = null;
+        List<string> binaries = [];
+        foreach (JsonElement asset in assets.EnumerateArray())
+        {
+            if (!asset.TryGetProperty("name", out JsonElement nameValue) || nameValue.ValueKind != JsonValueKind.String ||
+                !asset.TryGetProperty("browser_download_url", out JsonElement urlValue) || urlValue.ValueKind != JsonValueKind.String) continue;
+            string name = nameValue.GetString() ?? string.Empty;
+            string url = urlValue.GetString() ?? string.Empty;
+            if (name.Equals("version.txt", StringComparison.OrdinalIgnoreCase)) version = url;
+            else if (name.Equals("checksums.txt", StringComparison.OrdinalIgnoreCase)) checksums = url;
+            else if (name.StartsWith("AdGuardHome", StringComparison.OrdinalIgnoreCase)) binaries.Add(name);
+        }
+        return new CommunityAssetSet(version, checksums, binaries);
+    }
+
+    private static string? FindCommunityBinaryAsset(IReadOnlyList<string> names, string? architecture)
+    {
+        string? token = architecture?.Trim().ToLowerInvariant() switch
+        {
+            "x86_64" or "amd64" => "amd64",
+            "aarch64" or "arm64" => "arm64",
+            "armv7l" or "armv7" => "armv7",
+            "mipsel" or "mipsle" => "mipsle",
+            "mips" => "mips",
+            _ => null
+        };
+        return token is null ? null : names.FirstOrDefault(name => name.Contains(token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? FindChecksum(string checksums, string assetName)
+    {
+        foreach (string line in checksums.Replace("\r", string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Match match = Regex.Match(line, "^(?<hash>[a-fA-F0-9]{64})\\s+[*]?(?<name>.+)$", RegexOptions.CultureInvariant);
+            if (match.Success && string.Equals(match.Groups["name"].Value.Trim(), assetName, StringComparison.Ordinal))
+                return match.Groups["hash"].Value.ToLowerInvariant();
+        }
+        return null;
+    }
+
+    private static bool SupportsTestingFlag(string script) => script.StartsWith("#!", StringComparison.Ordinal) &&
+        Regex.IsMatch(script, @"--testing(?:\)|[[:space:]])", RegexOptions.CultureInvariant);
+
 
     private async Task<bool> WaitForGateAsync(CancellationToken cancellationToken)
     {

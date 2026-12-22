@@ -47,11 +47,13 @@ public sealed record MaintenanceInteractiveOperation
             TailscaleUpdaterCommand.Build(options));
 
     public static MaintenanceInteractiveOperation CreateAdGuardHomeUpdate(
-        bool selectRelease,
-        bool ignoreFreeSpace) => new(
+        AdGuardCommunityUpdateAvailability availability,
+        bool selectRelease) => new(
             MaintenanceInteractiveOperationKind.AdGuardHomeUpdate,
             "AdGuard Home Community Updater",
-            AdGuardHomeUpdaterCommand.Build(selectRelease, ignoreFreeSpace));
+            availability.Channel == AdGuardCommunityUpdateChannel.Testing
+                ? AdGuardHomeUpdaterCommand.BuildTesting(availability.ScriptSha256 ?? string.Empty)
+                : AdGuardHomeUpdaterCommand.BuildStable(selectRelease));
 
     /// <summary>
     /// Developer/harness-only harmless PTY validation. It is not exposed by
@@ -91,11 +93,7 @@ public sealed record MaintenanceInteractiveOperation
         return false;
     }
 
-    private static bool IsApprovedAdGuardCommand(string command) =>
-        command == AdGuardHomeUpdaterCommand.Build(false, false) ||
-        command == AdGuardHomeUpdaterCommand.Build(true, false) ||
-        command == AdGuardHomeUpdaterCommand.Build(false, true) ||
-        command == AdGuardHomeUpdaterCommand.Build(true, true);
+    private static bool IsApprovedAdGuardCommand(string command) => AdGuardHomeUpdaterCommand.IsApproved(command);
 }
 
 public enum MaintenanceInteractiveSessionState

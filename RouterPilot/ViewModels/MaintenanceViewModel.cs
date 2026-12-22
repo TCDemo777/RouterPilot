@@ -291,6 +291,9 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public AdGuardHomeMaintenanceSnapshot AdGuardHomeMaintenance => _adGuardHomeMaintenanceService.Current;
     public string AdGuardHomeInstalledVersion => AdGuardHomeMaintenance.InstalledVersion ?? RouterPilotStatusPresentation.NotAvailable;
     public string AdGuardHomeLatestStableVersion => AdGuardHomeMaintenance.LatestStableVersion ?? RouterPilotStatusPresentation.NotAvailable;
+    public AdGuardCommunityUpdateAvailability AdGuardHomeCommunityUpdate => AdGuardHomeMaintenance.CommunityUpdate ?? AdGuardCommunityUpdateAvailability.NotChecked;
+    public string AdGuardHomeCommunityUpdateStatus => AdGuardHomeCommunityUpdate.Status;
+    public string AdGuardHomeCommunityVersion => AdGuardHomeCommunityUpdate.Version ?? RouterPilotStatusPresentation.NotAvailable;
     public string AdGuardHomeLatestVersionLabel => AdGuardHomeMaintenance.ReleaseChannel switch
     {
         AdGuardHomeReleaseChannel.Beta => "LATEST BETA",
@@ -327,7 +330,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
     public bool CanLaunchAdGuardHomeUpdater => AdGuardHomeMaintenanceService.CanLaunchUpdater(
         AdGuardHomeMaintenance.UpdateStatus,
         _dashboard.RouterConnected,
-        IsBusy || IsCommunityUpdaterOperationRunning);
+        IsBusy || IsCommunityUpdaterOperationRunning) && AdGuardHomeCommunityUpdate.IsCompatible;
     public AdGuardHomeRecoveryState AdGuardHomeRecovery { get; private set; } = AdGuardHomeRecoveryState.Unknown;
     public bool IsAdGuardHomeRecoveryChecking { get; private set; }
     public bool CanRefreshAdGuardHomeRecovery => !IsAdGuardHomeRecoveryChecking && !IsBusy && _dashboard.RouterConnected;
@@ -957,6 +960,9 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         OnPropertyChanged(nameof(AdGuardHomeMaintenance));
         OnPropertyChanged(nameof(AdGuardHomeInstalledVersion));
         OnPropertyChanged(nameof(AdGuardHomeLatestStableVersion));
+        OnPropertyChanged(nameof(AdGuardHomeCommunityUpdate));
+        OnPropertyChanged(nameof(AdGuardHomeCommunityUpdateStatus));
+        OnPropertyChanged(nameof(AdGuardHomeCommunityVersion));
         OnPropertyChanged(nameof(AdGuardHomeLatestVersionLabel));
         OnPropertyChanged(nameof(IsAdGuardHomePrerelease));
         OnPropertyChanged(nameof(AdGuardHomeServiceState));

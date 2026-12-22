@@ -420,11 +420,11 @@ public partial class MaintenanceView : UserControl
         if (DataContext is not MaintenanceViewModel viewModel || !viewModel.CanLaunchAdGuardHomeUpdater) return;
         try
         {
-            AdGuardHomeUpdateDialog dialog = new(viewModel.AdGuardHomeInstalledVersion, viewModel.AdGuardHomeLatestStableVersion, viewModel.IsAdGuardHomePrerelease) { Owner = Window.GetWindow(this) };
+            AdGuardHomeUpdateDialog dialog = new(viewModel.AdGuardHomeInstalledVersion, viewModel.AdGuardHomeCommunityUpdate) { Owner = Window.GetWindow(this) };
             if (dialog.ShowDialog() != true || !viewModel.CanLaunchAdGuardHomeUpdater) return;
             OpenBuiltInMaintenanceConsole(
                 viewModel,
-                MaintenanceInteractiveOperation.CreateAdGuardHomeUpdate(dialog.SelectSpecificRelease, dialog.IgnoreFreeSpaceCheck),
+                MaintenanceInteractiveOperation.CreateAdGuardHomeUpdate(viewModel.AdGuardHomeCommunityUpdate, dialog.SelectSpecificRelease),
                 _ => viewModel.CheckAdGuardHomeAsync());
         }
         catch (Exception ex)

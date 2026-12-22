@@ -11,11 +11,9 @@
         </Grid>
         <Expander Margin="0,18,0,0" Header="Advanced options">
             <StackPanel Margin="0,10,0,0">
-                <CheckBox x:Name="SelectRelease" Content="Select a specific release" Checked="OptionsChanged" Unchecked="OptionsChanged"/>
+                <CheckBox x:Name="SelectRelease" Content="Select a specific stable release" Checked="OptionsChanged" Unchecked="OptionsChanged"/>
                 <TextBlock Margin="24,3,0,10" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="Choose a specific AdGuard Home release interactively in the community updater."/>
-                <TextBlock x:Name="BetaChannelNotice" Margin="24,0,0,10" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="A beta installation was detected. Release selection is required so the updater cannot silently switch you to a different channel." Visibility="Collapsed"/>
-                <CheckBox x:Name="IgnoreFreeSpace" Content="Ignore free-space check — HIGH RISK" Foreground="{DynamicResource Brush.Warning}" Checked="OptionsChanged" Unchecked="OptionsChanged"/>
-                <TextBlock Margin="24,3,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="This bypasses the updater’s storage check and normal original-file backup. Insufficient storage could leave AdGuard Home damaged or unusable, and recovery may be more difficult."/>
+                <TextBlock x:Name="BetaChannelNotice" Margin="24,0,0,10" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="A compatible community testing release was verified for this existing beta installation. It remains beta software and can interrupt DNS. RouterPilot will not switch a stable installation to this channel." Visibility="Collapsed"/>
             </StackPanel>
         </Expander>
         <Border Margin="0,16,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="6">
@@ -24,8 +22,8 @@
                 <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="The updater may ask whether to enable persistent query logging. Persistent query logging increases storage writes and may contribute to flash wear. RouterPilot will not change that setting."/>
             </StackPanel>
         </Border>
-        <Border x:Name="RiskWarning" Margin="0,12,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="6" Visibility="Collapsed">
-            <StackPanel><TextBlock Foreground="{DynamicResource Brush.Warning}" FontWeight="SemiBold" Text="Ignore free-space protection"/><TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="The community updater’s free-space check and normal original-file backup will be bypassed. If storage is insufficient, AdGuard Home or other router functionality could be left unusable."/><CheckBox x:Name="RiskAcknowledgement" Margin="0,10,0,0" Content="I understand that this disables the updater’s storage check and normal backup protection." Checked="OptionsChanged" Unchecked="OptionsChanged"/></StackPanel>
+        <Border x:Name="BetaWarning" Margin="0,12,0,0" Padding="12" Background="{DynamicResource Brush.SurfaceMuted}" CornerRadius="6" Visibility="Collapsed">
+            <StackPanel><TextBlock Foreground="{DynamicResource Brush.Warning}" FontWeight="SemiBold" Text="Community testing channel"/><TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="This uses the community updater's documented --testing channel for an already-installed beta. The update is interactive; preserve its backup and free-space safeguards, and review every prompt."/><CheckBox x:Name="BetaRiskAcknowledgement" Margin="0,10,0,0" Content="I understand this is a beta-channel update and want to continue." Checked="OptionsChanged" Unchecked="OptionsChanged"/></StackPanel>
         </Border>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"><Button MinWidth="90" Content="Cancel" IsCancel="True"/><Button x:Name="OpenButton" MinWidth="176" Margin="8,0,0,0" Style="{DynamicResource Button.Danger}" Content="Open updater terminal" Click="Open_Click"/></StackPanel>
     </StackPanel></ScrollViewer>

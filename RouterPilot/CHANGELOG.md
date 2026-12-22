@@ -1,5 +1,12 @@
 # RouterPilot Changelog
 
+## Development validation — AdGuard Home community beta channel safety
+
+- Corrects the Maintenance AdGuard Home channel mismatch: recognised existing upstream beta installations now use the community updater's explicit interactive `--testing` channel rather than the stable-only release selector.
+- Separates informational official-release availability from actionable community compatibility. An update is offered only after current community metadata, a matching architecture asset and checksum, supported firmware, available storage, expected firmware installation layout and the testing-script capability are verified.
+- Pins a beta update session to the verified downloaded testing script hash and checks its advertised `--testing` support before the script is allowed to run. Stable updater behaviour remains on the established endpoint; no official fallback, forced mode or ignored-free-space option is generated.
+- Adds deterministic updater-policy fixtures for stable/beta channel isolation, downgrade prevention, missing asset/checksum, stale metadata, unknown installations and insufficient storage. Router checks remain read-only and use the existing maintenance-check cadence.
+
 ## Development validation — firmware branch awareness and router identity isolation
 
 - Adds About page visual refinements with a centred decorative rendering area and reduced-motion support. The existing fundraising panel and About-page workflows remain unchanged.

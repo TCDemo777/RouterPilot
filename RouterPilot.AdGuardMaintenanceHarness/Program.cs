@@ -65,14 +65,37 @@ static class Program
             Assert(!AdGuardHomeMaintenanceService.CanLaunchUpdater(status, routerConnected: true, operationRunning: true), $"AdGuard updater disabled while running for {status}");
         }
         Assert(!AdGuardHomeMaintenanceService.CanLaunchUpdater(AdGuardHomeUpdateStatus.UpToDate, routerConnected: true, operationRunning: false), "AdGuard stale update click rejected after refresh");
-        Assert(AdGuardHomeUpdaterCommand.Build(false, false) == AdGuardHomeUpdaterCommand.BaseCommand, "no options");
-        Assert(AdGuardHomeUpdaterCommand.Build(true, false).EndsWith(" --select-release", StringComparison.Ordinal), "select release");
-        Assert(AdGuardHomeUpdaterCommand.Build(false, true).EndsWith(" --ignore-free-space", StringComparison.Ordinal), "ignore free space");
-        Assert(AdGuardHomeUpdaterCommand.Build(true, true).EndsWith(" --select-release --ignore-free-space", StringComparison.Ordinal), "deterministic option order");
-        Assert(!AdGuardHomeUpdaterCommand.BaseCommand.Contains("--force", StringComparison.Ordinal), "no force arguments");
-        Assert(AdGuardHomeUpdaterCommand.CanOpenTerminal(false, false), "normal confirmation");
-        Assert(!AdGuardHomeUpdaterCommand.CanOpenTerminal(true, false), "high-risk acknowledgement required");
-        Assert(AdGuardHomeUpdaterCommand.CanOpenTerminal(true, true), "high-risk acknowledgement accepted");
+        Assert(AdGuardHomeUpdaterCommand.BuildStable(false) == AdGuardHomeUpdaterCommand.BaseCommand, "stable default command");
+        Assert(AdGuardHomeUpdaterCommand.BuildStable(true).EndsWith(" --select-release", StringComparison.Ordinal), "stable release selection");
+        string testingHash = new string('a', 64);
+        string testingCommand = AdGuardHomeUpdaterCommand.BuildTesting(testingHash);
+        Assert(testingCommand.Contains("https://app.gl-i.net/adguard", StringComparison.Ordinal) && testingCommand.EndsWith(" --testing", StringComparison.Ordinal), "beta uses testing endpoint and flag");
+        Assert(testingCommand.Contains(testingHash, StringComparison.Ordinal) && testingCommand.Contains("sha256sum", StringComparison.Ordinal) && testingCommand.Contains("--help", StringComparison.Ordinal), "testing script pinned and flag verified");
+        Assert(!testingCommand.Contains("--select-release", StringComparison.Ordinal) && !testingCommand.Contains("--ignore-free-space", StringComparison.Ordinal) && !testingCommand.Contains("--force", StringComparison.Ordinal), "testing command preserves updater safeguards");
+        Assert(AdGuardHomeUpdaterCommand.IsApproved(testingCommand), "approved pinned testing command");
+        Assert(!AdGuardHomeUpdaterCommand.IsApproved(testingCommand.Replace("--testing", "--force", StringComparison.Ordinal)), "unsafe testing command rejected");
+        string adGuardDialogXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "AdGuardHomeUpdateDialog.xaml"));
+        Assert(adGuardDialogXaml.Contains("BetaRiskAcknowledgement", StringComparison.Ordinal) && !adGuardDialogXaml.Contains("IgnoreFreeSpace", StringComparison.Ordinal), "beta confirmation is explicit and free-space bypass is unavailable");
+        AdGuardCommunityUpdaterPreflight compatiblePreflight = new("aarch64", 4, 64, true, true, true, true);
+        string checksum = new string('b', 64);
+        Assert(AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.2", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", compatiblePreflight, "AdGuardHome-linux-arm64", checksum, testingHash, true).IsCompatible, "beta testing candidate is eligible only with complete evidence");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.2", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Stable,
+            "v1.1.0-b.3", compatiblePreflight, "AdGuardHome-linux-arm64", checksum, null, true).IsCompatible, "beta cannot silently change to stable channel");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0", AdGuardHomeBuildKind.UpstreamStable, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", compatiblePreflight, "AdGuardHome-linux-arm64", checksum, testingHash, true).IsCompatible, "stable cannot silently change to testing channel");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.3", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.2", compatiblePreflight, "AdGuardHome-linux-arm64", checksum, testingHash, true).IsCompatible, "downgrade prevented");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.2", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", compatiblePreflight, null, checksum, testingHash, true).IsCompatible, "absent architecture asset prevented");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.2", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", compatiblePreflight, "AdGuardHome-linux-arm64", null, testingHash, true).IsCompatible, "missing checksum prevented");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.2", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", compatiblePreflight, "AdGuardHome-linux-arm64", checksum, testingHash, false).IsCompatible, "stale metadata prevented");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("v1.1.0-b.2", AdGuardHomeBuildKind.Beta, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", new("aarch64", 4, 14, true, true, true, true), "AdGuardHome-linux-arm64", checksum, testingHash, true).IsCompatible, "insufficient storage prevented");
+        Assert(!AdGuardCommunityUpdatePolicy.Evaluate("unknown", AdGuardHomeBuildKind.Unknown, AdGuardCommunityUpdateChannel.Testing,
+            "v1.1.0-b.3", compatiblePreflight, "AdGuardHome-linux-arm64", checksum, testingHash, true).IsCompatible, "unknown installation prevented");
         Assert(TailscaleMaintenanceService.Compare("v1.82.0", "v1.84.1", out int tailscaleOlder) && tailscaleOlder < 0, "tailscale older stable comparison");
         Assert(TailscaleMaintenanceService.Compare("1.84.1", "v1.84.1", out int tailscaleEqual) && tailscaleEqual == 0, "tailscale equal stable comparison");
         Assert(TailscaleMaintenanceService.Compare("1.102.3-tiny.by.admon.1389", "v1.102.3", out int tinyAgainstOfficial) && tinyAgainstOfficial > 0, "community build identifier remains meaningful against the official base version");
@@ -163,7 +186,7 @@ static class Program
         Assert(directSections.Contains("AdGuardHomeSection", StringComparer.Ordinal), "adguard hosted directly");
         Assert(directSections.Contains("TailscaleSection", StringComparer.Ordinal), "tailscale hosted directly");
         string maintenanceXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "MaintenanceView.xaml"));
-        Assert(maintenanceXaml.Contains("Official AdGuard Home releases determine update availability", StringComparison.Ordinal) && maintenanceXaml.Contains("checks the Admon community build and official Tailscale releases independently", StringComparison.Ordinal) && maintenanceXaml.Contains("<Hyperlink NavigateUri=\"https://admon.me\" Click=\"OpenCommunityToolProject_Click\"", StringComparison.Ordinal), "component explanations credit Admon inline and in Tailscale version help");
+        Assert(maintenanceXaml.Contains("Official AdGuard Home availability is informational", StringComparison.Ordinal) && maintenanceXaml.Contains("checks the Admon community build and official Tailscale releases independently", StringComparison.Ordinal) && maintenanceXaml.Contains("<Hyperlink NavigateUri=\"https://admon.me\" Click=\"OpenCommunityToolProject_Click\"", StringComparison.Ordinal), "component explanations credit Admon inline and in Tailscale version help");
         Assert(!maintenanceXaml.Contains("Community project by Admon", StringComparison.Ordinal) && !maintenanceXaml.Contains("Text=\"COMMUNITY PROJECT\"", StringComparison.Ordinal), "standalone component credit cards removed");
         Assert(maintenanceXaml.Split("https://admon.me", StringSplitOptions.None).Length - 1 == 1, "the inline AdGuard component credit targets Admon");
         Assert(!maintenanceXaml.Contains("github.com/admonstrator/glinet-adguard-updater", StringComparison.Ordinal) && !maintenanceXaml.Contains("github.com/admonstrator/glinet-tailscale-updater", StringComparison.Ordinal), "component credit areas no longer use repository links");

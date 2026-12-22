@@ -1,39 +1,43 @@
 using System.Windows;
+using RouterPilot.Models;
 using RouterPilot.Services;
 
 namespace RouterPilot.Views;
 
 public partial class AdGuardHomeUpdateDialog : Window, System.ComponentModel.INotifyPropertyChanged
 {
-    public AdGuardHomeUpdateDialog(string installedVersion, string latestVersion, bool installedPrerelease = false)
+    public AdGuardHomeUpdateDialog(string installedVersion, AdGuardCommunityUpdateAvailability communityUpdate)
     {
         InstalledVersion = installedVersion;
-        LatestVersion = latestVersion;
-        InstalledPrerelease = installedPrerelease;
+        CommunityUpdate = communityUpdate;
+        LatestVersion = communityUpdate.Version ?? "Not available";
+        InstalledPrerelease = communityUpdate.Channel == AdGuardCommunityUpdateChannel.Testing;
         InitializeComponent();
         DataContext = this;
         if (InstalledPrerelease)
         {
-            SelectRelease.IsChecked = true;
+            SelectRelease.IsChecked = false;
             SelectRelease.IsEnabled = false;
             BetaChannelNotice.Visibility = Visibility.Visible;
+            BetaWarning.Visibility = Visibility.Visible;
         }
         OptionsChanged(this, new RoutedEventArgs());
     }
 
     public string InstalledVersion { get; }
     public string LatestVersion { get; }
+    public AdGuardCommunityUpdateAvailability CommunityUpdate { get; }
     public bool InstalledPrerelease { get; }
-    public string LatestVersionLabel => InstalledPrerelease ? "LATEST BETA" : "LATEST STABLE";
+    public string LatestVersionLabel => InstalledPrerelease ? "COMMUNITY TESTING" : "COMMUNITY STABLE";
     public bool SelectSpecificRelease => SelectRelease.IsChecked == true;
-    public bool IgnoreFreeSpaceCheck => IgnoreFreeSpace.IsChecked == true;
-    public string CommandPreview => AdGuardHomeUpdaterCommand.Build(SelectSpecificRelease, IgnoreFreeSpaceCheck);
+    public string CommandPreview => InstalledPrerelease
+        ? AdGuardHomeUpdaterCommand.BuildTesting(CommunityUpdate.ScriptSha256 ?? string.Empty)
+        : AdGuardHomeUpdaterCommand.BuildStable(SelectSpecificRelease);
 
     private void OptionsChanged(object sender, RoutedEventArgs e)
     {
-        if (RiskWarning is null) return;
-        RiskWarning.Visibility = IgnoreFreeSpaceCheck ? Visibility.Visible : Visibility.Collapsed;
-        OpenButton.IsEnabled = AdGuardHomeUpdaterCommand.CanOpenTerminal(IgnoreFreeSpaceCheck, RiskAcknowledgement.IsChecked == true);
+        if (BetaWarning is null) return;
+        OpenButton.IsEnabled = !InstalledPrerelease || BetaRiskAcknowledgement.IsChecked == true;
         OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(CommandPreview)));
     }
 
