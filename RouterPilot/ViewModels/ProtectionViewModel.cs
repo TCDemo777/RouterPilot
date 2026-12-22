@@ -80,8 +80,9 @@ namespace RouterPilot.ViewModels
         private bool _hasTopBlockedDomain;
         private string _queryLogSearch = "";
         private string _queryLogDomainFilter = "";
-        private string _queryLogClientAddressFilter = "";
-        private string _selectedQueryLogClient = "All clients";
+        private string _selectedQueryLogClientIdentity = "";
+        private bool _isUpdatingQueryLogClientOptions;
+        private long _queryLogRequestVersion;
         private string _queryLogResultFilter = "All results";
         private QueryLogEntry? _queryDetailsEntry;
         private bool _isQueryDetailsOpen;
@@ -189,7 +190,8 @@ namespace RouterPilot.ViewModels
         public ICollectionView FilteringRulesView { get; }
         public ObservableCollection<DnsRewriteRule> DnsRewrites { get; } = new();
         public ObservableCollection<QueryLogEntry> QueryLogEntries { get; } = new();
-        public ObservableCollection<string> QueryLogClientOptions { get; } = new() { "All clients" };
+        public ObservableCollection<QueryLogClientFilterOption> QueryLogClientOptions { get; } =
+            new() { new QueryLogClientFilterOption(string.Empty, "All clients") };
         public ICollectionView QueryLogView { get; }
         public ObservableCollection<AdGuardBlocklist> Blocklists { get; } = new();
         public ICollectionView BlocklistsView { get; }
@@ -325,16 +327,20 @@ namespace RouterPilot.ViewModels
         public bool HasTopBlockedDomain { get => _hasTopBlockedDomain; private set => SetProperty(ref _hasTopBlockedDomain, value); }
         public string QueryLogSearch { get => _queryLogSearch; set { if (SetProperty(ref _queryLogSearch, value)) QueryLogView.Refresh(); } }
         public string QueryLogDomainFilter { get => _queryLogDomainFilter; set { if (SetProperty(ref _queryLogDomainFilter, value)) QueryLogView.Refresh(); } }
-        public string QueryLogClientAddressFilter { get => _queryLogClientAddressFilter; private set { if (SetProperty(ref _queryLogClientAddressFilter, value)) QueryLogView.Refresh(); } }
-        public string SelectedQueryLogClient
+        public string SelectedQueryLogClientIdentity
         {
-            get => _selectedQueryLogClient;
+            get => _selectedQueryLogClientIdentity;
             set
             {
-                value ??= "All clients";
-                if (!SetProperty(ref _selectedQueryLogClient, value)) return;
-                if (!string.Equals(value, "Selected device", StringComparison.OrdinalIgnoreCase))
-                    QueryLogClientAddressFilter = string.Empty;
+                value = ClientIdentity.NormalizeEndpoint(value);
+                // WPF may transiently write an empty SelectedValue while an
+                // ItemsSource notification is being processed. That is not a
+                // user request to clear the filter; a deliberate clear occurs
+                // outside the guarded collection reconciliation below.
+                if (_isUpdatingQueryLogClientOptions && value.Length == 0 &&
+                    _selectedQueryLogClientIdentity.Length > 0)
+                    return;
+                if (!SetProperty(ref _selectedQueryLogClientIdentity, value)) return;
                 QueryLogView.Refresh();
             }
         }
@@ -352,10 +358,7 @@ namespace RouterPilot.ViewModels
         {
             QueryLogSearch = string.Empty;
             QueryLogDomainFilter = domain?.Trim() ?? string.Empty;
-            QueryLogClientAddressFilter = clientAddress?.Trim() ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(clientAddress) && !QueryLogClientOptions.Contains("Selected device", StringComparer.OrdinalIgnoreCase))
-                QueryLogClientOptions.Add("Selected device");
-            SelectedQueryLogClient = string.IsNullOrWhiteSpace(clientAddress) ? "All clients" : "Selected device";
+            SelectedQueryLogClientIdentity = clientAddress ?? string.Empty;
             QueryLogResultFilter = "All results";
             ShowQueryDetails(null);
         }
@@ -609,10 +612,10 @@ namespace RouterPilot.ViewModels
                 _policyCache.Clear();
                 _policyChecksInFlight.Clear();
                 QueryLogEntries.Clear();
+                _queryLogRequestVersion++;
                 QueryLogClientOptions.Clear();
-                QueryLogClientOptions.Add("All clients");
-                SelectedQueryLogClient = "All clients";
-                QueryLogClientAddressFilter = string.Empty;
+                QueryLogClientOptions.Add(new QueryLogClientFilterOption(string.Empty, "All clients"));
+                SelectedQueryLogClientIdentity = string.Empty;
                 ShowQueryDetails(null);
             }
             _timer.Start();
@@ -887,12 +890,18 @@ namespace RouterPilot.ViewModels
             }
 
             CancellationToken token = refreshToken ?? _activationCancellation?.Token ?? _disposalCancellation.Token;
+            string profileId = _activeRouter.CurrentProfileId;
+            long contextVersion = _activeRouter.Version;
+            long requestVersion = ++_queryLogRequestVersion;
             try
             {
                 RouterManager router =
                     await _routerManagerProvider.GetRouterManagerAsync(token);
                 IReadOnlyList<QueryLogEntry> entries = await router.GetQueryLogAsync();
                 token.ThrowIfCancellationRequested();
+                if (_disposed || requestVersion != _queryLogRequestVersion ||
+                    profileId != _activeRouter.CurrentProfileId || contextVersion != _activeRouter.Version)
+                    return;
                 ApplyQueryLog(entries);
                 if (showMessage) Message = "Recent DNS activity refreshed.";
             }
@@ -925,17 +934,7 @@ namespace RouterPilot.ViewModels
             while (QueryLogEntries.Count > 200)
                 QueryLogEntries.RemoveAt(QueryLogEntries.Count - 1);
 
-            QueryLogClientOptions.Clear();
-            QueryLogClientOptions.Add("All clients");
-            foreach (string client in QueryLogEntries.Select(GetQueryLogClientLabel)
-                         .Where(label => !string.IsNullOrWhiteSpace(label))
-                         .Distinct(StringComparer.OrdinalIgnoreCase)
-                         .OrderBy(label => label, StringComparer.OrdinalIgnoreCase))
-                QueryLogClientOptions.Add(client);
-            if (!string.IsNullOrWhiteSpace(QueryLogClientAddressFilter))
-                QueryLogClientOptions.Add("Selected device");
-            if (SelectedQueryLogClient != "Selected device" && !QueryLogClientOptions.Contains(SelectedQueryLogClient, StringComparer.OrdinalIgnoreCase))
-                SelectedQueryLogClient = "All clients";
+            RebuildQueryLogClientOptions();
 
             QueryLogView.Refresh();
             QueryLogStatus = QueryLogEntries.Count == 0
@@ -955,13 +954,7 @@ namespace RouterPilot.ViewModels
             if (QueryLogResultFilter == "Allowed" && !entry.IsAllowed) return false;
             if (QueryLogResultFilter == "Error" && !entry.IsError) return false;
             if (QueryLogResultFilter == "Unknown" && entry.Status != "Unknown") return false;
-            if (!string.Equals(SelectedQueryLogClient, "All clients", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(GetQueryLogClientLabel(entry), SelectedQueryLogClient, StringComparison.OrdinalIgnoreCase) &&
-                !(SelectedQueryLogClient == "Selected device" && !string.IsNullOrWhiteSpace(QueryLogClientAddressFilter) &&
-                  string.Equals(ClientIdentity.NormalizeEndpoint(entry.ClientAddress), QueryLogClientAddressFilter, StringComparison.OrdinalIgnoreCase))) return false;
-
-            if (!string.IsNullOrWhiteSpace(QueryLogClientAddressFilter) &&
-                !string.Equals(ClientIdentity.NormalizeEndpoint(entry.ClientAddress), QueryLogClientAddressFilter, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!MatchesQueryLogClientIdentity(entry, SelectedQueryLogClientIdentity)) return false;
 
             string domainFilter = QueryLogDomainFilter.Trim();
             if (domainFilter.Length > 0 && !entry.Domain.Contains(domainFilter, StringComparison.OrdinalIgnoreCase)) return false;
@@ -981,6 +974,64 @@ namespace RouterPilot.ViewModels
             !string.IsNullOrWhiteSpace(entry.ClientName) ? entry.ClientName :
             !string.IsNullOrWhiteSpace(entry.Client) ? entry.Client :
             !string.IsNullOrWhiteSpace(entry.ClientAddress) ? entry.ClientAddress : "Unidentified client";
+
+        public static bool MatchesQueryLogClientIdentity(QueryLogEntry entry, string? identity) =>
+            string.IsNullOrWhiteSpace(identity) || ClientIdentity.EndpointEquals(entry.ClientAddress, identity);
+
+        private void RebuildQueryLogClientOptions()
+        {
+            Dictionary<string, QueryLogClientFilterOption> existing = QueryLogClientOptions
+                .ToDictionary(option => option.Identity, StringComparer.OrdinalIgnoreCase);
+            var desired = new List<QueryLogClientFilterOption>
+            {
+                existing.TryGetValue(string.Empty, out QueryLogClientFilterOption? all)
+                    ? all : new QueryLogClientFilterOption(string.Empty, "All clients")
+            };
+            foreach (IGrouping<string, QueryLogEntry> group in QueryLogEntries
+                         .Where(entry => !string.IsNullOrWhiteSpace(ClientIdentity.NormalizeEndpoint(entry.ClientAddress)))
+                         .GroupBy(entry => ClientIdentity.NormalizeEndpoint(entry.ClientAddress), StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(group => GetQueryLogClientLabel(group.First()), StringComparer.OrdinalIgnoreCase))
+            {
+                string identity = group.Key;
+                string label = GetQueryLogClientLabel(group.First());
+                if (QueryLogEntries.Count(entry => string.Equals(GetQueryLogClientLabel(entry), label, StringComparison.OrdinalIgnoreCase)) > group.Count())
+                    label = $"{label} ({identity})";
+                desired.Add(existing.TryGetValue(identity, out QueryLogClientFilterOption? option)
+                    ? option : new QueryLogClientFilterOption(identity, label));
+            }
+            if (!string.IsNullOrWhiteSpace(SelectedQueryLogClientIdentity) &&
+                desired.All(option => !ClientIdentity.EndpointEquals(option.Identity, SelectedQueryLogClientIdentity)))
+                desired.Add(new QueryLogClientFilterOption(SelectedQueryLogClientIdentity, "Selected device"));
+
+            // Do not Clear() this collection: clearing an ItemsSource can make
+            // WPF push an empty SelectedValue back through the binding before
+            // the selected endpoint is re-added.
+            _isUpdatingQueryLogClientOptions = true;
+            try
+            {
+                HashSet<string> desiredIdentities = desired
+                    .Select(option => option.Identity)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                for (int index = QueryLogClientOptions.Count - 1; index >= 0; index--)
+                {
+                    if (!desiredIdentities.Contains(QueryLogClientOptions[index].Identity))
+                        QueryLogClientOptions.RemoveAt(index);
+                }
+                for (int index = 0; index < desired.Count; index++)
+                {
+                    QueryLogClientFilterOption option = desired[index];
+                    int currentIndex = QueryLogClientOptions
+                        .Select((candidate, candidateIndex) => new { candidate, candidateIndex })
+                        .FirstOrDefault(item => string.Equals(item.candidate.Identity, option.Identity, StringComparison.OrdinalIgnoreCase))
+                        ?.candidateIndex ?? -1;
+                    if (currentIndex < 0)
+                        QueryLogClientOptions.Insert(index, option);
+                    else if (currentIndex != index)
+                        QueryLogClientOptions.Move(currentIndex, index);
+                }
+            }
+            finally { _isUpdatingQueryLogClientOptions = false; }
+        }
 
         private void DisplayNames_Changed(object? sender, EventArgs e)
         {

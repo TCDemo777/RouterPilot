@@ -1061,7 +1061,7 @@
                     <Grid><Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Most active clients"/>
                         <ItemsControl Grid.Row="1" ItemsSource="{Binding TopClientsPreview, Mode=OneWay}">
-                            <ItemsControl.ItemTemplate><DataTemplate><Button Height="29" Padding="4,2" Margin="0,0,0,3" HorizontalContentAlignment="Stretch" Style="{StaticResource Protection.InsightRow}" Tag="{Binding Name, Mode=OneWay}" Click="ViewInsightsDomainActivity_Click" ToolTip="{Binding Name, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate><DataTemplate><Button Height="29" Padding="4,2" Margin="0,0,0,3" HorizontalContentAlignment="Stretch" Style="{StaticResource Protection.InsightRow}" Tag="{Binding Mode=OneWay}" Click="ViewInsightsClientActivity_Click" ToolTip="{Binding Name, Mode=OneWay}">
                                 <Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="3"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName, Mode=OneWay}"/><TextBlock Grid.Column="1" Margin="8,0,2,0" VerticalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="{Binding Count, Mode=OneWay, StringFormat={}{0:N0}}"/>
                                     <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="2" Minimum="0" Value="{Binding Count, Mode=OneWay}" Maximum="{Binding DataContext.TopClientsPreview[0].Count, RelativeSource={RelativeSource AncestorType=ItemsControl}, Mode=OneWay}" Foreground="{DynamicResource Brush.TextSecondary}" Background="{DynamicResource Brush.SurfaceMuted}" BorderThickness="0" IsHitTestVisible="False"/>
@@ -1113,18 +1113,38 @@
                             <ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" Style="{StaticResource Protection.Input}"
-                                 Text="{Binding QueryLogSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Search domains, clients or result" AutomationProperties.Name="Search DNS query log"/>
-                        <TextBox Grid.Column="2" Style="{StaticResource Protection.Input}"
-                                 Text="{Binding QueryLogDomainFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Filter by domain" AutomationProperties.Name="Filter DNS queries by domain"/>
-                        <ComboBox Grid.Column="4" ItemsSource="{Binding QueryLogClientOptions, Mode=OneWay}"
-                                  SelectedItem="{Binding SelectedQueryLogClient, Mode=TwoWay}"
+                        <Grid Grid.Column="0">
+                            <TextBox x:Name="QueryLogSearchBox" Style="{StaticResource Protection.Input}" Padding="36,6,10,6"
+                                     Text="{Binding QueryLogSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search domains, clients or result" AutomationProperties.Name="Search DNS query log"/>
+                            <TextBlock Style="{StaticResource Search.Icon}"/>
+                            <TextBlock Margin="36,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" Text="Search DNS queries">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=QueryLogSearchBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=QueryLogSearchBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <Grid Grid.Column="2">
+                            <TextBox x:Name="QueryLogDomainFilterBox" Style="{StaticResource Protection.Input}"
+                                     Text="{Binding QueryLogDomainFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Filter by domain" AutomationProperties.Name="Filter DNS queries by domain"/>
+                            <TextBlock Margin="10,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" Text="Domain filter">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text, ElementName=QueryLogDomainFilterBox}" Value=""/><Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=QueryLogDomainFilterBox}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <ComboBox Grid.Column="4" Height="36" ItemsSource="{Binding QueryLogClientOptions, Mode=OneWay}"
+                                  SelectedValuePath="Identity"
+                                  SelectedValue="{Binding SelectedQueryLogClientIdentity, Mode=TwoWay}"
                                   Style="{StaticResource RouterPilot.ComboBox}"
                                   ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
-                                  AutomationProperties.Name="Filter DNS queries by client"/>
-                        <ComboBox Grid.Column="6" SelectedValue="{Binding QueryLogResultFilter, Mode=TwoWay}"
+                                  AutomationProperties.Name="Filter DNS queries by client">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <ComboBox Grid.Column="6" Height="36" SelectedValue="{Binding QueryLogResultFilter, Mode=TwoWay}"
                                   SelectedValuePath="Content" Style="{StaticResource RouterPilot.ComboBox}"
                                   ItemContainerStyle="{StaticResource RouterPilot.ComboBoxItem}"
                                   AutomationProperties.Name="Filter DNS query result">

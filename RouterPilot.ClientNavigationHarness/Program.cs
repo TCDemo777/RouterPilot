@@ -9,7 +9,12 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Drawing;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using ZXing.Windows.Compatibility;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 using RouterPilot.Models;
 using RouterPilot.Presentation;
 using RouterPilot.Services;
@@ -20,6 +25,41 @@ static void Require(bool condition, string message)
     if (!condition)
         throw new InvalidOperationException(message);
 }
+
+// Query Log client filtering must use the AdGuard endpoint, never a friendly
+// label. These calls exercise the same predicate used by the production view.
+var duplicateNameOne = new QueryLogEntry { ClientName = "Kitchen speaker", ClientAddress = "192.0.2.40" };
+var duplicateNameTwo = new QueryLogEntry { ClientName = "Kitchen speaker", ClientAddress = "192.0.2.41" };
+Require(ProtectionViewModel.MatchesQueryLogClientIdentity(duplicateNameOne, "192.0.2.40") &&
+        !ProtectionViewModel.MatchesQueryLogClientIdentity(duplicateNameTwo, "192.0.2.40"),
+    "Query Log selection does not leak history between duplicate friendly names");
+Require(ProtectionViewModel.MatchesQueryLogClientIdentity(
+            new QueryLogEntry { ClientAddress = "[2001:db8::40]:53" }, "2001:db8::40") &&
+        ProtectionViewModel.MatchesQueryLogClientIdentity(
+            new QueryLogEntry { ClientAddress = "192.0.2.40:53" }, "192.0.2.40"),
+    "Query Log filtering normalizes IPv4 and IPv6 endpoints");
+Require(ProtectionViewModel.MatchesQueryLogClientIdentity(duplicateNameTwo, string.Empty),
+    "Clearing the Query Log client filter returns all clients");
+string protectionViewModelSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "ViewModels", "ProtectionViewModel.cs"));
+string protectionViewXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ProtectionView.xaml"));
+string protectionViewCodeBehind = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "ProtectionView.xaml.cs"));
+Require(protectionViewModelSource.Contains("SelectedQueryLogClientIdentity", StringComparison.Ordinal) &&
+        protectionViewModelSource.Contains("requestVersion != _queryLogRequestVersion", StringComparison.Ordinal) &&
+        protectionViewXaml.Contains("SelectedValuePath=\"Identity\"", StringComparison.Ordinal) &&
+        protectionViewXaml.Contains("<ComboBox.ItemTemplate>", StringComparison.Ordinal) &&
+        protectionViewXaml.Contains("Click=\"ViewInsightsClientActivity_Click\"", StringComparison.Ordinal),
+    "production navigation, SelectedValue binding, and stale-query safeguards are wired to endpoint identities");
+int topClientsOffset = protectionViewXaml.IndexOf("ItemsSource=\"{Binding TopClientsPreview", StringComparison.Ordinal);
+int topDomainsOffset = protectionViewXaml.IndexOf("ItemsSource=\"{Binding TopQueriedDomainsPreview", StringComparison.Ordinal);
+int topClientsEnd = protectionViewXaml.IndexOf("TopClientsEmptyText", topClientsOffset, StringComparison.Ordinal);
+int topDomainsEnd = protectionViewXaml.IndexOf("TopQueriedDomainsEmptyText", topDomainsOffset, StringComparison.Ordinal);
+Require(topClientsOffset >= 0 && topDomainsOffset >= 0 &&
+        topClientsEnd > topClientsOffset && topDomainsEnd > topDomainsOffset &&
+        protectionViewXaml.IndexOf("Tag=\"{Binding Mode=OneWay}\" Click=\"ViewInsightsClientActivity_Click\"", topClientsOffset, StringComparison.Ordinal) is int topClientsRoute && topClientsRoute >= topClientsOffset && topClientsRoute < topClientsEnd &&
+        protectionViewXaml.IndexOf("Tag=\"{Binding Name, Mode=OneWay}\" Click=\"ViewInsightsDomainActivity_Click\"", topDomainsOffset, StringComparison.Ordinal) is int topDomainsRoute && topDomainsRoute >= topDomainsOffset && topDomainsRoute < topDomainsEnd &&
+        protectionViewCodeBehind.Contains("ApplyQueryLogNavigation(clientAddress: client.Address)", StringComparison.Ordinal),
+    "Most Active Clients uses the endpoint-selection route and does not populate the domain filter");
+WpfQueryLogSelectionFixture.Verify();
 
 using (JsonDocument configFixture = JsonDocument.Parse("""
     {"result":{"res":[{"device":"radio0","band":"2.4GHz","channel":"auto","htmode":"HE20","txpower":"20","hwmode":"11ax","channels":[{"channel":1},{"channel":6}],"htmodes":["HE20","HE40"],"hwmodes":["11ax"],"ifaces":[{"name":"default_radio0","ssid":"Fixture WiFi","enabled":true,"guest":false,"iot":false,"encryption":"psk2","hidden":false,"key":"fixture-secret-that-must-not-escape","random_bssid":true,"init":true}]}]}}
@@ -1719,4 +1759,77 @@ sealed class HarnessMdnsIdentityService : IMdnsIdentityService
 {
     public Task<string?> ResolveHostnameAsync(string ipAddress, CancellationToken cancellationToken = default) =>
         Task.FromResult<string?>(null);
+}
+
+static class WpfQueryLogSelectionFixture
+{
+    public static void Verify()
+    {
+        Exception? failure = null;
+        Thread thread = new(() =>
+        {
+            try
+            {
+                var model = new SelectionModel { Identity = "192.0.2.40" };
+                var options = new ObservableCollection<QueryLogClientFilterOption>
+                {
+                    new(string.Empty, "All clients"),
+                    new("192.0.2.40", "Kitchen speaker"),
+                    new("192.0.2.41", "Kitchen speaker (192.0.2.41)")
+                };
+                var displayTemplate = new DataTemplate();
+                var displayText = new FrameworkElementFactory(typeof(TextBlock));
+                displayText.SetBinding(TextBlock.TextProperty, new Binding(nameof(QueryLogClientFilterOption.DisplayName)));
+                displayTemplate.VisualTree = displayText;
+                var combo = new ComboBox
+                {
+                    ItemsSource = options,
+                    SelectedValuePath = "Identity",
+                    ItemTemplate = displayTemplate,
+                    DataContext = model
+                };
+                BindingOperations.SetBinding(combo, ComboBox.SelectedValueProperty,
+                    new Binding(nameof(SelectionModel.Identity)) { Mode = BindingMode.TwoWay });
+                combo.ApplyTemplate();
+                combo.UpdateLayout();
+                Assert((string?)combo.SelectedValue == "192.0.2.40", "WPF Query Log fixture selects the requested endpoint");
+                Assert(options[1].DisplayName == "Kitchen speaker" && combo.ItemTemplate is not null,
+                    "WPF Query Log item template renders DisplayName instead of the option type");
+
+                // This is the production reconciliation shape: retain the
+                // selected endpoint, remove stale options, then insert/move.
+                for (int cycle = 0; cycle < 10; cycle++)
+                {
+                    options.RemoveAt(2);
+                    options.Move(1, 0);
+                    options.Move(0, 1);
+                    options.Add(new QueryLogClientFilterOption("192.0.2.41", "Kitchen speaker (192.0.2.41)"));
+                    combo.UpdateLayout();
+                    Assert(model.Identity == "192.0.2.40" && (string?)combo.SelectedValue == "192.0.2.40",
+                        "WPF Query Log SelectedValue survives a client-option refresh");
+                }
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null) throw new InvalidOperationException("WPF Query Log selection fixture failed.", failure);
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class SelectionModel : INotifyPropertyChanged
+    {
+        private string _identity = string.Empty;
+        public string Identity
+        {
+            get => _identity;
+            set { if (_identity == value) return; _identity = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Identity))); }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
 }

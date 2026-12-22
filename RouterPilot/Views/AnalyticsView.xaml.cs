@@ -67,7 +67,9 @@ namespace RouterPilot.Views
                 // Both tabs share one idempotent provider and view model. Only the
                 // Applications tab owns the bounded access-state load lifecycle.
                 await _dataStatistics.EnsureLoadedAsync();
-                if (AnalyticsTabs.SelectedIndex != 2)
+                if (AnalyticsTabs.SelectedIndex == 2)
+                    await _dataStatistics.RefreshApplicationAccessStatesOnActivationAsync();
+                else
                     _dataStatistics.CancelApplicationAccessStateLoad();
             }
             else

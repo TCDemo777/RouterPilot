@@ -216,11 +216,13 @@ public sealed class DataStatisticsService
 
     /// <summary>
     /// Reads only the authoritative application policy field through the existing detail RPC.
-    /// Requests are deduplicated, cached and limited for the explicit access-state load action.
+    /// Requests are deduplicated and limited. Explicit access-state synchronisation can bypass
+    /// the short-lived presentation cache so the router remains authoritative.
     /// </summary>
     public Task<ApplicationProtectionStateReadResult> ReadApplicationProtectionStateAsync(
         string applicationId, string applicationName, CancellationToken cancellationToken = default,
-        DataStatisticsContextStamp? expectedContext = null, bool publishStateChange = true)
+        DataStatisticsContextStamp? expectedContext = null, bool publishStateChange = true,
+        bool forceAuthoritativeRead = false)
     {
         if (string.IsNullOrWhiteSpace(applicationId) || string.IsNullOrWhiteSpace(applicationName))
             return Task.FromResult(new ApplicationProtectionStateReadResult
@@ -235,7 +237,8 @@ public sealed class DataStatisticsService
                 Availability = ApplicationProtectionStateAvailability.Unavailable
             });
         string key = ProtectionStateKey(context, applicationName);
-        if (_protectionStateCache.TryGetValue(key, out ProtectionStateCacheEntry? cached) &&
+        if (!forceAuthoritativeRead &&
+            _protectionStateCache.TryGetValue(key, out ProtectionStateCacheEntry? cached) &&
             cached.ExpiresAtUtc > DateTimeOffset.UtcNow)
         {
             return Task.FromResult(new ApplicationProtectionStateReadResult

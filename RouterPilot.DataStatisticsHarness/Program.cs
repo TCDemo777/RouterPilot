@@ -333,9 +333,27 @@ static async Task RunApplicationStateCacheFixturesAsync()
         "Bounded policy reads return the authoritative application_block state.");
     Require(factory.OpenCount == 1 && client.ReadCount == 1 && stateEvents == 1,
         "Concurrent and subsequent state requests share one cached detail read and one state notification.");
+    client.SetExternalPolicy(false);
+    ApplicationProtectionStateReadResult externallyChanged = await service.ReadApplicationProtectionStateAsync(
+        "cache-id", "cached-app", forceAuthoritativeRead: true);
+    ApplicationProtectionStateReadResult externallyChangedCached = await service.ReadApplicationProtectionStateAsync(
+        "cache-id", "cached-app");
+    Require(externallyChanged.IsBlocked == false && externallyChangedCached.IsBlocked == false &&
+            client.ReadCount == 2 && client.DispatchCount == 0,
+        "An authoritative access-state refresh observes a router-side policy change without dispatching a write.");
+    for (int cycle = 0; cycle < 10; cycle++)
+    {
+        client.SetExternalPolicy(cycle % 2 == 0);
+        ApplicationProtectionStateReadResult refreshed = await service.ReadApplicationProtectionStateAsync(
+            "cache-id", "cached-app", forceAuthoritativeRead: true);
+        Require(refreshed.IsBlocked == (cycle % 2 == 0),
+            "Repeated authoritative refreshes retain the current router policy state.");
+    }
+    Require(client.DispatchCount == 0,
+        "Repeated authoritative refreshes never perform an unintended router configuration write.");
     context.Switch("router-cache-new");
     await service.ReadApplicationProtectionStateAsync("cache-id", "cached-app");
-    Require(factory.OpenCount == 2 && client.ReadCount == 2,
+    Require(factory.OpenCount == 13 && client.ReadCount == 13,
         "Cached application policy does not cross a router-context change.");
     DataStatisticsContextStamp staleContext = new("router-cache", 5);
     ApplicationProtectionStateReadResult staleRead = await service.ReadApplicationProtectionStateAsync(
@@ -344,7 +362,7 @@ static async Task RunApplicationStateCacheFixturesAsync()
         "cache-id", "cached-app", false, true, expectedContext: staleContext);
     Require(staleRead.Availability == ApplicationProtectionStateAvailability.Unavailable &&
             staleMutation.Availability == ApplicationProtectionMutationAvailability.ContextChanged &&
-            factory.OpenCount == 2 && client.DispatchCount == 0,
+            factory.OpenCount == 13 && client.DispatchCount == 0,
         "Stale view context is rejected before any application RPC or mutation dispatch.");
 
     var unknownClient = new FakeApplicationTrafficControlClient(new ApplicationTrafficDetail
@@ -598,10 +616,16 @@ static async Task RunReadSeamFixturesAsync()
         !analyticsView.Contains("Loaded=\"TopApplicationRow_Loaded\"", StringComparison.Ordinal) &&
         analyticsView.Contains("Click=\"LoadApplicationAccessStates_Click\"", StringComparison.Ordinal) &&
         viewModelSource.Contains("MaxDegreeOfParallelism = 3", StringComparison.Ordinal) &&
+        viewModelSource.Contains("forceAuthoritativeRead", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("CancelApplicationAccessStateLoad()", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("RefreshApplicationAccessStatesOnActivationAsync()", StringComparison.Ordinal) &&
         analyticsView.Contains("IsBlockedApplicationFilterSelected", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("ApplicationFilter_Checked", StringComparison.Ordinal),
-        "The virtualized Analytics rows do not retrieve access state on realization; explicit loading is bounded and filters remain bound.");
+        "Applications activation performs one bounded authoritative access-state synchronisation; virtualized rows do not initiate per-row reads and filters remain bound.");
+    Require(analyticsView.Contains("Text=\"{Binding ApplicationAccessSummary}\"", StringComparison.Ordinal) &&
+        !analyticsView.Contains("ApplicationAccessCoverageDisplay", StringComparison.Ordinal) &&
+        !analyticsView.Contains("Text=\"APPLICATION\"", StringComparison.Ordinal),
+        "Applications uses one dynamic access summary and one aligned DataGrid header row.");
 
     Console.WriteLine("Data Statistics read seam fixtures passed.");
 }
@@ -936,6 +960,12 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                     "The Applications subtab is separate from Data Statistics while sharing the same view model.");
                 Require(applicationGrid.Columns.LastOrDefault()?.Header?.ToString() == "Access",
                     "The compact application table places the access control at the right edge.");
+                Require(applicationGrid.Columns.Select(column => column.Header?.ToString()).SequenceEqual(
+                        ["Application", "Download", "Upload", "Total", "Packets", "Access"]),
+                    "The actual WPF Applications table has one aligned six-column header row.");
+                Require(WpfHarnessHelpers.FindVisualChildren<TextBlock>(analyticsView)
+                        .Any(text => text.Text.StartsWith("Access states:", StringComparison.Ordinal)),
+                    "The actual WPF Applications view presents one concise dynamic access-state summary.");
                 Require(distributionChart is not null && viewModel.ApplicationDistributionSeries.Length > 0 && viewModel.ApplicationDistribution.Count > 0 &&
                         BindingOperations.GetBinding(distributionChart, LiveChartsCore.SkiaSharpView.WPF.PieChart.SeriesProperty)?.Path.Path == "ApplicationDistributionSeries",
                     "The Applications subtab retains the interactive doughnut distribution chart and its populated series.");
@@ -1169,11 +1199,15 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                 }
                 if (!began)
                 {
+                    if (!viewModel.IsLoadingApplicationAccessStates)
+                    {
+                        Require(beats < 40,
+                            "Applications activation starts the bounded authoritative access-state synchronisation.");
+                        return;
+                    }
                     began = true;
-                    Require(client.ReadCount == 0, "Virtualized DataGrid row realization must not start access-state RPCs.");
-                    Button loadButton = WpfHarnessHelpers.FindVisualChildren<Button>(analyticsView)
-                        .First(button => BindingOperations.GetBinding(button, ContentControl.ContentProperty)?.Path.Path == "ApplicationAccessStateActionText");
-                    loadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Require(client.ReadCount > 0,
+                        "Applications activation starts router policy reads; virtualized DataGrid row realization does not own that lifecycle.");
                 }
                 if (began && !statsRefreshStarted && viewModel.IsLoadingApplicationAccessStates)
                 {
@@ -1658,6 +1692,13 @@ sealed class FakeApplicationTrafficControlClient(ApplicationTrafficDetail initia
         OnWrite?.Invoke();
         return Task.CompletedTask;
     }
+
+    public void SetExternalPolicy(bool blocked) => Current = new ApplicationTrafficDetail
+    {
+        ApplicationId = Current.ApplicationId,
+        ApplicationName = Current.ApplicationName,
+        IsBlocked = blocked
+    };
 }
 
 sealed class FakeRouterProfileService : IRouterProfileService

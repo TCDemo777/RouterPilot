@@ -134,15 +134,19 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     public string AllowedApplicationsDisplay => SummarizeApplications(AllApplications).Allowed.ToString("N0");
     public string BlockedApplicationsDisplay => SummarizeApplications(AllApplications).Blocked.ToString("N0");
     public string UnknownApplicationsDisplay => SummarizeApplications(AllApplications).Unknown.ToString("N0");
-    public string ApplicationAccessCoverageDisplay
+    public string ApplicationAccessSummary
     {
         get
         {
-            int resolved = AllApplications.Count(row => row.ProtectionStateAvailability is
-                ApplicationProtectionStateAvailability.Available or ApplicationProtectionStateAvailability.Unavailable);
-            return resolved < AllApplications.Count
-                ? $"Access state verified for {resolved:N0} of {AllApplications.Count:N0}; counts are partial."
-                : $"Access state checked for {resolved:N0} of {AllApplications.Count:N0}; Unknown means unavailable.";
+            int total = AllApplications.Count;
+            if (total == 0)
+                return "Access states: no applications available";
+
+            int verified = AllApplications.Count(row =>
+                row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Available && row.IsBlocked.HasValue);
+            int unavailable = AllApplications.Count(row =>
+                row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Unavailable);
+            return $"Access states: {verified:N0} of {total:N0} verified · {unavailable:N0} unavailable";
         }
     }
     public string AllApplicationsEmptyText => AllApplications.Count == 0
@@ -683,7 +687,11 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
     }
 
-    public async Task LoadApplicationAccessStatesAsync()
+    /// <summary>
+    /// Synchronises the table's access policies from the active router. This is an
+    /// explicit read-only operation: it never applies UI state back to the router.
+    /// </summary>
+    public async Task LoadApplicationAccessStatesAsync(bool forceAuthoritativeRead = true)
     {
         if (IsLoadingApplicationAccessStates)
         {
@@ -743,7 +751,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                     try
                     {
                         result = await _dataStatisticsService.ReadApplicationProtectionStateAsync(
-                            app.ApplicationId, app.ApplicationName, requestTimeout.Token, context, publishStateChange: true)
+                            app.ApplicationId, app.ApplicationName, requestTimeout.Token, context, publishStateChange: true,
+                            forceAuthoritativeRead: forceAuthoritativeRead)
                             .ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -818,6 +827,13 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     }
 
     public void CancelApplicationAccessStateLoad() => _applicationStateLoadCancellation?.Cancel();
+
+    /// <summary>
+    /// Refreshes access policy only on an actual Applications-view activation. There
+    /// is intentionally no independent timer or background polling loop.
+    /// </summary>
+    public Task RefreshApplicationAccessStatesOnActivationAsync() =>
+        IsLoadingApplicationAccessStates ? Task.CompletedTask : LoadApplicationAccessStatesAsync(forceAuthoritativeRead: true);
 
     private bool HasKnownProtectionState(string applicationName) =>
         AllApplications.Any(row => ApplicationProtectionIdentity.MatchesName(row.ApplicationName, applicationName) && row.IsBlocked.HasValue) ||
@@ -1347,7 +1363,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         OnPropertyChanged(nameof(AllowedApplicationsDisplay));
         OnPropertyChanged(nameof(BlockedApplicationsDisplay));
         OnPropertyChanged(nameof(UnknownApplicationsDisplay));
-        OnPropertyChanged(nameof(ApplicationAccessCoverageDisplay));
+        OnPropertyChanged(nameof(ApplicationAccessSummary));
         OnPropertyChanged(nameof(HasFullTablePeriodWarning));
         OnPropertyChanged(nameof(HasApplicationSearch));
         OnPropertyChanged(nameof(AllApplicationsEmptyText));

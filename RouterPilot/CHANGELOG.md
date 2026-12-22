@@ -6,6 +6,7 @@
 - Improves decorative rendering lifecycle, interaction pass-through, resource cleanup and bounded animation performance.
 - Refines decorative rendering with varied vector shapes, particle limits and gradual visual transitions.
 - Corrects Analytics Applications chart rendering: responsive plot height, bounded major ticks, theme-aware legend/axis/tooltip paints and subtle major gridlines now prevent the compressed, unreadable traffic plot while preserving reporting data and periods.
+- Corrects Applications access-state synchronisation: explicit and view-activation checks now read the active router's current policy instead of reusing a previously verified presentation-cache entry. The bounded, read-only synchronisation preserves profile/revision safeguards and never writes policies automatically. The table now has one aligned header row and one concise verified/unavailable status line. Data Statistics regression coverage includes external policy changes, ten consecutive authoritative refreshes and no-write verification.
 - Suspends v3.0.6 publication pending owner review of two community-reported firmware defects.
 - Prevents a numerically newer public-catalog release from being recommended across a confirmed firmware branch. RouterPilot now requires matching explicit branch metadata and reports an unconfirmed branch instead of making an unverified recommendation.
 - Excludes partner firmware images from generic model recommendations and retains the router's own read-only firmware response as the primary source.

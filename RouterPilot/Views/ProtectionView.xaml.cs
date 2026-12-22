@@ -202,6 +202,13 @@ namespace RouterPilot.Views
             ProtectionTabs.SelectedIndex = 1;
         }
 
+        private void ViewInsightsClientActivity_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: AdGuardRankedItem client }) return;
+            _viewModel.ApplyQueryLogNavigation(clientAddress: client.Address);
+            ProtectionTabs.SelectedIndex = 1;
+        }
+
         private async void QueryLogGrid_LoadingRow(object sender, DataGridRowEventArgs e)
         {
             if (e.Row.Item is QueryLogEntry entry)

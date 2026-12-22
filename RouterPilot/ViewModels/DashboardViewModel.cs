@@ -2349,14 +2349,16 @@ namespace RouterPilot.ViewModels
                     TopClients,
                     snapshot
                         .Where(entry =>
-                            !string.IsNullOrWhiteSpace(entry.Client))
+                            !string.IsNullOrWhiteSpace(ClientIdentity.NormalizeEndpoint(entry.ClientAddress)))
                         .GroupBy(
-                            entry => entry.Client,
+                            entry => ClientIdentity.NormalizeEndpoint(entry.ClientAddress),
                             StringComparer.OrdinalIgnoreCase)
                         .Select(group =>
                             new
                             {
-                                Name = group.Key,
+                                // Preserve the query-log endpoint in the rank
+                                // item. A friendly name is only display data.
+                                Name = $"{(!string.IsNullOrWhiteSpace(group.First().ClientName) ? group.First().ClientName : group.First().Client)} ({group.Key})",
                                 Count = group.Count()
                             })
                         .OrderByDescending(item => item.Count)
