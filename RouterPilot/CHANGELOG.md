@@ -1,5 +1,11 @@
 # RouterPilot Changelog
 
+## Release preparation — v3.0.7 — The Christmas Special — 2026-12-23
+
+- The release review covers changes since the v3.0.6 tag, including Router & System navigation and presentation, Applications Analytics and preloading, external AdGuard Home support, updater channel safeguards, Query Log filtering, package responsiveness and profile isolation.
+- The owner has manually confirmed the Applications navigation crash no longer reproduces with background population. Temporary crash-trace code has been removed after that confirmation.
+- Release-wide harnesses, clean Release, installer, portable package and checksum verification are being rerun against the v3.0.7 source. Tagging, pushing and publishing remain subject to final owner approval.
+
 ## Development validation — Analytics Applications background preload — 2026-12-23
 
 - The Data Statistics singleton now starts a one-shot Applications preload after the initial dashboard refresh confirms the active router connection, and after a selected router profile reconnects. It retrieves the router-reported application period, statistics, historical chart data, inventory and authoritative access states through the existing services; it does not set the reporting period or add a timer.
@@ -7,15 +13,15 @@
 - Preload is skipped while the Applications PassLock area requires unlock, cancelled on lock/profile change/application exit, and guarded by active router context before publication. A stale profile cannot publish into the new profile. The existing per-request concurrency limit remains three.
 - Access-state results now publish as one UI-dispatcher batch after concurrent reads complete, so completion is not reported while the rows still show transient Checking states. Re-entry reuses a fresh result for five minutes; explicit refresh and changed inventory still request current data.
 - Data Statistics WPF regression coverage passed for unload during active preload, continued population, reuse after re-entry without duplicate reads, PassLock blocking, profile cancellation and reloading the next profile. The fixture reported 92 synthetic applications, 67 dispatcher beats and a 329 ms maximum heartbeat gap; these timings are synthetic and variable, not a live-router startup measurement. PassLock passed 529 checks.
-- Visual Studio Debug rebuilt from the latest source with 0 warnings and 0 errors. After normal closure of the previous instance, the canonical `Start-RouterPilotDevelopment.ps1` rebuilt the final source with 0 warnings and 0 errors and verified `RouterPilot\\bin\\DevelopmentValidation\\RouterPilot.exe` (PID 24648, visible setup window). Saved router credentials were not decryptable in this local run, so no authenticated router preload was exercised. Owner Visual Studio runtime verification remains pending. The historical crash exception itself has not been captured, so this validates the lifecycle correction but does not establish a managed exception stack for the earlier crash.
-- Client Navigation could not rebuild while the verified DevelopmentValidation process held the shared output DLL; rerun after normal closure. `git diff --check` and quality gates passed, and XAML compilation passed in both latest Debug and final canonical DevelopmentValidation builds.
+- Debug and canonical DevelopmentValidation were previously built with zero warnings and errors. The owner has since manually confirmed the Applications navigation crash no longer reproduces. Release validation is being rerun after removal of the temporary crash instrumentation; local authenticated router testing is unavailable because the saved router credential could not be decrypted in this environment.
+- Client Navigation must be rerun after normal closure of the current DevelopmentValidation instance, which holds the shared output DLL.
 
 ## Development validation — Applications navigation during loading — 2026-12-23
 
-- Analytics tab activation awaited the shared initial statistics load inside a WPF `async void` SelectionChanged handler without a view-lifecycle token. Leaving during that await could let a stale continuation start access-state verification after the view had unloaded; a fast return could then see the old verification flag and skip a fresh load. Unexpected activation exceptions also had no view-specific diagnostic boundary.
-- Added per-activation cancellation and generation checks, scoped exception logging with stack traces, and linked cancellation for initial statistics/full-table retrieval. Leaving or relocking invalidates the activation before it can publish protected results. A quick return joins the canceled verification and starts one current run; canceled initial retrievals are marked unloaded so they can be retried.
+- The first lifecycle correction added activation-generation and cancellation checks. Further owner testing showed app-owned background preloading was needed so navigation could continue during population. The final implementation shares the preload across view activation and teardown, with router-profile and PassLock cancellation safeguards.
+- The owner subsequently confirmed that the crash no longer reproduces in Visual Studio while background population is active. The deterministic WPF fixture also exercises navigation away during delayed access-state reads and repeated tab switches.
 - The deterministic WPF Data Statistics fixture now uses delayed access-state reads and exercises Applications → another tab → Applications while loading, including profile changes and repeated tab switches. It passed with 92 application rows, no stuck loading states and at most three concurrent access-state reads. Other reviewed Loaded/async-void views have their own view-model exception handling, cancellation or deactivation paths; no related failure was reproduced in those code paths.
-- The local startup diagnostics contained no prior unhandled exception from the reported owner crash, and this synthetic fixture did not reproduce a process crash. The Analytics activation boundary now records any future exact exception and stack trace; authenticated live-router reproduction and owner acceptance remain pending.
+- The historical crash did not produce a managed stack trace in this environment. Temporary crash instrumentation was removed after the owner confirmed the correction.
 
 ## Development validation — Custom AdGuard Home endpoint support — 2026-12-23
 
@@ -57,14 +63,14 @@
 
 - Removed the Health and Snapshots entries from the Maintenance tab strip and removed their global-search results. Legacy search targets resolve to the remaining Maintenance overview instead of an invalid tab.
 - Health monitoring, warnings and notifications remain owned by the shared Network Health services and Dashboard. Snapshot services and firmware baseline/recovery paths remain intact; no user files were touched.
-- The Maintenance view now keeps the Health and user Snapshot sections collapsed. Backup & Recovery and Diagnostics & Admin remain on the existing Maintenance overview pending their next relocation stage.
+- Health and the user-facing Snapshot interface are retired from Maintenance. Shared Network Health and internal firmware snapshot/recovery services remain available. Backup & Recovery and Diagnostics & Admin are together in Router & System → Maintenance.
 
 ## Development validation — Applications chart tooltip refinement — 2026-12-22
 
 - Replaced the oversized default traffic-chart tooltip with a compact rounded LiveCharts tooltip using the active RouterPilot surface, text and border theme colours. It presents a timestamp, visible series with colour markers, sorted recorded usage, an unavailable-measurement count and the total of displayed nonzero measurements. Interpolated chart samples are resolved to their recorded endpoints and are not reported as measured traffic.
 - Added a snapped timestamp crosshair and hover-only scatter markers populated from exact recorded samples; markers clear when the pointer leaves and track the legend's series visibility. Tooltip placement uses LiveCharts boundary correction, and animations are disabled for lightweight pointer updates. Tooltip style follows theme changes; no router requests or new dependencies were added.
 - Data Statistics regression assertions cover the chart's custom tooltip, crosshair and empty hover-marker setup. Live pointer interaction, visual readability across Hour/Day/Week, and owner acceptance in both themes remain outstanding.
-- The active Visual Studio Debug instance held the standard Debug output files during validation. A clean no-apphost rebuild to a separate temporary output succeeded with zero warnings and errors; the canonical DevelopmentValidation procedure is still pending normal owner closure of the running instance.
+- This records an earlier validation attempt; later canonical and Debug builds superseded it. The owner approved the tooltip presentation.
 
 ## Development validation — Application chart correction and period API investigation — 2026-12-22
 
@@ -78,10 +84,10 @@
 - Confirmed the Packages UI stall was caused by publishing thousands of package models through individual dispatcher-bound `ObservableCollection.Add` notifications. Package parsing, dependency analysis and sorting remain off the dispatcher; publication now uses one bulk collection reset, summary counts use one pass, and the virtualized DataGrid is no longer inside an outer ScrollViewer.
 - The 10,000-record production-path fixture measured parser/model/sort at 81.3 ms, former per-item UI publication at 334.3 ms with 10,000 notifications, bulk publication at 2.2 ms with one notification, production response-to-publication at 2.4 ms, search/filter at 1.0 ms, virtualized DataGrid measure/layout at 62.5 ms, and maximum dispatcher heartbeat gap at 16.2 ms. These are deterministic harness measurements, not live-router measurements.
 - Removed the Applications doughnut and its redundant chart legend. The full-width, 320-DIP Top 10 application history chart now uses thin unfilled series, no point markers, shape-preserving interpolated display samples, gap preservation, a compact clickable legend, and a compact proportional bandwidth breakdown below it. Actual recorded measurements remain unchanged and tooltip values reference recorded measurements.
-- Hour/day/week application reporting selection remains pending verification of the post-selection read sequence and router-side setter semantics. No API fields were guessed or unsupported request made; the current router-provided period remains in use until the request contract is confirmed.
+- The owner later supplied the confirmed setter and response metadata; Hour/Day/Week selection and strict period alignment are implemented and covered by the Data Statistics regression harness.
 - Automated validation passed: Client Navigation/package performance fixture, Data Statistics WPF fixture, AdGuard Maintenance harness, Plugin Action matrix and PassLock (529 checks). The Data Statistics fixture reported 18 dispatcher beats and a 303 ms maximum gap in its synthetic access-state test; this is distinct from the package publication measurements above.
 - Canonical `Start-RouterPilotDevelopment.ps1` rebuilt the current tree with 0 warnings and 0 errors and verified `RouterPilot\\bin\\DevelopmentValidation\\RouterPilot.exe` by process path and visible setup window. Authenticated router behavior and owner visual acceptance remain pending.
-- The staged Maintenance consolidation remains outstanding v3.0.7 work, deferred until the existing development checkpoint is accepted and committed. It is not implemented or considered complete.
+- The staged Maintenance consolidation was later completed: standalone Maintenance navigation is removed, with Backup & Recovery and Diagnostics & Admin retained in Router & System → Maintenance.
 
 ## Development checkpoint audit — 2026-12-22
 

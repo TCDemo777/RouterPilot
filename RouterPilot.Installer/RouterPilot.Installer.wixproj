@@ -3,7 +3,7 @@
     <OutputType>Package</OutputType>
     <Platform>x64</Platform>
     <AcceptEula>wix7</AcceptEula>
-    <OutputName>RouterPilot-3.0.6-x64</OutputName>
+    <OutputName>RouterPilot-3.0.7-x64</OutputName>
     <InstallerPublishDir>$(MSBuildThisFileDirectory)obj\publish\win-x64\</InstallerPublishDir>
   </PropertyGroup>
 

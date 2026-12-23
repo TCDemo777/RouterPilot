@@ -448,10 +448,10 @@ static class Program
         string root = Directory.GetCurrentDirectory();
         string project = File.ReadAllText(Path.Combine(root, "RouterPilot", "RouterPilot.csproj"));
         string installer = File.ReadAllText(Path.Combine(root, "RouterPilot.Installer", "Package.wxs"));
-        Assert(project.Contains("<Version>3.0.6</Version>", StringComparison.Ordinal) &&
-               project.Contains("<InformationalVersion>3.0.6</InformationalVersion>", StringComparison.Ordinal) &&
-               installer.Contains("Version=\"3.0.6\"", StringComparison.Ordinal),
-            "v3.0.6 application and installer metadata remain aligned");
+        Assert(project.Contains("<Version>3.0.7</Version>", StringComparison.Ordinal) &&
+               project.Contains("<InformationalVersion>3.0.7</InformationalVersion>", StringComparison.Ordinal) &&
+               installer.Contains("Version=\"3.0.7\"", StringComparison.Ordinal),
+            "v3.0.7 application and installer metadata remain aligned");
     }
 
     static async Task VerifyAdGuardUpdateSchedulingAsync()

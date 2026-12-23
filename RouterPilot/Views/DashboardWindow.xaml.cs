@@ -299,7 +299,6 @@ namespace RouterPilot.Views
             // fire-and-forget so it cannot extend window startup or block navigation.
             if (_viewModel.RouterConnected && _viewModel.HasActiveRouterProfile)
             {
-                DevelopmentCrashDiagnostics.Write("Dashboard.ApplicationsPreload.Scheduled", "reason=initial-router-connected");
                 _ = _dataStatistics.PreloadApplicationDataAsync();
             }
         }
@@ -965,7 +964,6 @@ namespace RouterPilot.Views
                     await _refreshCoordinator.RunNowAsync(DashboardRefreshTask);
                     if (_viewModel.RouterConnected && _viewModel.HasActiveRouterProfile)
                     {
-                        DevelopmentCrashDiagnostics.Write("Dashboard.ApplicationsPreload.Scheduled", "reason=router-profile-connected");
                         _ = _dataStatistics.PreloadApplicationDataAsync();
                     }
                 }

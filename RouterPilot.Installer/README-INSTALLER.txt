@@ -17,9 +17,13 @@ win-x64 publish into its ignored intermediate directory:
 
   dotnet build .\RouterPilot.Installer\RouterPilot.Installer.wixproj -c Release -p:Platform=x64
 
-Expected v3.0.6 MSI output name:
+Expected v3.0.7 MSI output name:
 
-  RouterPilot-3.0.6-x64.msi
+  RouterPilot-3.0.7-x64.msi
+
+Canonical source release notes:
+
+  docs/release-notes/v3.0.7.md
 
 Do not commit bin, obj, publish, or release-staging output folders. Generate
 the portable ZIP, release-note copy and SHA-256 manifest from the same source

@@ -56,8 +56,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private DataStatisticsContextStamp? _applicationStateLoadContext;
     private DataStatisticsContextStamp? _verifiedAccessStateContext;
     private DateTimeOffset? _accessStateVerifiedAtUtc;
-    private long _diagnosticOperationSequence;
-    private int _diagnosticOutstandingOperations;
     private readonly ConcurrentQueue<ApplicationProtectionStateChangedEventArgs> _protectionStateChangeQueue = new();
     private int _protectionStateDrainScheduled;
     private bool _batchingProtectionPresentation;
@@ -314,7 +312,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         if (_disposed || _passLockService is null ||
             _passLockService.RequiresUnlock(PassLockArea.AnalyticsApplications))
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Skipped", $"disposed={_disposed} passLockServiceAvailable={_passLockService is not null} authorizationRequired={_passLockService?.RequiresUnlock(PassLockArea.AnalyticsApplications) ?? true}");
             return;
         }
 
@@ -339,35 +336,31 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
             if (_loaded && _fullTableLoaded && HasFreshAccessStateFor(context))
             {
-                DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Reused", $"routerSession={routerSession} rows={AllApplications.Count}");
                 return;
             }
 
             preloadCancellation = CreateRouterScopedCancellationSource();
             lock (_backgroundPreloadCancellationGate)
                 _backgroundPreloadCancellation = preloadCancellation;
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Begin", $"routerSession={routerSession} loaded={_loaded} fullTableLoaded={_fullTableLoaded} rows={AllApplications.Count}");
 
             await EnsureLoadedAsync(preloadCancellation.Token);
             if (!IsCurrentContext(context) || preloadCancellation.IsCancellationRequested ||
                 _passLockService.RequiresUnlock(PassLockArea.AnalyticsApplications))
             {
-                DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.StaleOrLocked", $"routerSession={routerSession} currentSession={_activeRouter.Version} tokenCanceled={preloadCancellation.IsCancellationRequested}");
                 return;
             }
 
             if (_verifiedAccessStateContext != context)
                 await LoadApplicationAccessStatesAsync(forceAuthoritativeRead: true,
                     activationToken: preloadCancellation.Token, applicationOwned: true);
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.End", $"routerSession={routerSession} loaded={_loaded} fullTableLoaded={_fullTableLoaded} accessVerified={_verifiedAccessStateContext == context} rows={AllApplications.Count} tokenCanceled={preloadCancellation.IsCancellationRequested}");
         }
         catch (OperationCanceledException) when (preloadCancellation?.IsCancellationRequested == true || _disposeCancellation.IsCancellationRequested)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Canceled", $"routerSession={routerSession} currentSession={_activeRouter.Version} rows={AllApplications.Count}");
+            // Profile changes, PassLock relocking and shutdown cancel the owner task.
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            DevelopmentCrashDiagnostics.WriteException($"DataStatistics.Preload.Failed routerSession={routerSession}", exception);
+            ApplicationAccessStateStatus = "Application data is temporarily unavailable. Try again when the router is available.";
         }
         finally
         {
@@ -425,7 +418,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         if (_passLockService?.RequiresUnlock(PassLockArea.AnalyticsApplications) != true)
             return;
-        DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.PassLockCanceled", $"loading={IsLoading} accessVerificationLoading={IsLoadingApplicationAccessStates}");
         CancelBackgroundPreload();
         CancelApplicationAccessStateLoad();
     }
@@ -498,8 +490,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         if (_disposed)
             return;
-        long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
-        DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.Request", $"operation={operationId} waitForGate={waitForGate} onlyIfNotLoaded={onlyIfNotLoaded} loaded={_loaded} activationTokenCanCancel={activationToken.CanBeCanceled} activationTokenCanceled={activationToken.IsCancellationRequested} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
         using CancellationTokenSource linkedCancellation = CreateRouterScopedCancellationSource(activationToken);
         CancellationToken operationToken = linkedCancellation.Token;
         try
@@ -511,19 +501,15 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
         catch (OperationCanceledException) when (operationToken.IsCancellationRequested)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.GateCanceled", $"operation={operationId} disposed={_disposed} activationTokenCanceled={activationToken.IsCancellationRequested}");
             return;
         }
 
         if (onlyIfNotLoaded && _loaded)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.Coalesced", $"operation={operationId} loaded=true");
             _refreshGate.Release();
             return;
         }
 
-        int outstanding = Interlocked.Increment(ref _diagnosticOutstandingOperations);
-        DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.Begin", $"operation={operationId} outstanding={outstanding} routerSession={_activeRouter.Version} tokenCanCancel={operationToken.CanBeCanceled} tokenCanceled={operationToken.IsCancellationRequested}");
         try
         {
             long reportingPeriodGeneration = Interlocked.Read(ref _reportingPeriodGeneration);
@@ -533,7 +519,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             RefreshCommand.NotifyCanExecuteChanged();
             DataStatisticsReadResult readResult = await _dataStatisticsService
                 .ReadAsync(operationToken);
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.CapabilityReadComplete", $"operation={operationId} tokenCanceled={operationToken.IsCancellationRequested} resultType={readResult.GetType().Name}");
             DataStatisticsCapabilityReadFact? capabilityFact = readResult.CapabilityFact;
             if (_activeRouter.Version != routerSession ||
                 !string.Equals(_activeRouter.CurrentProfileId, routerProfileId, StringComparison.Ordinal) ||
@@ -587,13 +572,11 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
         catch (OperationCanceledException) when (operationToken.IsCancellationRequested)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.Canceled", $"operation={operationId} activationTokenCanceled={activationToken.IsCancellationRequested} disposed={_disposed} rows={AllApplications.Count}");
             _loaded = false;
             OnPropertyChanged(nameof(HasLoaded));
         }
         catch (Exception exception)
         {
-            DevelopmentCrashDiagnostics.WriteException($"DataStatistics.Inventory.Failed operation={operationId}", exception);
             TopApps.Clear();
             TrafficSeries = [];
             ClearApplicationChartSeries();
@@ -614,8 +597,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             IsLoading = false;
             RefreshCommand.NotifyCanExecuteChanged();
             _refreshGate.Release();
-            outstanding = Interlocked.Decrement(ref _diagnosticOutstandingOperations);
-            DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.End", $"operation={operationId} outstanding={outstanding} loaded={_loaded} disposed={_disposed} tokenCanceled={operationToken.IsCancellationRequested} rows={AllApplications.Count}");
         }
     }
 
@@ -750,43 +731,31 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private async Task RefreshFullTableAsync(long? topAppsPeriodSeconds, long reportingPeriodGeneration,
         CancellationToken cancellationToken = default)
     {
-        long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
         DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
         if (context is null || !IsCurrentContext(context))
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.ApplicationInventory.Skip", $"operation={operationId} reason=no-current-context");
             return;
         }
-        int outstanding = Interlocked.Increment(ref _diagnosticOutstandingOperations);
-        DevelopmentCrashDiagnostics.Write("DataStatistics.ApplicationInventory.Begin", $"operation={operationId} periodGeneration={reportingPeriodGeneration} topPeriodSeconds={topAppsPeriodSeconds?.ToString() ?? "unavailable"} outstanding={outstanding} tokenCanceled={cancellationToken.IsCancellationRequested}");
         try
         {
             FullApplicationStatisticsReadResult result = await _dataStatisticsService
                 .ReadFullApplicationsAsync(cancellationToken.CanBeCanceled ? cancellationToken : _disposeCancellation.Token);
             if (!IsCurrentContext(context) || reportingPeriodGeneration != Interlocked.Read(ref _reportingPeriodGeneration))
             {
-                DevelopmentCrashDiagnostics.Write("DataStatistics.ApplicationInventory.Stale", $"operation={operationId} contextCurrent={IsCurrentContext(context)} periodGeneration={reportingPeriodGeneration} currentPeriodGeneration={Interlocked.Read(ref _reportingPeriodGeneration)}");
                 return;
             }
             _fullTableLoaded = true;
             ApplyFullTable(result, topAppsPeriodSeconds);
-            DevelopmentCrashDiagnostics.Write("DataStatistics.ApplicationInventory.Published", $"operation={operationId} rowCount={AllApplications.Count} periodGeneration={reportingPeriodGeneration}");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _disposeCancellation.IsCancellationRequested)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.ApplicationInventory.Canceled", $"operation={operationId} tokenCanceled={cancellationToken.IsCancellationRequested} disposed={_disposed}");
+            return;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            DevelopmentCrashDiagnostics.WriteException($"DataStatistics.ApplicationInventory.Failed operation={operationId}", exception);
             _fullTableLoaded = true;
             FullTableError = "All application statistics are temporarily unavailable.";
             NotifyFullTablePresentationChanged();
-        }
-        finally
-        {
-            outstanding = Interlocked.Decrement(ref _diagnosticOutstandingOperations);
-            DevelopmentCrashDiagnostics.Write("DataStatistics.ApplicationInventory.End", $"operation={operationId} outstanding={outstanding} rows={AllApplications.Count} tokenCanceled={cancellationToken.IsCancellationRequested}");
         }
     }
 
@@ -954,7 +923,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     public Task LoadApplicationAccessStatesAsync(bool forceAuthoritativeRead = true,
         CancellationToken activationToken = default, bool applicationOwned = false)
     {
-        DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.Request", $"forceAuthoritativeRead={forceAuthoritativeRead} disposed={_disposed} loading={IsLoadingApplicationAccessStates} activationTokenCanCancel={activationToken.CanBeCanceled} activationTokenCanceled={activationToken.IsCancellationRequested} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
         if (_disposed || activationToken.IsCancellationRequested)
             return Task.CompletedTask;
         if (IsLoadingApplicationAccessStates)
@@ -964,7 +932,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             {
                 if (_applicationStateLoadIsApplicationOwned && _applicationStateLoadContext == requestedContext)
                 {
-                    DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.JoinApplicationOwned", $"tokenCanceled={activationToken.IsCancellationRequested}");
                     return _applicationStateLoadTask ?? Task.CompletedTask;
                 }
             }
@@ -984,8 +951,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private async Task RestartApplicationAccessStateLoadAsync(bool forceAuthoritativeRead, CancellationToken activationToken,
         bool applicationOwned)
     {
-        long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
-        DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.WaitPrevious.Begin", $"operation={operationId} previousTaskPresent={_applicationStateLoadTask is not null} tokenCanceled={activationToken.IsCancellationRequested}");
         Task? previous = _applicationStateLoadTask;
         if (previous is not null)
         {
@@ -994,24 +959,20 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
         if (_disposed || activationToken.IsCancellationRequested)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.WaitPrevious.End", $"operation={operationId} restarted=false disposed={_disposed} tokenCanceled={activationToken.IsCancellationRequested}");
             return;
         }
         Task next = LoadApplicationAccessStatesCoreAsync(forceAuthoritativeRead, activationToken, applicationOwned);
         _applicationStateLoadTask = next;
-        DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.WaitPrevious.End", $"operation={operationId} restarted=true tokenCanceled={activationToken.IsCancellationRequested}");
         await next;
     }
 
     private async Task LoadApplicationAccessStatesCoreAsync(bool forceAuthoritativeRead, CancellationToken activationToken,
         bool applicationOwned)
     {
-        long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
 
         DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
         if (_disposed || context is null || !IsCurrentContext(context))
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.Skip", $"operation={operationId} disposed={_disposed} hasContext={context is not null} contextCurrent={(context is not null && IsCurrentContext(context))}");
             return;
         }
 
@@ -1024,7 +985,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             .ToArray();
         if (applications.Length == 0)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.Skip", $"operation={operationId} reason=no-applications");
             ApplicationAccessStateStatus = "No applications are available to check.";
             return;
         }
@@ -1038,8 +998,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
         IsLoadingApplicationAccessStates = true;
         ApplicationAccessStateStatus = $"Checking access state for {applications.Length} applications…";
-        int outstanding = Interlocked.Increment(ref _diagnosticOutstandingOperations);
-        DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.Begin", $"operation={operationId} applicationCount={applications.Length} outstanding={outstanding} maxParallel=3 tokenCanCancel={batch.Token.CanBeCanceled} routerSession={context.Version}");
         var results = new ConcurrentDictionary<(string ApplicationId, string ApplicationName), ApplicationProtectionStateReadResult>();
 
         try
@@ -1077,13 +1035,11 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested)
                     {
-                        DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.RequestTimeout", $"operation={operationId} completedCount={results.Count} applicationLabel=omitted");
                         result = _dataStatisticsService.RecordApplicationProtectionStateUnavailable(
                             context, app.ApplicationId, app.ApplicationName);
                     }
-                    catch (Exception exception) when (!token.IsCancellationRequested)
+                    catch (Exception) when (!token.IsCancellationRequested)
                     {
-                        DevelopmentCrashDiagnostics.WriteException($"DataStatistics.AccessVerification.RequestFailed operation={operationId} completedCount={results.Count} applicationLabel=omitted", exception);
                         result = _dataStatisticsService.RecordApplicationProtectionStateUnavailable(
                             context, app.ApplicationId, app.ApplicationName);
                     }
@@ -1121,7 +1077,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
         catch (OperationCanceledException) when (batch.IsCancellationRequested)
         {
-            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.Canceled", $"operation={operationId} completedCount={results.Count} applicationCount={applications.Length} disposed={_disposed} routerSessionCurrent={IsCurrentContext(context)}");
             if (IsCurrentContext(context) && !_disposed)
             {
                 _batchingProtectionPresentation = true;
@@ -1137,9 +1092,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                 ApplicationAccessStateStatus = "Access-state check cancelled.";
             }
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            DevelopmentCrashDiagnostics.WriteException($"DataStatistics.AccessVerification.Failed operation={operationId} completedCount={results.Count} applicationCount={applications.Length}", exception);
             if (IsCurrentContext(context) && !_disposed)
             {
                 _batchingProtectionPresentation = true;
@@ -1171,8 +1125,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             }
             if (!_disposed)
                 IsLoadingApplicationAccessStates = false;
-            outstanding = Interlocked.Decrement(ref _diagnosticOutstandingOperations);
-            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.End", $"operation={operationId} outstanding={outstanding} completedCount={results.Count} applicationCount={applications.Length} activationTokenCanceled={activationToken.IsCancellationRequested} disposed={_disposed} loading={IsLoadingApplicationAccessStates}");
         }
     }
 
@@ -1183,10 +1135,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             CancellationTokenSource? cancellation = _applicationStateLoadCancellation;
             if (viewOwnedOnly && _applicationStateLoadIsApplicationOwned)
             {
-                DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.CancelSkippedApplicationOwned", $"loading={IsLoadingApplicationAccessStates} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
                 return;
             }
-            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.CancelRequested", $"hasCancellationSource={cancellation is not null} alreadyCanceled={cancellation?.IsCancellationRequested ?? false} loading={IsLoadingApplicationAccessStates} applicationOwned={_applicationStateLoadIsApplicationOwned} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
             cancellation?.Cancel();
         }
     }

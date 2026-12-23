@@ -10,22 +10,22 @@
 
 RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-> **Latest stable release:** [RouterPilot v3.0.6](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.6). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
+> **Prepared release candidate:** RouterPilot v3.0.7 — The Christmas Special (publication is pending owner approval). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
-[![Download RouterPilot v3.0.6](https://img.shields.io/badge/Download-RouterPilot%20v3.0.6-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.6)
+[![Download RouterPilot v3.0.7](https://img.shields.io/badge/Download-RouterPilot%20v3.0.7-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.7)
 
 **Built with passion. Improved by the community.**
 
-## What's New in v3.0.6
+## What's New in v3.0.7
 
-- Nine independently configurable PassLock protection options, with stronger relocking and protected navigation.
-- Branch-aware firmware recommendations that avoid incompatible cross-branch suggestions.
-- Firmware result, notification and cache isolation between saved router profiles, including profiles that share a management address.
-- Clearer Analytics and Applications chart layout, labels, gridlines and theme presentation.
-- More reliable Flint 4 Development Fund refresh, manual refresh and offline-fallback behaviour.
-- General reliability, accessibility and interface refinements.
+- Applications Analytics now provides Past Hour, Past Day and Past Week views, a smooth historical bandwidth chart, responsive application access-state synchronisation and safe background preloading.
+- Connect RouterPilot directly to an external AdGuard Home instance with a per-router-profile address and port, while retaining existing router-hosted defaults and protections.
+- Router & System navigation now groups connected Ethernet telemetry, Internet & DNS, system tools, logs, packages, firmware, AdGuard Home, Tailscale and retained maintenance workflows.
+- Package inventory loading is explicit and keeps the application responsive with large inventories.
+- Query Log client filters persist across refreshes, and selecting a client from Most Active Clients follows the same reliable filter path.
+- AdGuard Home community beta updates use the supported testing channel with compatibility and downgrade safeguards.
 
-See the [v3.0.6 release notes](docs/release-notes/v3.0.6.md) for details, or browse the [full release history](https://github.com/TCDemo777/RouterPilot/releases).
+See the [v3.0.7 release notes](docs/release-notes/v3.0.7.md) for details, or browse the [full release history](https://github.com/TCDemo777/RouterPilot/releases).
 
 ## What RouterPilot provides
 
@@ -33,22 +33,23 @@ See the [v3.0.6 release notes](docs/release-notes/v3.0.6.md) for details, or bro
 - **Clients & Devices:** current and remembered client inventory, search and filters, friendly names, connection classification, signal quality and a shared device-details experience with available AdGuard statistics.
 - **Wi-Fi:** wireless network and radio information, a signal map using observed RSSI data, and evidence-based recommendations where supported by router telemetry.
 - **Network management:** network map, DHCP leases and reservations, and discovered port-forward rules. Available management actions depend on the router's reported capabilities.
-- **Analytics:** live traffic rates and supported historical WAN, device, DNS and system statistics. Coverage and reporting periods are identified by the application.
+- **Analytics:** live traffic rates and supported historical WAN, device, DNS and system statistics. Applications includes Hour, Day and Week reporting, smooth traffic history, bandwidth breakdown and current access policies.
 - **DNS & Protection:** one consolidated DNS Query Log, filtering controls, blocked services, protection schedules and supported AdGuard Home settings.
-- **Router & System:** router overview; consolidated Connectivity (Ethernet Ports and Wi-Fi), Internet & DNS (Multi-WAN and DNS), and System (monitoring, storage, sharing, logs and packages) pages; SQM and firmware remain available.
-- **Tailscale maintenance:** installed CLI, daemon binary and running daemon reporting, with independent official-release and Admon community-release checks. Updates remain explicit user actions.
+- **Router & System:** Overview, connected Ethernet ports, Internet & DNS, SQM, System, Router Logs, Packages, Firmware, AdGuard Home, Tailscale, and retained Backup & Recovery and Diagnostics & Admin tools.
+- **AdGuard Home:** use the router-hosted instance or configure a custom external address and port per saved router profile. Local router SSH update and recovery controls remain separate from external instances.
+- **Tailscale:** installed CLI, daemon binary and running daemon reporting, with independent official-release and Admon community-release checks. Updates remain explicit user actions.
 - **Activity & Logs:** one searchable event timeline for application activity, notifications, maintenance and developer diagnostics, with category, severity, history and live-display filters.
 - **VPN and Assigned Devices:** existing router-dependent VPN and device-assignment tools remain available; supported options vary by firmware and configuration.
 - **Light and dark themes**, notification-area behaviour, protected local credentials, diagnostic redaction, and portable backups.
 
 ## Downloads
 
-RouterPilot v3.0.6 is available from the [latest stable release](https://github.com/TCDemo777/RouterPilot/releases/latest). Verify the downloaded MSI or ZIP with the checksum file before installing or extracting it.
+The v3.0.7 release assets are being prepared and will be linked after owner approval. Verify the MSI or ZIP with the checksum file before installing or extracting it.
 
-- [RouterPilot-3.0.6-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.6/RouterPilot-3.0.6-x64.msi) — Windows Installer package.
-- [RouterPilot-v3.0.6-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.6/RouterPilot-v3.0.6-win-x64.zip) — self-contained portable application.
-- [RouterPilot-3.0.6-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.6/RouterPilot-3.0.6-SHA256.txt) — SHA-256 checksums for both binaries.
-- [RELEASE-NOTES-v3.0.6.md](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.6/RELEASE-NOTES-v3.0.6.md) — standalone release notes.
+- [RouterPilot-3.0.7-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.7/RouterPilot-3.0.7-x64.msi) — Windows Installer package.
+- [RouterPilot-v3.0.7-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.7/RouterPilot-v3.0.7-win-x64.zip) — self-contained portable application.
+- [RouterPilot-3.0.7-SHA256.txt](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.7/RouterPilot-3.0.7-SHA256.txt) — SHA-256 checksums for both binaries.
+- [RELEASE-NOTES-v3.0.7.md](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.7/RELEASE-NOTES-v3.0.7.md) — standalone release notes.
 
 ## Install and get started
 

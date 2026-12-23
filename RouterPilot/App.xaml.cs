@@ -29,34 +29,6 @@ namespace RouterPilot
         {
             base.OnStartup(e);
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            DispatcherUnhandledException += (_, args) =>
-            {
-#if DEBUG
-                DevelopmentCrashDiagnostics.WriteException("WPF DispatcherUnhandledException (not handled)", args.Exception);
-#endif
-                StartupDiagnostics.Write($"Unhandled dispatcher exception: {args.Exception.GetType().Name}: {args.Exception.Message}; {args.Exception.StackTrace}");
-            };
-            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-            {
-                if (args.ExceptionObject is Exception exception)
-                {
-#if DEBUG
-                    DevelopmentCrashDiagnostics.WriteException($"AppDomain.UnhandledException terminating={args.IsTerminating}", exception);
-#endif
-                    StartupDiagnostics.Write($"Unhandled application exception: {exception.GetType().Name}: {exception.Message}; {exception.StackTrace}");
-                }
-                else
-                {
-#if DEBUG
-                    DevelopmentCrashDiagnostics.Write("AppDomain.UnhandledException", $"Non-Exception object; terminating={args.IsTerminating}; type={args.ExceptionObject?.GetType().FullName ?? "null"}");
-#endif
-                }
-            };
-#if DEBUG
-            TaskScheduler.UnobservedTaskException += (_, args) =>
-                DevelopmentCrashDiagnostics.WriteException("TaskScheduler.UnobservedTaskException (not observed)", args.Exception);
-            DevelopmentCrashDiagnostics.Write("AppStartup", $"argsCount={e.Args.Length}; cwd={Environment.CurrentDirectory}");
-#endif
             StartupDiagnostics.Write("Application startup entered.");
 
             try
@@ -578,9 +550,6 @@ namespace RouterPilot
 
         protected override void OnExit(ExitEventArgs e)
         {
-#if DEBUG
-            DevelopmentCrashDiagnostics.Write("AppExit", $"reason={e.ApplicationExitCode} exitCode={Environment.ExitCode}");
-#endif
             StartupDiagnostics.Write($"Application shutdown requested; exit code {Environment.ExitCode}.");
             if (_services is not null)
             {

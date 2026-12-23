@@ -28,7 +28,6 @@ namespace RouterPilot.Views
         private int _lastAllowedTabIndex;
         private CancellationTokenSource? _activationCancellation;
         private long _activationGeneration;
-        private long _diagnosticOperationSequence;
         private bool _viewActive;
 
         public AnalyticsView(IInternetSpeedTestService speedTestService, SettingsService settingsService,
@@ -59,18 +58,7 @@ namespace RouterPilot.Views
         private async void AnalyticsTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!ReferenceEquals(e.Source, AnalyticsTabs)) return;
-            long operation = Interlocked.Increment(ref _diagnosticOperationSequence);
-            DevelopmentCrashDiagnostics.Write("Analytics.TabSelection", $"operation={operation} selectedIndex={AnalyticsTabs.SelectedIndex} active={_viewActive} generation={Interlocked.Read(ref _activationGeneration)}");
-            try
-            {
-                await ActivateSelectedTabAsync();
-            }
-            catch (Exception exception)
-            {
-                DevelopmentCrashDiagnostics.WriteException($"Analytics.TabSelection operation={operation} (rethrowing)", exception);
-                StartupDiagnostics.Write($"Analytics selection handler failed: {exception.GetType().Name}: {exception.Message}; {exception.StackTrace}");
-                throw;
-            }
+            await ActivateSelectedTabAsync();
         }
 
         private async Task ActivateSelectedTabAsync()
@@ -89,17 +77,14 @@ namespace RouterPilot.Views
 
             long generation = Interlocked.Increment(ref _activationGeneration);
             CancellationToken token = _activationCancellation?.Token ?? CancellationToken.None;
-            DevelopmentCrashDiagnostics.Write("Analytics.Activation.Begin", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} viewActive={_viewActive} tokenCanCancel={token.CanBeCanceled} tokenCanceled={token.IsCancellationRequested}");
             try
             {
                 if (AnalyticsTabs.SelectedIndex is 1 or 2)
                 {
-                    DevelopmentCrashDiagnostics.Write("Analytics.InitialInventory.Begin", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} tokenCanceled={token.IsCancellationRequested}");
                     if (AnalyticsTabs.SelectedIndex == 2)
                         await _dataStatistics.PreloadApplicationDataAsync();
                     else
                         await _dataStatistics.EnsureLoadedAsync(token);
-                    DevelopmentCrashDiagnostics.Write("Analytics.InitialInventory.End", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} tokenCanceled={token.IsCancellationRequested} loaded={_dataStatistics.HasLoaded} loading={_dataStatistics.IsLoading} applications={_dataStatistics.AllApplications.Count} status={_dataStatistics.Status}");
                 }
                 else
                     _dataStatistics.CancelApplicationAccessStateLoad(viewOwnedOnly: true);
@@ -109,35 +94,21 @@ namespace RouterPilot.Views
                 // verification after the view has left the visual tree.
                 if (!IsCurrentActivation(generation, token))
                 {
-                    DevelopmentCrashDiagnostics.Write("Analytics.Activation.Stale", $"generation={generation} currentGeneration={Interlocked.Read(ref _activationGeneration)} tab={AnalyticsTabs.SelectedIndex} viewActive={_viewActive} tokenCanceled={token.IsCancellationRequested}");
                     return;
                 }
 
                 if (AnalyticsTabs.SelectedIndex == 2)
                 {
-                    DevelopmentCrashDiagnostics.Write("Analytics.AccessVerification.Begin", $"generation={generation} rows={_dataStatistics.AllApplications.Count} tokenCanceled={token.IsCancellationRequested}");
                     await _dataStatistics.RefreshApplicationAccessStatesOnActivationAsync(token);
-                    DevelopmentCrashDiagnostics.Write("Analytics.AccessVerification.End", $"generation={generation} rows={_dataStatistics.AllApplications.Count} loading={_dataStatistics.IsLoadingApplicationAccessStates} tokenCanceled={token.IsCancellationRequested}");
                 }
                 else
                     _dataStatistics.CancelApplicationAccessStateLoad(viewOwnedOnly: true);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                DevelopmentCrashDiagnostics.Write("Analytics.Activation.Canceled", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} tokenCanceled={token.IsCancellationRequested}");
                 // Leaving Analytics or switching the active tab cancels only this
                 // view activation. The shared ViewModel remains available to the
                 // next activation.
-            }
-            catch (Exception exception)
-            {
-                DevelopmentCrashDiagnostics.WriteException($"Analytics.Activation.Failed generation={generation} tab={AnalyticsTabs.SelectedIndex}", exception);
-                StartupDiagnostics.Write($"Analytics tab activation failed: {exception.GetType().Name}: {exception.Message}; {exception.StackTrace}");
-                throw;
-            }
-            finally
-            {
-                DevelopmentCrashDiagnostics.Write("Analytics.Activation.Finish", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} viewActive={_viewActive} tokenCanceled={token.IsCancellationRequested} currentGeneration={Interlocked.Read(ref _activationGeneration)}");
             }
         }
 
@@ -146,21 +117,11 @@ namespace RouterPilot.Views
             if (_viewActive)
                 return;
             _viewActive = true;
-            DevelopmentCrashDiagnostics.Write("Analytics.Loaded", $"tab={AnalyticsTabs.SelectedIndex} generation={Interlocked.Read(ref _activationGeneration)}");
             _speedTestService.PropertyChanged += SpeedTestService_PropertyChanged;
             _passLock.Locked += PassLock_Locked;
             Interlocked.Increment(ref _activationGeneration);
             _activationCancellation = new CancellationTokenSource();
-            try
-            {
-                await ActivateSelectedTabAsync();
-            }
-            catch (Exception exception)
-            {
-                DevelopmentCrashDiagnostics.WriteException("Analytics.Loaded.Failed (rethrowing)", exception);
-                StartupDiagnostics.Write($"Analytics load activation failed: {exception.GetType().Name}: {exception.Message}; {exception.StackTrace}");
-                throw;
-            }
+            await ActivateSelectedTabAsync();
         }
 
         private bool IsCurrentActivation(long generation, CancellationToken token) =>
@@ -182,7 +143,6 @@ namespace RouterPilot.Views
         {
             void LockProtectedContent()
             {
-                DevelopmentCrashDiagnostics.Write("Analytics.PassLockLocked", $"tab={AnalyticsTabs.SelectedIndex} generation={Interlocked.Read(ref _activationGeneration)} accessVerificationLoading={_dataStatistics.IsLoadingApplicationAccessStates}");
                 Interlocked.Increment(ref _activationGeneration);
                 _dataStatistics.CancelApplicationAccessStateLoad();
                 ApplicationsContent.Visibility = Visibility.Collapsed;
@@ -392,18 +352,15 @@ namespace RouterPilot.Views
 
         private void AnalyticsView_Unloaded(object sender, RoutedEventArgs e)
         {
-            DevelopmentCrashDiagnostics.Write("Analytics.Unloaded.Begin", $"tab={AnalyticsTabs.SelectedIndex} generation={Interlocked.Read(ref _activationGeneration)} viewActive={_viewActive} tokenCanceled={_activationCancellation?.IsCancellationRequested ?? false} accessVerificationLoading={_dataStatistics.IsLoadingApplicationAccessStates} inventoryLoading={_dataStatistics.IsLoading} rows={_dataStatistics.AllApplications.Count}");
             _viewActive = false;
             Interlocked.Increment(ref _activationGeneration);
             CancellationTokenSource? activation = _activationCancellation;
             _activationCancellation = null;
             activation?.Cancel();
-            DevelopmentCrashDiagnostics.Write("Analytics.Unloaded.ActivationCanceled", $"generation={Interlocked.Read(ref _activationGeneration)} hadActivationToken={activation is not null} tokenCanceled={activation?.IsCancellationRequested ?? false}");
             activation?.Dispose();
             _dataStatistics.CancelApplicationAccessStateLoad(viewOwnedOnly: true);
             _speedTestService.PropertyChanged -= SpeedTestService_PropertyChanged;
             _passLock.Locked -= PassLock_Locked;
-            DevelopmentCrashDiagnostics.Write("Analytics.Unloaded.End", $"generation={Interlocked.Read(ref _activationGeneration)} inventoryLoading={_dataStatistics.IsLoading} accessVerificationLoading={_dataStatistics.IsLoadingApplicationAccessStates}");
             // Data Statistics is application-owned shared state. The DI
             // container disposes it during application shutdown, not when a
             // transient Analytics view leaves the visual tree.

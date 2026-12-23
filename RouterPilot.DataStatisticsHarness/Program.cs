@@ -624,9 +624,10 @@ static async Task RunReadSeamFixturesAsync()
         analyticsView.Contains("Text=\"{Binding StatusDetail}\"", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("AnalyticsTabs.SelectedIndex == 1", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("await _dataStatistics.EnsureLoadedAsync(token)", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("await _dataStatistics.PreloadApplicationDataAsync()", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("IsCurrentActivation(generation, token)", StringComparison.Ordinal) &&
-        analyticsCodeBehind.Contains("Analytics tab activation failed:", StringComparison.Ordinal),
-        "Analytics presents Data Statistics in its dedicated tab and activates its idempotent lazy load");
+        !analyticsCodeBehind.Contains("DevelopmentCrashDiagnostics", StringComparison.Ordinal),
+        "Analytics keeps its Data Statistics lazy load, app-owned Applications preload and production lifecycle guard without temporary crash instrumentation");
     Require(!analyticsView.Contains("OpenDnsActivity_Click", StringComparison.Ordinal) &&
         !analyticsView.Contains("OpenDataStatistics_Click", StringComparison.Ordinal),
         "Analytics does not retain obsolete duplicate activity or statistics shortcut handlers");
