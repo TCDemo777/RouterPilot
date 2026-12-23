@@ -43,8 +43,19 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private readonly ClientProfileService _clientProfiles;
     private readonly IActiveRouterContext _activeRouter;
     private readonly IRouterProfileService? _routerProfiles;
+    private readonly PassLockService? _passLockService;
+    private readonly object _routerSessionCancellationGate = new();
+    private CancellationTokenSource _routerSessionCancellation = new();
+    private readonly SemaphoreSlim _applicationPreloadGate = new(1, 1);
+    private readonly object _backgroundPreloadCancellationGate = new();
+    private CancellationTokenSource? _backgroundPreloadCancellation;
+    private readonly object _applicationStateCancellationGate = new();
     private CancellationTokenSource? _applicationStateLoadCancellation;
     private Task? _applicationStateLoadTask;
+    private bool _applicationStateLoadIsApplicationOwned;
+    private DataStatisticsContextStamp? _applicationStateLoadContext;
+    private DataStatisticsContextStamp? _verifiedAccessStateContext;
+    private DateTimeOffset? _accessStateVerifiedAtUtc;
     private long _diagnosticOperationSequence;
     private int _diagnosticOutstandingOperations;
     private readonly ConcurrentQueue<ApplicationProtectionStateChangedEventArgs> _protectionStateChangeQueue = new();
@@ -194,15 +205,19 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             : "Waiting for the first traffic sample…";
 
     public DataStatisticsViewModel(DataStatisticsService dataStatisticsService, ClientInventoryState clientInventory,
-        ClientProfileService clientProfiles, IActiveRouterContext activeRouter, IRouterProfileService? routerProfiles = null)
+        ClientProfileService clientProfiles, IActiveRouterContext activeRouter, IRouterProfileService? routerProfiles = null,
+        PassLockService? passLockService = null)
     {
         _dataStatisticsService = dataStatisticsService;
         _clientInventory = clientInventory;
         _clientProfiles = clientProfiles;
         _activeRouter = activeRouter;
         _routerProfiles = routerProfiles;
+        _passLockService = passLockService;
         if (_routerProfiles is not null)
             _routerProfiles.ActiveProfileChanged += ActiveRouterProfileChanged;
+        if (_passLockService is not null)
+            _passLockService.Locked += PassLockService_Locked;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsLoading && !_disposed);
         ResetTrafficSessionCommand = new RelayCommand(ResetTrafficSession);
         AllApplicationsView = CollectionViewSource.GetDefaultView(AllApplications);
@@ -290,6 +305,132 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             : RefreshAsync(waitForGate: true, activationToken, onlyIfNotLoaded: true);
 
     /// <summary>
+    /// Loads the active router's application statistics and access states without
+    /// tying the operation to an Analytics view instance. This is a one-shot
+    /// startup/profile-connect preload, not a polling loop.
+    /// </summary>
+    public async Task PreloadApplicationDataAsync()
+    {
+        if (_disposed || _passLockService is null ||
+            _passLockService.RequiresUnlock(PassLockArea.AnalyticsApplications))
+        {
+            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Skipped", $"disposed={_disposed} passLockServiceAvailable={_passLockService is not null} authorizationRequired={_passLockService?.RequiresUnlock(PassLockArea.AnalyticsApplications) ?? true}");
+            return;
+        }
+
+        try
+        {
+            await _applicationPreloadGate.WaitAsync(_disposeCancellation.Token);
+        }
+        catch (OperationCanceledException) when (_disposeCancellation.IsCancellationRequested)
+        {
+            return;
+        }
+
+        CancellationTokenSource? preloadCancellation = null;
+        long routerSession = _activeRouter.Version;
+        string routerProfileId = _activeRouter.CurrentProfileId;
+        DataStatisticsContextStamp context = new(routerProfileId, routerSession);
+        try
+        {
+            if (_disposed || _passLockService.RequiresUnlock(PassLockArea.AnalyticsApplications) ||
+                string.IsNullOrWhiteSpace(routerProfileId))
+                return;
+
+            if (_loaded && _fullTableLoaded && HasFreshAccessStateFor(context))
+            {
+                DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Reused", $"routerSession={routerSession} rows={AllApplications.Count}");
+                return;
+            }
+
+            preloadCancellation = CreateRouterScopedCancellationSource();
+            lock (_backgroundPreloadCancellationGate)
+                _backgroundPreloadCancellation = preloadCancellation;
+            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Begin", $"routerSession={routerSession} loaded={_loaded} fullTableLoaded={_fullTableLoaded} rows={AllApplications.Count}");
+
+            await EnsureLoadedAsync(preloadCancellation.Token);
+            if (!IsCurrentContext(context) || preloadCancellation.IsCancellationRequested ||
+                _passLockService.RequiresUnlock(PassLockArea.AnalyticsApplications))
+            {
+                DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.StaleOrLocked", $"routerSession={routerSession} currentSession={_activeRouter.Version} tokenCanceled={preloadCancellation.IsCancellationRequested}");
+                return;
+            }
+
+            if (_verifiedAccessStateContext != context)
+                await LoadApplicationAccessStatesAsync(forceAuthoritativeRead: true,
+                    activationToken: preloadCancellation.Token, applicationOwned: true);
+            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.End", $"routerSession={routerSession} loaded={_loaded} fullTableLoaded={_fullTableLoaded} accessVerified={_verifiedAccessStateContext == context} rows={AllApplications.Count} tokenCanceled={preloadCancellation.IsCancellationRequested}");
+        }
+        catch (OperationCanceledException) when (preloadCancellation?.IsCancellationRequested == true || _disposeCancellation.IsCancellationRequested)
+        {
+            DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.Canceled", $"routerSession={routerSession} currentSession={_activeRouter.Version} rows={AllApplications.Count}");
+        }
+        catch (Exception exception)
+        {
+            DevelopmentCrashDiagnostics.WriteException($"DataStatistics.Preload.Failed routerSession={routerSession}", exception);
+        }
+        finally
+        {
+            if (preloadCancellation is not null)
+            {
+                lock (_backgroundPreloadCancellationGate)
+                {
+                    if (ReferenceEquals(_backgroundPreloadCancellation, preloadCancellation))
+                        _backgroundPreloadCancellation = null;
+                    preloadCancellation.Dispose();
+                }
+            }
+            _applicationPreloadGate.Release();
+        }
+    }
+
+    private CancellationTokenSource CreateRouterScopedCancellationSource(CancellationToken additionalToken = default)
+    {
+        lock (_routerSessionCancellationGate)
+        {
+            if (_disposed)
+            {
+                var canceled = new CancellationTokenSource();
+                canceled.Cancel();
+                return canceled;
+            }
+            return additionalToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(
+                    _disposeCancellation.Token, _routerSessionCancellation.Token, additionalToken)
+                : CancellationTokenSource.CreateLinkedTokenSource(
+                    _disposeCancellation.Token, _routerSessionCancellation.Token);
+        }
+    }
+
+    private void RotateRouterSessionCancellation()
+    {
+        lock (_routerSessionCancellationGate)
+        {
+            if (_disposed)
+                return;
+            CancellationTokenSource previous = _routerSessionCancellation;
+            _routerSessionCancellation = new CancellationTokenSource();
+            previous.Cancel();
+            previous.Dispose();
+        }
+    }
+
+    private void CancelBackgroundPreload()
+    {
+        lock (_backgroundPreloadCancellationGate)
+            _backgroundPreloadCancellation?.Cancel();
+    }
+
+    private void PassLockService_Locked(object? sender, EventArgs e)
+    {
+        if (_passLockService?.RequiresUnlock(PassLockArea.AnalyticsApplications) != true)
+            return;
+        DevelopmentCrashDiagnostics.Write("DataStatistics.Preload.PassLockCanceled", $"loading={IsLoading} accessVerificationLoading={IsLoadingApplicationAccessStates}");
+        CancelBackgroundPreload();
+        CancelApplicationAccessStateLoad();
+    }
+
+    /// <summary>
     /// Accepts a traffic counter observation from the dashboard's existing
     /// refresh stream.  Data Statistics is a lazy tab, so it must not be the
     /// owner of a second polling loop; keeping the accumulator here lets the
@@ -317,6 +458,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
     public void ResetForRouterSession()
     {
+        CancelBackgroundPreload();
+        RotateRouterSessionCancellation();
         CancelApplicationAccessStateLoad();
         ApplicationAccessStateStatus = string.Empty;
         _trafficSession.Reset();
@@ -324,6 +467,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         _lastHistorySampleUtc = null;
         UpdateTrafficPresentation(null);
         _loaded = false;
+        _verifiedAccessStateContext = null;
+        _accessStateVerifiedAtUtc = null;
         _routerReportedPeriodToken = null;
         ApplicationReportingPeriodStatus = string.Empty;
         _suppressPeriodSelectionChange = true;
@@ -355,10 +500,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             return;
         long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
         DevelopmentCrashDiagnostics.Write("DataStatistics.Inventory.Request", $"operation={operationId} waitForGate={waitForGate} onlyIfNotLoaded={onlyIfNotLoaded} loaded={_loaded} activationTokenCanCancel={activationToken.CanBeCanceled} activationTokenCanceled={activationToken.IsCancellationRequested} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
-        using CancellationTokenSource? linkedCancellation = activationToken.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(_disposeCancellation.Token, activationToken)
-            : null;
-        CancellationToken operationToken = linkedCancellation?.Token ?? _disposeCancellation.Token;
+        using CancellationTokenSource linkedCancellation = CreateRouterScopedCancellationSource(activationToken);
+        CancellationToken operationToken = linkedCancellation.Token;
         try
         {
             if (waitForGate)
@@ -649,6 +792,11 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
     private void ApplyFullTable(FullApplicationStatisticsReadResult result, long? topAppsPeriodSeconds)
     {
+        // A newly published inventory may contain a different set of applications
+        // or reporting-period measurements, so its policies must be checked once
+        // for this context before the verification is considered reusable.
+        _verifiedAccessStateContext = null;
+        _accessStateVerifiedAtUtc = null;
         Aggregate = null;
         FullTableError = string.Empty;
         FullTablePeriodWarning = string.Empty;
@@ -803,27 +951,38 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     /// Synchronises the table's access policies from the active router. This is an
     /// explicit read-only operation: it never applies UI state back to the router.
     /// </summary>
-    public Task LoadApplicationAccessStatesAsync(bool forceAuthoritativeRead = true, CancellationToken activationToken = default)
+    public Task LoadApplicationAccessStatesAsync(bool forceAuthoritativeRead = true,
+        CancellationToken activationToken = default, bool applicationOwned = false)
     {
         DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.Request", $"forceAuthoritativeRead={forceAuthoritativeRead} disposed={_disposed} loading={IsLoadingApplicationAccessStates} activationTokenCanCancel={activationToken.CanBeCanceled} activationTokenCanceled={activationToken.IsCancellationRequested} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
         if (_disposed || activationToken.IsCancellationRequested)
             return Task.CompletedTask;
         if (IsLoadingApplicationAccessStates)
         {
+            DataStatisticsContextStamp requestedContext = new(_activeRouter.CurrentProfileId, _activeRouter.Version);
+            lock (_applicationStateCancellationGate)
+            {
+                if (_applicationStateLoadIsApplicationOwned && _applicationStateLoadContext == requestedContext)
+                {
+                    DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.JoinApplicationOwned", $"tokenCanceled={activationToken.IsCancellationRequested}");
+                    return _applicationStateLoadTask ?? Task.CompletedTask;
+                }
+            }
             CancelApplicationAccessStateLoad();
             if (!activationToken.CanBeCanceled)
                 return Task.CompletedTask;
-            Task restart = RestartApplicationAccessStateLoadAsync(forceAuthoritativeRead, activationToken);
+            Task restart = RestartApplicationAccessStateLoadAsync(forceAuthoritativeRead, activationToken, applicationOwned);
             _applicationStateLoadTask = restart;
             return restart;
         }
 
-        Task load = LoadApplicationAccessStatesCoreAsync(forceAuthoritativeRead, activationToken);
+        Task load = LoadApplicationAccessStatesCoreAsync(forceAuthoritativeRead, activationToken, applicationOwned);
         _applicationStateLoadTask = load;
         return load;
     }
 
-    private async Task RestartApplicationAccessStateLoadAsync(bool forceAuthoritativeRead, CancellationToken activationToken)
+    private async Task RestartApplicationAccessStateLoadAsync(bool forceAuthoritativeRead, CancellationToken activationToken,
+        bool applicationOwned)
     {
         long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
         DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.WaitPrevious.Begin", $"operation={operationId} previousTaskPresent={_applicationStateLoadTask is not null} tokenCanceled={activationToken.IsCancellationRequested}");
@@ -838,13 +997,14 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.WaitPrevious.End", $"operation={operationId} restarted=false disposed={_disposed} tokenCanceled={activationToken.IsCancellationRequested}");
             return;
         }
-        Task next = LoadApplicationAccessStatesCoreAsync(forceAuthoritativeRead, activationToken);
+        Task next = LoadApplicationAccessStatesCoreAsync(forceAuthoritativeRead, activationToken, applicationOwned);
         _applicationStateLoadTask = next;
         DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.WaitPrevious.End", $"operation={operationId} restarted=true tokenCanceled={activationToken.IsCancellationRequested}");
         await next;
     }
 
-    private async Task LoadApplicationAccessStatesCoreAsync(bool forceAuthoritativeRead, CancellationToken activationToken)
+    private async Task LoadApplicationAccessStatesCoreAsync(bool forceAuthoritativeRead, CancellationToken activationToken,
+        bool applicationOwned)
     {
         long operationId = Interlocked.Increment(ref _diagnosticOperationSequence);
 
@@ -869,10 +1029,13 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             return;
         }
 
-        var batch = activationToken.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(_disposeCancellation.Token, activationToken)
-            : CancellationTokenSource.CreateLinkedTokenSource(_disposeCancellation.Token);
-        _applicationStateLoadCancellation = batch;
+        var batch = CreateRouterScopedCancellationSource(activationToken);
+        lock (_applicationStateCancellationGate)
+        {
+            _applicationStateLoadCancellation = batch;
+            _applicationStateLoadIsApplicationOwned = applicationOwned;
+            _applicationStateLoadContext = context;
+        }
         IsLoadingApplicationAccessStates = true;
         ApplicationAccessStateStatus = $"Checking access state for {applications.Length} applications…";
         int outstanding = Interlocked.Increment(ref _diagnosticOutstandingOperations);
@@ -908,7 +1071,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                     try
                     {
                         result = await _dataStatisticsService.ReadApplicationProtectionStateAsync(
-                            app.ApplicationId, app.ApplicationName, requestTimeout.Token, context, publishStateChange: true,
+                            app.ApplicationId, app.ApplicationName, requestTimeout.Token, context, publishStateChange: false,
                             forceAuthoritativeRead: forceAuthoritativeRead)
                             .ConfigureAwait(false);
                     }
@@ -926,14 +1089,30 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                     }
                 }
                 if (IsCurrentContext(context))
-                {
                     results[app] = result;
-                    QueueProtectionStateResult(context, app.ApplicationId, app.ApplicationName, result);
-                }
             }).ConfigureAwait(true);
 
             if (!batch.IsCancellationRequested && !_disposed && IsCurrentContext(context))
             {
+                // Publish the completed batch once on the WPF dispatcher. The
+                // per-request service reads run concurrently off-thread; queueing
+                // one UI notification per application delayed completed status
+                // and left temporary "Checking" rows visible after preload.
+                _batchingProtectionPresentation = true;
+                try
+                {
+                    foreach (var (application, result) in results)
+                        ApplyProtectionStateToRows(application.ApplicationName, result.IsBlocked,
+                            result.Availability, result.Revision, refreshPresentation: false);
+                }
+                finally
+                {
+                    _batchingProtectionPresentation = false;
+                }
+                RefreshApplicationViewForProtectionChanges();
+                NotifyFullTablePresentationChanged();
+                _verifiedAccessStateContext = context;
+                _accessStateVerifiedAtUtc = DateTimeOffset.UtcNow;
                 int known = results.Values.Count(result => result.IsBlocked.HasValue);
                 ApplicationAccessStateStatus = results.Count == applications.Length
                     ? $"Access state checked: {known} verified, {results.Count - known} unavailable."
@@ -979,9 +1158,17 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         finally
         {
             _batchingProtectionPresentation = false;
-            if (ReferenceEquals(_applicationStateLoadCancellation, batch))
-                _applicationStateLoadCancellation = null;
-            batch.Dispose();
+            lock (_applicationStateCancellationGate)
+            {
+                if (ReferenceEquals(_applicationStateLoadCancellation, batch))
+                {
+                    _applicationStateLoadCancellation = null;
+                    _applicationStateLoadIsApplicationOwned = false;
+                    _applicationStateLoadContext = null;
+                    _applicationStateLoadTask = null;
+                }
+                batch.Dispose();
+            }
             if (!_disposed)
                 IsLoadingApplicationAccessStates = false;
             outstanding = Interlocked.Decrement(ref _diagnosticOutstandingOperations);
@@ -989,11 +1176,19 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
     }
 
-    public void CancelApplicationAccessStateLoad()
+    public void CancelApplicationAccessStateLoad(bool viewOwnedOnly = false)
     {
-        CancellationTokenSource? cancellation = _applicationStateLoadCancellation;
-        DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.CancelRequested", $"hasCancellationSource={cancellation is not null} alreadyCanceled={cancellation?.IsCancellationRequested ?? false} loading={IsLoadingApplicationAccessStates} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
-        cancellation?.Cancel();
+        lock (_applicationStateCancellationGate)
+        {
+            CancellationTokenSource? cancellation = _applicationStateLoadCancellation;
+            if (viewOwnedOnly && _applicationStateLoadIsApplicationOwned)
+            {
+                DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.CancelSkippedApplicationOwned", $"loading={IsLoadingApplicationAccessStates} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
+                return;
+            }
+            DevelopmentCrashDiagnostics.Write("DataStatistics.AccessVerification.CancelRequested", $"hasCancellationSource={cancellation is not null} alreadyCanceled={cancellation?.IsCancellationRequested ?? false} loading={IsLoadingApplicationAccessStates} applicationOwned={_applicationStateLoadIsApplicationOwned} outstanding={Volatile.Read(ref _diagnosticOutstandingOperations)}");
+            cancellation?.Cancel();
+        }
     }
 
     /// <summary>
@@ -1001,7 +1196,13 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     /// is intentionally no independent timer or background polling loop.
     /// </summary>
     public Task RefreshApplicationAccessStatesOnActivationAsync(CancellationToken activationToken = default) =>
-        LoadApplicationAccessStatesAsync(forceAuthoritativeRead: true, activationToken);
+        HasFreshAccessStateFor(new DataStatisticsContextStamp(_activeRouter.CurrentProfileId, _activeRouter.Version))
+            ? Task.CompletedTask
+            : LoadApplicationAccessStatesAsync(forceAuthoritativeRead: true, activationToken);
+
+    private bool HasFreshAccessStateFor(DataStatisticsContextStamp context) =>
+        _verifiedAccessStateContext == context && _accessStateVerifiedAtUtc is { } verifiedAt &&
+        DateTimeOffset.UtcNow - verifiedAt < TimeSpan.FromMinutes(5);
 
     public void ReportActivationFailure(Exception exception)
     {
@@ -1021,12 +1222,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         AllApplications.Any(row => ApplicationProtectionIdentity.MatchesName(row.ApplicationName, applicationName) && row.IsBlocked.HasValue) ||
         TopApps.Any(row => ApplicationProtectionIdentity.MatchesName(row.ApplicationName, applicationName) && row.IsBlocked.HasValue);
 
-    private void QueueProtectionStateResult(DataStatisticsContextStamp context, string applicationId,
-        string applicationName, ApplicationProtectionStateReadResult result) =>
-        ApplicationProtectionStateChanged(this, new ApplicationProtectionStateChangedEventArgs(
-            context.RouterProfileId, context.Version, applicationId, applicationName,
-            result.IsBlocked, result.Availability, result.Revision));
-
     private void RefreshApplicationViewForProtectionChanges()
     {
         // Access state is not part of the default All/search filter. Avoid a
@@ -1035,7 +1230,12 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             AllApplicationsView.Refresh();
     }
 
-    private void ActiveRouterProfileChanged(object? sender, EventArgs e) => CancelApplicationAccessStateLoad();
+    private void ActiveRouterProfileChanged(object? sender, EventArgs e)
+    {
+        CancelBackgroundPreload();
+        RotateRouterSessionCancellation();
+        CancelApplicationAccessStateLoad();
+    }
 
     private void ApplicationProtectionStateChanged(object? sender, ApplicationProtectionStateChangedEventArgs e)
     {
@@ -1958,13 +2158,16 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         _disposed = true;
         if (_routerProfiles is not null)
             _routerProfiles.ActiveProfileChanged -= ActiveRouterProfileChanged;
+        if (_passLockService is not null)
+            _passLockService.Locked -= PassLockService_Locked;
         ThemeService.ThemeChanged -= ThemeService_ThemeChanged;
-        _applicationStateLoadCancellation?.Cancel();
+        CancelBackgroundPreload();
+        CancelApplicationAccessStateLoad();
         _dataStatisticsService.ApplicationProtectionStateChanged -= ApplicationProtectionStateChanged;
         _disposeCancellation.Cancel();
-        _disposeCancellation.Dispose();
-        _refreshGate.Dispose();
-        _detailGate.Dispose();
+        // In-flight async continuations may still be unwinding after the WPF
+        // window closes. Keep this app-lifetime source alive so they can observe
+        // cancellation without racing a disposed CancellationTokenSource.
     }
 }
 

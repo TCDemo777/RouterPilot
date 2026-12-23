@@ -293,6 +293,15 @@ namespace RouterPilot.Views
                     TrafficRefreshTask,
                     true);
             }
+
+            // Start the optional Applications preload only after the dashboard's
+            // essential initial router refresh has completed. It is app-owned and
+            // fire-and-forget so it cannot extend window startup or block navigation.
+            if (_viewModel.RouterConnected && _viewModel.HasActiveRouterProfile)
+            {
+                DevelopmentCrashDiagnostics.Write("Dashboard.ApplicationsPreload.Scheduled", "reason=initial-router-connected");
+                _ = _dataStatistics.PreloadApplicationDataAsync();
+            }
         }
 
         private async Task RefreshDashboard(
@@ -954,6 +963,11 @@ namespace RouterPilot.Views
                     await _routerManagerUsageGate.WaitAsync();
                     _routerManagerUsageGate.Release();
                     await _refreshCoordinator.RunNowAsync(DashboardRefreshTask);
+                    if (_viewModel.RouterConnected && _viewModel.HasActiveRouterProfile)
+                    {
+                        DevelopmentCrashDiagnostics.Write("Dashboard.ApplicationsPreload.Scheduled", "reason=router-profile-connected");
+                        _ = _dataStatistics.PreloadApplicationDataAsync();
+                    }
                 }
                 finally
                 {

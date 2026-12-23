@@ -578,6 +578,9 @@ namespace RouterPilot
 
         protected override void OnExit(ExitEventArgs e)
         {
+#if DEBUG
+            DevelopmentCrashDiagnostics.Write("AppExit", $"reason={e.ApplicationExitCode} exitCode={Environment.ExitCode}");
+#endif
             StartupDiagnostics.Write($"Application shutdown requested; exit code {Environment.ExitCode}.");
             if (_services is not null)
             {
@@ -588,6 +591,17 @@ namespace RouterPilot
                 catch
                 {
                     // Shutdown must continue even if optional local history cannot be flushed.
+                }
+                try
+                {
+                    // Cancel app-owned Analytics preloading before application
+                    // services begin shutting down; it may be active without an
+                    // Analytics view in the visual tree.
+                    Services.GetRequiredService<DataStatisticsViewModel>().Dispose();
+                }
+                catch
+                {
+                    // Shutdown must continue even if optional Analytics cleanup fails.
                 }
             }
             _trayManager?.Dispose();

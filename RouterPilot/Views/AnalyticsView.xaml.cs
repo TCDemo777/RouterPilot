@@ -95,11 +95,14 @@ namespace RouterPilot.Views
                 if (AnalyticsTabs.SelectedIndex is 1 or 2)
                 {
                     DevelopmentCrashDiagnostics.Write("Analytics.InitialInventory.Begin", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} tokenCanceled={token.IsCancellationRequested}");
-                    await _dataStatistics.EnsureLoadedAsync(token);
+                    if (AnalyticsTabs.SelectedIndex == 2)
+                        await _dataStatistics.PreloadApplicationDataAsync();
+                    else
+                        await _dataStatistics.EnsureLoadedAsync(token);
                     DevelopmentCrashDiagnostics.Write("Analytics.InitialInventory.End", $"generation={generation} tab={AnalyticsTabs.SelectedIndex} tokenCanceled={token.IsCancellationRequested} loaded={_dataStatistics.HasLoaded} loading={_dataStatistics.IsLoading} applications={_dataStatistics.AllApplications.Count} status={_dataStatistics.Status}");
                 }
                 else
-                    _dataStatistics.CancelApplicationAccessStateLoad();
+                    _dataStatistics.CancelApplicationAccessStateLoad(viewOwnedOnly: true);
 
                 // Navigation can unload the view while initial data retrieval is
                 // pending. Never let that stale continuation start a new policy
@@ -117,7 +120,7 @@ namespace RouterPilot.Views
                     DevelopmentCrashDiagnostics.Write("Analytics.AccessVerification.End", $"generation={generation} rows={_dataStatistics.AllApplications.Count} loading={_dataStatistics.IsLoadingApplicationAccessStates} tokenCanceled={token.IsCancellationRequested}");
                 }
                 else
-                    _dataStatistics.CancelApplicationAccessStateLoad();
+                    _dataStatistics.CancelApplicationAccessStateLoad(viewOwnedOnly: true);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -397,7 +400,7 @@ namespace RouterPilot.Views
             activation?.Cancel();
             DevelopmentCrashDiagnostics.Write("Analytics.Unloaded.ActivationCanceled", $"generation={Interlocked.Read(ref _activationGeneration)} hadActivationToken={activation is not null} tokenCanceled={activation?.IsCancellationRequested ?? false}");
             activation?.Dispose();
-            _dataStatistics.CancelApplicationAccessStateLoad();
+            _dataStatistics.CancelApplicationAccessStateLoad(viewOwnedOnly: true);
             _speedTestService.PropertyChanged -= SpeedTestService_PropertyChanged;
             _passLock.Locked -= PassLock_Locked;
             DevelopmentCrashDiagnostics.Write("Analytics.Unloaded.End", $"generation={Interlocked.Read(ref _activationGeneration)} inventoryLoading={_dataStatistics.IsLoading} accessVerificationLoading={_dataStatistics.IsLoadingApplicationAccessStates}");
@@ -454,8 +457,15 @@ namespace RouterPilot.Views
                 _dataStatistics.SelectedApplicationFilter = filter;
         }
 
-        private async void LoadApplicationAccessStates_Click(object sender, RoutedEventArgs e) =>
+        private async void LoadApplicationAccessStates_Click(object sender, RoutedEventArgs e)
+        {
+            if (_dataStatistics.IsLoadingApplicationAccessStates)
+            {
+                _dataStatistics.CancelApplicationAccessStateLoad();
+                return;
+            }
             await _dataStatistics.LoadApplicationAccessStatesAsync();
+        }
 
         private async void RefreshApplicationDetail_Click(object sender, RoutedEventArgs e)
         {

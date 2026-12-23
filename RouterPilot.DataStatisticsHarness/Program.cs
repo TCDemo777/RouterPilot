@@ -921,7 +921,7 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
             typeof(RouterPilot.App).GetField("_services", System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.NonPublic)!.SetValue(app, appServices);
             using var viewModel = new DataStatisticsViewModel(service, new ClientInventoryState(),
-                new ClientProfileService(), context, profiles);
+                new ClientProfileService(), context, profiles, isolatedPassLock);
             var analyticsView = new RouterPilot.Views.AnalyticsView(new FakeInternetSpeedTestService(),
                 new SettingsService(Path.Combine(Path.GetTempPath(), $"RouterPilot-AnalyticsWpf-{Guid.NewGuid():N}")),
                 new DashboardViewModel(), viewModel);
@@ -1277,12 +1277,114 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                     tabs.SelectedIndex = 0;
                     tabs.SelectedIndex = 2;
                     DateTime resumeDeadline = DateTime.UtcNow.AddSeconds(5);
-                    while (viewModel.IsLoadingApplicationAccessStates && DateTime.UtcNow < resumeDeadline)
+                    while ((viewModel.IsLoadingApplicationAccessStates ||
+                            viewModel.AllApplications.Any(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading)) &&
+                           DateTime.UtcNow < resumeDeadline)
                         await Task.Delay(10);
                     Require(!viewModel.IsLoadingApplicationAccessStates &&
                             viewModel.AllApplications.All(row => row.ProtectionStateAvailability != ApplicationProtectionStateAvailability.Loading) &&
                             viewModel.AllApplications.Any(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Available),
                         $"A rapid return to Applications cancels and joins the prior policy read, then resumes one current access-state load without stuck Checking rows (loading={viewModel.IsLoadingApplicationAccessStates}, reads={client.ReadCount - readsBeforeReentry}, statuses={string.Join(',', viewModel.AllApplications.Select(row => row.ProtectionStateAvailability).Distinct())}, message={viewModel.ApplicationAccessStateStatus}).");
+
+                    // Router-profile callbacks can cancel from outside the WPF
+                    // dispatcher while navigation completion disposes the batch
+                    // CancellationTokenSource. Exercise the production cancellation
+                    // method concurrently with repeated completion in both orders.
+                    for (int cycle = 0; cycle < 16; cycle++)
+                    {
+                        viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 9)
+                            .Select(index => MakeSyntheticRow(index, $"cancel-race-{cycle}-{index}")));
+                        Task verification = viewModel.LoadApplicationAccessStatesAsync();
+                        Task cancellationStorm = Task.Run(async () =>
+                        {
+                            await Task.Delay(20 + (cycle % 5) * 15);
+                            for (int cancellation = 0; cancellation < 12; cancellation++)
+                            {
+                                viewModel.CancelApplicationAccessStateLoad();
+                                await Task.Delay(1);
+                            }
+                        });
+                        await Task.WhenAll(verification, cancellationStorm);
+                        Require(!viewModel.IsLoadingApplicationAccessStates &&
+                                viewModel.AllApplications.All(row => row.ProtectionStateAvailability != ApplicationProtectionStateAvailability.Loading),
+                            $"Concurrent navigation/profile cancellation remains safe during verification completion (cycle={cycle}, loading={viewModel.IsLoadingApplicationAccessStates}).");
+                    }
+
+                    // Exercise the same app-owned preload used after dashboard
+                    // connection. Navigate the actual Analytics view out of the
+                    // window while policy requests are active; view teardown must
+                    // not cancel the shared operation or publish into stale context.
+                    viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 12)
+                        .Select(index => MakeSyntheticRow(index, "preload")));
+                    typeof(DataStatisticsViewModel).GetField("_verifiedAccessStateContext",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .SetValue(viewModel, null);
+                    int readsBeforeBackgroundPreload = client.ReadCount;
+                    Task backgroundPreload = viewModel.PreloadApplicationDataAsync();
+                    DateTime preloadStartDeadline = DateTime.UtcNow.AddSeconds(2);
+                    while (!viewModel.IsLoadingApplicationAccessStates && DateTime.UtcNow < preloadStartDeadline)
+                        await Task.Delay(5);
+                    Require(viewModel.IsLoadingApplicationAccessStates,
+                        "The app-owned preload begins authoritative application access verification on the connected router.");
+                    window.Content = new Grid();
+                    await Task.Delay(35);
+                    Require(viewModel.IsLoadingApplicationAccessStates,
+                        "Leaving Analytics does not cancel application-owned preload verification.");
+                    await backgroundPreload;
+                    DateTime preloadPresentationDeadline = DateTime.UtcNow.AddSeconds(3);
+                    while (viewModel.AllApplications.Any(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Loading) &&
+                           DateTime.UtcNow < preloadPresentationDeadline)
+                        await Task.Delay(10);
+                    Require(!viewModel.IsLoadingApplicationAccessStates &&
+                            viewModel.AllApplications.All(row => row.ProtectionStateAvailability != ApplicationProtectionStateAvailability.Loading) &&
+                            client.ReadCount > readsBeforeBackgroundPreload,
+                        $"Background preloading completes and publishes access states while Analytics is unloaded (loading={viewModel.IsLoadingApplicationAccessStates}, reads={client.ReadCount - readsBeforeBackgroundPreload}, rows={viewModel.AllApplications.Count}, states={string.Join(',', viewModel.AllApplications.Select(row => row.ProtectionStateAvailability).Distinct())}, status={viewModel.ApplicationAccessStateStatus}).");
+                    int readsAfterBackgroundPreload = client.ReadCount;
+                    window.Content = analyticsView;
+                    window.UpdateLayout();
+                    await Task.Delay(100);
+                    Require(client.ReadCount == readsAfterBackgroundPreload,
+                        "Returning to Applications reuses freshly preloaded statistics and access states without restarting verification.");
+
+                    viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 12)
+                        .Select(index => MakeSyntheticRow(index, "preload-profile-change")));
+                    typeof(DataStatisticsViewModel).GetField("_verifiedAccessStateContext",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .SetValue(viewModel, null);
+                    Task staleProfilePreload = viewModel.PreloadApplicationDataAsync();
+                    DateTime stalePreloadStartDeadline = DateTime.UtcNow.AddSeconds(2);
+                    while (!viewModel.IsLoadingApplicationAccessStates && DateTime.UtcNow < stalePreloadStartDeadline)
+                        await Task.Delay(5);
+                    context.Switch("wpf-router-preload-next");
+                    viewModel.ResetForRouterSession();
+                    await staleProfilePreload;
+                    Require(viewModel.AllApplications.Count == 0 && !viewModel.IsLoadingApplicationAccessStates,
+                        "Switching router context cancels background preload and rejects data from the previous profile.");
+                    await viewModel.RefreshCommand.ExecuteAsync(null);
+                    viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 4)
+                        .Select(index => MakeSyntheticRow(index, "preload-next-profile")));
+                    await viewModel.PreloadApplicationDataAsync();
+                    Require(viewModel.AllApplications.Count == 4 &&
+                            viewModel.AllApplications.All(row => row.ProtectionStateAvailability != ApplicationProtectionStateAvailability.Loading),
+                        "A new router profile can start and complete its own application preload after the prior profile is cancelled.");
+
+                    // A locked, protected Applications area must never start the
+                    // startup preload. Use the harness's isolated PassLock store.
+                    isolatedPassLock.Configure("1234", new PassLockSettings
+                    {
+                        Enabled = true,
+                        AnalyticsApplications = true
+                    });
+                    isolatedPassLock.Lock();
+                    int readsBeforeLockedPreload = client.ReadCount;
+                    typeof(DataStatisticsViewModel).GetField("_verifiedAccessStateContext",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .SetValue(viewModel, null);
+                    await viewModel.PreloadApplicationDataAsync();
+                    Require(client.ReadCount == readsBeforeLockedPreload && !viewModel.IsLoadingApplicationAccessStates,
+                        "PassLock prevents preloading protected application policy while locked.");
+                    Require(isolatedPassLock.TryUnlock("1234"), "The harness can unlock its isolated PassLock policy after the preload check.");
+                    isolatedPassLock.Disable("1234");
 
                     await ValidateWifiEditorPresentationAsync(window, app, context);
                 }
