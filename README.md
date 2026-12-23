@@ -10,7 +10,7 @@
 
 RouterPilot is a free and open-source Windows desktop companion for managing and understanding supported GL.iNet home routers and AdGuard Home. It brings live network status, device context, Wi-Fi signal information, traffic analytics and supported management actions into one application.
 
-> **Prepared release candidate:** RouterPilot v3.0.7 — The Christmas Special (publication is pending owner approval). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
+> **Latest stable release:** [RouterPilot v3.0.7 — The Christmas Special](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.7). Router models and firmware expose different capabilities; review [known limitations](#compatibility-and-known-limitations).
 
 [![Download RouterPilot v3.0.7](https://img.shields.io/badge/Download-RouterPilot%20v3.0.7-2ea44f?style=for-the-badge)](https://github.com/TCDemo777/RouterPilot/releases/tag/v3.0.7)
 
@@ -44,7 +44,7 @@ See the [v3.0.7 release notes](docs/release-notes/v3.0.7.md) for details, or bro
 
 ## Downloads
 
-The v3.0.7 release assets are being prepared and will be linked after owner approval. Verify the MSI or ZIP with the checksum file before installing or extracting it.
+RouterPilot v3.0.7 is available from the [latest stable release](https://github.com/TCDemo777/RouterPilot/releases/latest). Verify the downloaded MSI or ZIP with the checksum file before installing or extracting it.
 
 - [RouterPilot-3.0.7-x64.msi](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.7/RouterPilot-3.0.7-x64.msi) — Windows Installer package.
 - [RouterPilot-v3.0.7-win-x64.zip](https://github.com/TCDemo777/RouterPilot/releases/download/v3.0.7/RouterPilot-v3.0.7-win-x64.zip) — self-contained portable application.

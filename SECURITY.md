@@ -4,7 +4,7 @@
 
 | Version | Support status |
 | --- | --- |
-| 3.0.7 | Prepared stable release; publication pending owner approval |
+| 3.0.7 | Current stable release |
 | Earlier releases | Update recommended |
 
 ## Reporting a Vulnerability
