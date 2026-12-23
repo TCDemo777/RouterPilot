@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using RouterPilot.Models;
 using RouterPilot.ViewModels;
 
@@ -57,34 +56,4 @@ public static class NetworkHealthCentreProjection
         return value >= 80 ? "Attention" : value >= 65 ? "Attention" : "Healthy";
     }
 
-    public static string BuildHomeNetworkReport(DashboardViewModel dashboard)
-    {
-        IReadOnlyList<NetworkHealthObservation> observations = Create(dashboard);
-        StringBuilder report = new("RouterPilot Home Network Report\n\n");
-        report.AppendLine($"Generated: {DateTime.Now:g}");
-        report.AppendLine("This report summarizes currently loaded RouterPilot observations. It is not a complete router configuration backup.\n");
-        report.AppendLine("ROUTER");
-        report.AppendLine($"Model: {Safe(dashboard.RouterModel)}");
-        report.AppendLine($"Firmware: {Safe(dashboard.FirmwareVersion)}");
-        report.AppendLine($"Temperature: {Safe(dashboard.Temperature)} ({TemperatureState(dashboard.TemperatureCelsius)})");
-        report.AppendLine("\nDOMAINS");
-        foreach (NetworkHealthObservation item in observations)
-            report.AppendLine($"{item.Domain}: {item.State} — {item.Summary}");
-        report.AppendLine("\nNETWORK");
-        report.AppendLine($"Current clients: {dashboard.LanClients.Count(client => client.IsOnline)}");
-        report.AppendLine($"Active Wi-Fi networks: {dashboard.ActiveWifiNetworkCount}");
-        report.AppendLine($"DHCP reservations: {(dashboard.DhcpLoaded ? dashboard.DhcpReservations.Count.ToString(CultureInfo.InvariantCulture) : "Unavailable")}");
-        report.AppendLine("\nSERVICES");
-        RouterAdvancedSnapshot advanced = dashboard.AdvancedRouterSnapshot;
-        report.AppendLine($"IoT network: {Bool(advanced.IoTEnabled)}");
-        report.AppendLine($"SQM: {Bool(advanced.SqmEnabled)} ({Safe(advanced.SqmQueueDiscipline)})");
-        report.AppendLine($"WebDAV: {Bool(advanced.WebDavEnabled)}");
-        report.AppendLine($"DLNA runtime: {Bool(advanced.DlnaRunning)}");
-        report.AppendLine($"ZeroTier: {(advanced.ZeroTierInstalled == true ? Bool(advanced.ZeroTierEnabled) : "Not observed")}");
-        report.AppendLine("\nPrivacy: addresses, client identities, SSIDs, domains, endpoints, paths, credentials and raw router output are omitted.");
-        return report.ToString();
-    }
-
-    private static string Safe(string? value) => string.IsNullOrWhiteSpace(value) || value == "-" ? "Unavailable" : value;
-    private static string Bool(bool? value) => value switch { true => "Enabled", false => "Disabled", _ => "Unknown" };
 }

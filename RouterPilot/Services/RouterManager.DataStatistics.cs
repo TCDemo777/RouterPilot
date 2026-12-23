@@ -49,6 +49,27 @@ public partial class RouterManager
         return DataStatisticsParser.ParseFullSnapshot(GetDataStatisticsResult(document));
     }
 
+    public async Task SetApplicationStatisticsPeriodAsync(string period, CancellationToken cancellationToken = default)
+    {
+        if (period is not ("hour" or "day" or "week"))
+            throw new ArgumentOutOfRangeException(nameof(period), "The application statistics period is not supported.");
+
+        string sessionId = await _sessionService.GetAdminTokenAsync(cancellationToken);
+        using JsonDocument document = await _sessionService.CallAsync(
+            sessionId,
+            "flow_statistics",
+            "set_statistics_rule",
+            new { enable = true, time = period, type = "app" },
+            cancellationToken);
+
+        if (document.RootElement.TryGetProperty("error", out JsonElement error))
+        {
+            int? code = error.TryGetProperty("code", out JsonElement codeElement) &&
+                codeElement.TryGetInt32(out int numericCode) ? numericCode : null;
+            throw new DataStatisticsRpcException(code);
+        }
+    }
+
     public async Task<ApplicationTrafficDetail> GetAppFlowStatisticsAsync(
         string applicationId, string applicationName, CancellationToken cancellationToken = default)
     {

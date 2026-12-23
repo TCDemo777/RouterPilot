@@ -526,6 +526,13 @@ namespace RouterPilot.Views
 
                 _viewModel.RefreshStatusIndicators();
 
+                // Connectivity shares the existing dashboard cadence rather than owning a
+                // second timer. Its port probe is performed only while that page is visible.
+                if (PageContent.Content is RouterView routerView)
+                    await routerView.RefreshVisibleTelemetryAsync();
+                ThrowIfRouterSessionChanged(routerSession);
+                ThrowIfResumeGenerationChanged(resumeGeneration);
+
                 _viewModel.LastRefresh =
                     "Last refresh: " +
                     DateTime.Now.ToString(
@@ -1706,6 +1713,17 @@ namespace RouterPilot.Views
         }
 
         public void NavigateToRouterOverview() => Router_Click(this, new RoutedEventArgs());
+
+        public void NavigateToRouterSection(RouterSystemSection section)
+        {
+            SetProtectedArea(null);
+            RouterView router = PageContent.Content as RouterView ?? new RouterView(
+                (area, name) => EnsurePassLockForArea(area, name, navigateToOverviewOnCancel: false));
+            PageContent.Content = router;
+            SelectNavigationButton(RouterButton);
+            router.NavigateToSection(section);
+        }
+
         public void NavigateToRouterLogs()
         {
             SetProtectedArea(null);
@@ -1734,14 +1752,11 @@ namespace RouterPilot.Views
         public void NavigateToMaintenanceTab(MaintenanceTab tab)
         {
             SetProtectedArea(null);
-            MaintenanceView maintenance = PageContent.Content as MaintenanceView ?? new MaintenanceView(
-                _maintenanceViewModel,
-                _viewModel,
-                RefreshNowAsync,
-                authorizeArea: (area, name) => EnsurePassLockForArea(area, name, navigateToOverviewOnCancel: false));
-            PageContent.Content = maintenance;
-            SelectNavigationButton(MaintenanceButton);
-            maintenance.NavigateToTab(tab);
+            RouterView router = PageContent.Content as RouterView ?? new RouterView(
+                (area, name) => EnsurePassLockForArea(area, name, navigateToOverviewOnCancel: false));
+            PageContent.Content = router;
+            SelectNavigationButton(RouterButton);
+            router.NavigateToMaintenance();
         }
 
         public void NavigateToGlobalSearchResult(GlobalSearchResult result)
@@ -1750,6 +1765,17 @@ namespace RouterPilot.Views
             {
                 case "overview": Overview_Click(this, new RoutedEventArgs()); break;
                 case "router": Router_Click(this, new RoutedEventArgs()); break;
+                case "router-connectivity": NavigateToRouterSection(RouterSystemSection.Connectivity); break;
+                case "router-internet-dns": NavigateToRouterSection(RouterSystemSection.InternetAndDns); break;
+                case "router-system": NavigateToRouterSection(RouterSystemSection.System); break;
+                case "router-packages":
+                    {
+                        RouterView router = PageContent.Content as RouterView ?? new RouterView((area, name) => EnsurePassLockForArea(area, name, navigateToOverviewOnCancel: false));
+                        PageContent.Content = router;
+                        SelectNavigationButton(RouterButton);
+                        router.NavigateToPackages();
+                        break;
+                    }
                 case "clients":
                     if (string.Equals(result.Category, "Client", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1775,17 +1801,19 @@ namespace RouterPilot.Views
                 case "activity-notifications": NavigateToActivity("Notifications"); break;
                 case "activity-dev": NavigateToActivity("Dev only"); break;
                 case "activity-system": NavigateToActivity("All activity", "Router & System"); break;
-                case "maintenance": Maintenance_Click(this, new RoutedEventArgs()); break;
-                case "maintenance-overview": NavigateToMaintenanceTab(MaintenanceTab.Overview); break;
-                case "maintenance-health": NavigateToMaintenanceTab(MaintenanceTab.Health); break;
-                case "maintenance-snapshots": NavigateToMaintenanceTab(MaintenanceTab.Snapshots); break;
+                case "maintenance":
+                case "maintenance-overview":
+                case "router-maintenance": NavigateToMaintenanceTab(MaintenanceTab.Overview); break;
+                case "maintenance-health":
+                case "maintenance-snapshots": NavigateToMaintenanceTab(MaintenanceTab.Overview); break;
                 case "maintenance-firmware":
                 case "router-firmware": NavigateToRouterFirmware(); break;
                 case "maintenance-logs": NavigateToActivity("All activity", "Maintenance"); break;
-                case "maintenance-reports": NavigateToMaintenanceTab(MaintenanceTab.Reports); break;
-                case "maintenance-support": NavigateToMaintenanceTab(MaintenanceTab.Support); break;
                 case "about": About_Click(this, new RoutedEventArgs()); break;
                 case "router-logs": NavigateToRouterLogs(); break;
+                case "router-software":
+                case "router-adguard-home": NavigateToRouterSection(RouterSystemSection.AdGuardHome); break;
+                case "router-tailscale": NavigateToRouterSection(RouterSystemSection.Tailscale); break;
                 case "settings": NavigationSettings_Click(this, new RoutedEventArgs()); break;
                 case "health": NavigateToHealthTarget("overview"); break;
                 case "network": Network_Click(this, new RoutedEventArgs()); break;
@@ -1948,20 +1976,6 @@ namespace RouterPilot.Views
             SetProtectedArea(PassLockArea.Vpn);
             PageContent.Content = new VpnView();
             SelectNavigationButton(VpnButton);
-        }
-
-        private void Maintenance_Click(
-            object sender,
-            RoutedEventArgs e)
-        {
-            SetProtectedArea(null);
-            PageContent.Content = new MaintenanceView(
-                _maintenanceViewModel,
-                _viewModel,
-                RefreshNowAsync,
-                authorizeArea: (area, name) => EnsurePassLockForArea(area, name, navigateToOverviewOnCancel: false));
-
-            SelectNavigationButton(MaintenanceButton);
         }
 
         private void Clients_Click(
@@ -2182,7 +2196,6 @@ namespace RouterPilot.Views
                 WifiButton,
                 RouterButton,
                 VpnButton,
-                MaintenanceButton,
                 ClientsButton,
                 TimelineButton,
                 SearchButton,

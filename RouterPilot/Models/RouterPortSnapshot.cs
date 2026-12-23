@@ -38,6 +38,15 @@ public sealed record RouterPortSnapshot(
     bool IsPhysical,
     bool IsVirtual)
 {
+    /// <summary>Observed receive rate between two valid physical-port samples; never inferred from WAN totals.</summary>
+    public string RxThroughputDisplay { get; init; } = "Unavailable";
+    /// <summary>Observed transmit rate between two valid physical-port samples; never inferred from WAN totals.</summary>
+    public string TxThroughputDisplay { get; init; } = "Unavailable";
+    /// <summary>True only when the latest valid per-port counter interval contained traffic.</summary>
+    public bool HasTrafficActivity { get; init; }
+    /// <summary>Distinguishes unavailable counters from a genuine idle physical link.</summary>
+    public bool HasPerPortTrafficCounters => RxBytes.HasValue && TxBytes.HasValue;
+
     public string SpeedDisplay => NegotiatedSpeedMbps switch
     {
         >= 1000 => $"{NegotiatedSpeedMbps / 1000.0:0.0} Gbps",

@@ -26,12 +26,13 @@ public partial class MaintenanceView : UserControl
     private MaintenanceTab _selectedTab = MaintenanceTab.Overview;
     private readonly Func<PassLockArea, string, bool>? _authorizeArea;
     private readonly PassLockService _passLock;
+    private readonly MaintenanceTab? _hostedTab;
     private MaintenanceTab _lastAllowedTab = MaintenanceTab.Overview;
 
     public MaintenanceView(MaintenanceViewModel viewModel, DashboardViewModel dashboard, Func<Task> refreshAll,
         MaintenanceExternalLauncher? externalLauncher = null,
         IMaintenanceInteractiveSessionFactory? interactiveSessionFactory = null,
-        Func<PassLockArea, string, bool>? authorizeArea = null)
+        Func<PassLockArea, string, bool>? authorizeArea = null, MaintenanceTab? hostedTab = null)
     {
         InitializeComponent();
         _refreshAll = refreshAll;
@@ -39,15 +40,29 @@ public partial class MaintenanceView : UserControl
         _interactiveSessionFactory = interactiveSessionFactory ?? ((App)Application.Current).Services
             .GetRequiredService<IMaintenanceInteractiveSessionFactory>();
         _authorizeArea = authorizeArea;
+        _hostedTab = hostedTab;
         _passLock = ((App)Application.Current).Services.GetRequiredService<PassLockService>();
         _passLock.Locked += PassLock_Locked;
         Unloaded += (_, _) => _passLock.Locked -= PassLock_Locked;
         viewModel.AttachDashboard(dashboard);
         DataContext = viewModel;
+        if (_hostedTab is not null)
+        {
+            MaintenanceTabs.Visibility = Visibility.Collapsed;
+            MaintenanceContent.Children[0].Visibility = Visibility.Collapsed;
+            MaintenanceContent.Children[1].Visibility = Visibility.Collapsed;
+            ApplyMaintenanceTab(MaintenanceTab.Overview);
+        }
         ApplyMaintenanceTab(_selectedTab);
     }
 
     public MaintenanceTab SelectedMaintenanceTab => _selectedTab;
+
+    public void ActivateHostedTab(MaintenanceTab tab)
+    {
+        if (_hostedTab != tab) return;
+        NavigateToTab(tab);
+    }
 
     private void PassLock_Locked(object? sender, EventArgs e)
     {
@@ -72,7 +87,7 @@ public partial class MaintenanceView : UserControl
         };
         if (area is PassLockArea requested && _authorizeArea is not null && !_authorizeArea(requested, tab == MaintenanceTab.AdGuardHome ? "Maintenance AdGuard Home" : "Maintenance Tailscale"))
         {
-            MaintenanceTabs.SelectedIndex = (int)_lastAllowedTab;
+            SelectTab(_lastAllowedTab);
             return;
         }
         _selectedTab = tab;
@@ -86,31 +101,45 @@ public partial class MaintenanceView : UserControl
 
     private void ApplyMaintenanceTab(MaintenanceTab tab)
     {
-        Set(OverviewStatusSection, tab == MaintenanceTab.Health);
-        Set(OverviewCurrentSection, tab == MaintenanceTab.Health);
+        tab = MaintenanceTabSelection.Normalize(tab);
+        Set(OverviewStatusSection, false);
+        Set(OverviewCurrentSection, false);
         Set(MaintenanceDesignSection, tab == MaintenanceTab.Overview);
         Set(QuickActionsSection, false);
         Set(ServiceActionsSection, false);
         Set(DiagnosticsSection, false);
-        Set(SnapshotsSection, tab == MaintenanceTab.Snapshots);
+        Set(SnapshotsSection, false);
         Set(AdGuardHomeSection, tab == MaintenanceTab.AdGuardHome);
         Set(TailscaleSection, tab == MaintenanceTab.Tailscale);
-        Set(ReportsSection, tab == MaintenanceTab.Reports);
-        Set(SupportSection, tab == MaintenanceTab.Support);
         Set(BackupSection, false);
-        Set(ServicesSection, tab == MaintenanceTab.Health);
+        Set(ServicesSection, false);
     }
 
     private static void Set(UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
     public void NavigateToTab(MaintenanceTab tab)
     {
+        tab = MaintenanceTabSelection.Normalize(tab);
         PassLockArea? area = tab switch { MaintenanceTab.AdGuardHome => PassLockArea.MaintenanceAdGuardHome, MaintenanceTab.Tailscale => PassLockArea.MaintenanceTailscale, _ => null };
         if (area is PassLockArea requested && _authorizeArea is not null && !_authorizeArea(requested, tab == MaintenanceTab.AdGuardHome ? "Maintenance AdGuard Home" : "Maintenance Tailscale")) return;
         _selectedTab = tab;
         _lastAllowedTab = tab;
-        MaintenanceTabs.SelectedIndex = (int)tab;
+        SelectTab(tab);
         ApplyMaintenanceTab(tab);
+    }
+
+    private void SelectTab(MaintenanceTab tab)
+    {
+        string tag = MaintenanceTabSelection.Normalize(tab).ToString();
+        for (int index = 0; index < MaintenanceTabs.Items.Count; index++)
+        {
+            if (MaintenanceTabs.Items[index] is TabItem { Tag: string itemTag } && string.Equals(itemTag, tag, StringComparison.Ordinal))
+            {
+                MaintenanceTabs.SelectedIndex = index;
+                return;
+            }
+        }
+        MaintenanceTabs.SelectedIndex = 0;
     }
 
     private async void RunAction_Click(object sender, RoutedEventArgs e)
@@ -129,22 +158,6 @@ public partial class MaintenanceView : UserControl
     {
         if (DataContext is MaintenanceViewModel viewModel)
             viewModel.CaptureStateSnapshot();
-    }
-
-    private void CopyHomeReport_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MaintenanceViewModel viewModel) return;
-        try { Clipboard.SetText(viewModel.HomeNetworkReportText); MessageBox.Show("Privacy-safe home network report copied.", "RouterPilot", MessageBoxButton.OK, MessageBoxImage.Information); }
-        catch { MessageBox.Show("The report could not be copied.", "RouterPilot", MessageBoxButton.OK, MessageBoxImage.Warning); }
-    }
-
-    private void SaveHomeReport_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MaintenanceViewModel viewModel) return;
-        SaveFileDialog dialog = new() { Title = "Save home network report", Filter = "Text file (*.txt)|*.txt", DefaultExt = ".txt", FileName = "RouterPilot-Network-Report-" + DateTime.Now.ToString("yyyy-MM-dd") + ".txt" };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        try { File.WriteAllText(dialog.FileName, viewModel.HomeNetworkReportText); MessageBox.Show("Privacy-safe home network report saved.", "RouterPilot", MessageBoxButton.OK, MessageBoxImage.Information); }
-        catch { MessageBox.Show("The report could not be saved.", "RouterPilot", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private async void CompareSnapshot_Click(object sender, RoutedEventArgs e)
@@ -352,36 +365,6 @@ public partial class MaintenanceView : UserControl
         {
             MessageBox.Show("The configured router administration address is not valid.", "Open router administration",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-    }
-
-    private void CopySupportSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MaintenanceViewModel viewModel) return;
-        try
-        {
-            Clipboard.SetText(viewModel.BuildSupportSnapshot());
-            MessageBox.Show("Support snapshot copied.", "RouterPilot Support", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        catch
-        {
-            MessageBox.Show("Support snapshot could not be copied.", "RouterPilot Support", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-    }
-
-    private void ExportSupportSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MaintenanceViewModel viewModel) return;
-        SaveFileDialog dialog = new() { Title = "Export support snapshot", Filter = "Text file (*.txt)|*.txt|Markdown file (*.md)|*.md", DefaultExt = ".txt", FileName = "RouterPilot-Support-Snapshot.txt" };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        try
-        {
-            File.WriteAllText(dialog.FileName, viewModel.BuildSupportSnapshot());
-            MessageBox.Show("Support snapshot exported.", "RouterPilot Support", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        catch
-        {
-            MessageBox.Show("Support snapshot could not be exported.", "RouterPilot Support", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

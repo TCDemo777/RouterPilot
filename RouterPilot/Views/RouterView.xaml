@@ -16,6 +16,38 @@
             <Setter Property="TextAlignment" Value="Right" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <DataTemplate x:Key="Router.EthernetPortTile">
+            <Border Width="136" Margin="6" Padding="10" Style="{DynamicResource Card.Compact}">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="{Binding FriendlyName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding InterfaceName}"/>
+                    <Grid Width="76" Height="58" Margin="0,8,0,8" ToolTip="{Binding InterfaceName}">
+                        <Border Margin="2" Padding="5" CornerRadius="7" BorderThickness="1" Background="{DynamicResource Brush.SurfaceMuted}" BorderBrush="{DynamicResource Brush.Border}">
+                            <Border Padding="10,12,10,7" CornerRadius="3" Background="{DynamicResource Brush.WindowBackground}" BorderBrush="{DynamicResource Brush.TextMuted}" BorderThickness="1">
+                                <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Carrier}" Value="True"><Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}"/><Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Rectangle Grid.Column="0" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="1" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="2" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="3" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="4" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="5" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="6" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                    <Rectangle Grid.Column="7" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#FFD4A72C"/>
+                                </Grid>
+                            </Border>
+                        </Border>
+                        <Ellipse Width="9" Height="9" Margin="7,0,0,7" HorizontalAlignment="Left" VerticalAlignment="Bottom" Fill="{DynamicResource Brush.TextMuted}"><Ellipse.Style><Style TargetType="Ellipse"><Style.Triggers><DataTrigger Binding="{Binding Carrier}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.Success}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#FF22C55E" BlurRadius="8" ShadowDepth="0" Opacity="0.75"/></Setter.Value></Setter></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+                        <Ellipse Width="9" Height="9" Margin="0,0,7,7" HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{DynamicResource Brush.TextMuted}"><Ellipse.Style><Style TargetType="Ellipse"><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding HasTrafficActivity}" Value="True"/><Condition Binding="{Binding IsPortActivityAnimationEnabled, RelativeSource={RelativeSource AncestorType={x:Type views:RouterView}}}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Fill" Value="{DynamicResource Brush.Warning}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#FFF59E0B" BlurRadius="11" ShadowDepth="0" Opacity="0.9"/></Setter.Value></Setter><MultiDataTrigger.EnterActions><BeginStoryboard x:Name="ActivityPulse"><Storyboard RepeatBehavior="Forever"><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.08" To="1" Duration="0:0:0.35" AutoReverse="True"/></Storyboard></BeginStoryboard></MultiDataTrigger.EnterActions><MultiDataTrigger.ExitActions><StopStoryboard BeginStoryboardName="ActivityPulse"/></MultiDataTrigger.ExitActions></MultiDataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" Text="?"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding Carrier}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger><DataTrigger Binding="{Binding Carrier}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                    </Grid>
+                    <TextBlock HorizontalAlignment="Center" Style="{DynamicResource Text.Secondary}" Text="{Binding LinkState}"/>
+                    <TextBlock Margin="0,2,0,0" HorizontalAlignment="Center" Style="{DynamicResource Text.Muted}" Text="{Binding SpeedDisplay}"/>
+                    <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding RxThroughputDisplay, StringFormat=RX {0}}"/>
+                    <TextBlock HorizontalAlignment="Center" FontSize="11" Style="{DynamicResource Text.Muted}" Text="{Binding TxThroughputDisplay, StringFormat=TX {0}}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
     </UserControl.Resources>
     <Grid Margin="24">
         <Grid.RowDefinitions>
@@ -85,48 +117,37 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="Ports">
-                <Grid Margin="0,18,0,0">
+            <TabItem Header="Connectivity">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,12,12,12">
+                        <Border Padding="14" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Ethernet Ports"/>
+                                <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="Read-only physical interface telemetry and session observations."/>
+                                <Grid Margin="0,0,0,4">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <StackPanel>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock x:Name="PortsStatus" Style="{DynamicResource Text.Muted}" Text="Loading read-only interface telemetry…"/><TextBlock x:Name="PortsSummary" Margin="0,3,0,0" Style="{DynamicResource Text.Secondary}"/><TextBlock x:Name="PortsAttention" Margin="0,3,0,0" Foreground="{DynamicResource Brush.Warning}" TextWrapping="Wrap"/></StackPanel><Button Grid.Column="1" Content="Copy Ports Summary" Style="{DynamicResource Button.Secondary}" Click="CopyPortsSummary_Click"/></Grid>
+                        <WrapPanel Margin="0,10,0,0"><StackPanel Margin="0,0,14,0" Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,5,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Success}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Link"/></StackPanel><StackPanel Margin="0,0,14,0" Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,5,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Warning}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Activity"/></StackPanel><StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,5,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.TextMuted}"/><TextBlock Style="{DynamicResource Text.Muted}" Text="Inactive or unavailable"/></StackPanel></WrapPanel>
                         <TextBlock x:Name="PortsSessionText" Margin="0,10,0,0" Style="{DynamicResource Text.Muted}" Text="Session history (RouterPilot observations)"/>
                         <ListBox x:Name="PortsHistoryList" MaxHeight="110" BorderThickness="0" Background="Transparent"/>
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="PortsList" Margin="0,10,0,0">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <GroupBox Header="{Binding FriendlyName}" Margin="0,0,0,10">
-                                        <Grid Margin="14">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding LinkState}"/>
-                                                <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding InterfaceName}"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="1">
-                                                <TextBlock Style="{DynamicResource Text.Muted}" Text="Speed / Duplex"/>
-                                                <TextBlock Text="{Binding SpeedDisplay}"/>
-                                                <TextBlock Text="{Binding Duplex}"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2">
-                                                <TextBlock Style="{DynamicResource Text.Muted}" Text="RX / TX totals"/>
-                                                <TextBlock Text="{Binding RxBytesDisplay}"/>
-                                                <TextBlock Text="{Binding TxBytesDisplay}"/>
-                                                <TextBlock Margin="0,4,0,0" Style="{DynamicResource Text.Muted}" Text="Errors / drops"/>
-                                                <TextBlock Text="{Binding ErrorsDisplay}"/>
-                                                <TextBlock Text="{Binding DropsDisplay}"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </GroupBox>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <StackPanel>
+                            <ItemsControl x:Name="PortsList" Margin="0,10,0,0" ItemTemplate="{StaticResource Router.EthernetPortTile}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <TextBlock x:Name="PortsEmptyState" Margin="0,20,0,4" HorizontalAlignment="Center" Visibility="Collapsed" Style="{DynamicResource Text.Muted}" Text="No active Ethernet connections detected."/>
+                        </StackPanel>
                     </ScrollViewer>
-                </Grid>
-            </TabItem>
-            <TabItem Header="Wi-Fi">
-                <Grid Margin="0,18,0,0">
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,14,0,0" Padding="14" Visibility="Collapsed" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Wi-Fi"/>
+                                <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="Read-only wireless radio, network and client telemetry."/>
+                                <Grid Margin="0,0,0,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -182,10 +203,20 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                </Grid>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
             </TabItem>
-            <TabItem Header="Multi-WAN">
-                <Grid Margin="0,18,0,0">
+            <TabItem Header="Internet &amp; DNS">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,12,12,12">
+                        <Border Padding="14" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Multi-WAN"/>
+                                <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="Read-only WAN path, role and failover observations."/>
+                                <Grid Margin="0,0,0,4">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <StackPanel>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -211,11 +242,11 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                </Grid>
-            </TabItem>
-            <TabItem Header="DNS">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="0,18,0,0">
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,14,0,0" Padding="14" Style="{DynamicResource Card}">
+                            <StackPanel>
                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="DNS overview"/>
                         <TextBlock x:Name="DnsStatus" Margin="0,4,0,16" Style="{DynamicResource Text.Muted}" Text="DNS telemetry is currently unavailable."/>
                         <UniformGrid Columns="2">
@@ -243,6 +274,8 @@
                             </GroupBox>
                         </UniformGrid>
                         <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="RouterPilot can display client DNS activity only when it is visible to AdGuard Home. Other DNS paths may not be observable." TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -251,9 +284,14 @@
                     <ContentControl x:Name="SqmTabContent"/>
                 </Border>
             </TabItem>
-            <TabItem Header="System Monitor">
+            <TabItem Header="System">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="0,18,12,0">
+                    <StackPanel Margin="0,12,12,12">
+                        <Border Padding="14" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="System Monitor"/>
+                                <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="Read-only router resource telemetry and RouterPilot session observations."/>
+                    <StackPanel>
                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Performance"/>
                         <TextBlock x:Name="PerformanceStatus" Margin="0,4,0,16" Style="{DynamicResource Text.Muted}" Text="Loading router resource telemetry…"/>
                         <UniformGrid Columns="2">
@@ -339,11 +377,13 @@
                         </GroupBox>
                         <TextBlock x:Name="PerformanceGuidanceText" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap"/>
                     </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Advanced">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="0,18,0,0">
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,14,0,0" Padding="14" Style="{DynamicResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Advanced"/>
+                                <TextBlock Margin="0,4,0,12" Style="{DynamicResource Text.Muted}" Text="Read-only storage, sharing, logs and package observations."/>
+                    <StackPanel>
                         <TextBlock Style="{DynamicResource Text.SectionTitle}" Text="Storage &amp; File Sharing"/>
                         <TextBlock Margin="0,4,0,16" Style="{DynamicResource Text.Muted}" Text="Read-only router storage and sharing observations. File browsing and storage changes are not available here." TextWrapping="Wrap"/>
                         <Border Padding="14" Style="{DynamicResource Card}">
@@ -383,19 +423,33 @@
                                 <TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="No credentials, share paths, or files are read." TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
-                        <Expander x:Name="RouterLogsExpander" Margin="0,12,0,0" Header="Router logs">
-                            <ContentControl x:Name="RouterLogsTabContent" Margin="0,8,0,0"/>
-                        </Expander>
-                        <Expander x:Name="PackageInventoryExpander" Margin="0,12,0,0" Header="Package inventory (advanced)" Expanded="PackageInventoryExpander_Expanded">
-                            <Border Margin="0,8,0,0" Padding="0" MaxHeight="640" Style="{DynamicResource Card}">
-                                <ContentControl x:Name="PackageInventoryContent"/>
-                            </Border>
-                        </Expander>
+                    </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem Header="Router Logs">
+                <Grid Margin="0,12,0,12">
+                    <ContentControl x:Name="RouterLogsDedicatedTabContent"/>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Packages">
+                <Border Margin="0,12,12,12" Padding="16" Style="{DynamicResource Card}">
+                    <ContentControl x:Name="PackageInventoryDedicatedContent"/>
+                </Border>
+            </TabItem>
             <TabItem Header="Firmware">
                 <ContentControl x:Name="RouterFirmwareTabContent"/>
+            </TabItem>
+            <TabItem Header="AdGuard Home">
+                <ContentControl x:Name="RouterAdGuardTabContent"/>
+            </TabItem>
+            <TabItem Header="Tailscale">
+                <ContentControl x:Name="RouterTailscaleTabContent"/>
+            </TabItem>
+            <TabItem Header="Maintenance">
+                <ContentControl x:Name="RouterMaintenanceTabContent"/>
             </TabItem>
         </TabControl>
     </Grid>

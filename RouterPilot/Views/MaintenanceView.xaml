@@ -18,12 +18,6 @@
                         SelectionChanged="MaintenanceTabs_SelectionChanged"
                         AutomationProperties.Name="Maintenance sections">
                 <TabItem Header="Maintenance" Tag="Overview" />
-                <TabItem Header="Health" Tag="Health" />
-                <TabItem Header="Snapshots" Tag="Snapshots" />
-                <TabItem Header="Reports" Tag="Reports" />
-                <TabItem Header="Support" Tag="Support" />
-                <TabItem Header="AdGuard Home" Tag="AdGuardHome" />
-                <TabItem Header="Tailscale" Tag="Tailscale" />
             </TabControl>
 
             <StackPanel x:Name="MaintenanceDesignSection" Margin="0,0,0,16" Visibility="Collapsed">
@@ -250,17 +244,6 @@
                 </StackPanel>
             </Border>
 
-            <Border x:Name="ReportsSection" Margin="0,0,0,16" Style="{StaticResource SectionContainerStyle}" AutomationProperties.Name="Home Network Report">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource Text.SectionTitle}" Text="Home Network Report" />
-                    <TextBlock Margin="0,5,0,12" Style="{StaticResource Text.Secondary}" Text="Create a concise privacy-safe summary from the RouterPilot state already loaded in this session." TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal">
-                        <Button Margin="0,0,10,0" Padding="12,6" Style="{DynamicResource Button.Primary}" Content="Copy Report" Click="CopyHomeReport_Click" AutomationProperties.Name="Copy privacy-safe home network report" />
-                        <Button Padding="12,6" Style="{DynamicResource Button.Secondary}" Content="Save Report" Click="SaveHomeReport_Click" AutomationProperties.Name="Save privacy-safe home network report" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
             <Border x:Name="ServicesSection" Style="{StaticResource SectionContainerStyle}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Router services" />
@@ -460,17 +443,6 @@
                         <Grid Margin="0,10,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Style="{StaticResource Text.CardCaption}" Text="COMMUNITY UPDATER"/><TextBlock Margin="0,4,0,0" Text="{Binding TailscaleUpdaterState}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding TailscaleBackupState}"/></StackPanel><StackPanel Grid.Column="1"><TextBlock Style="{StaticResource Text.CardCaption}" Text="CONFIG BACKUP"/><TextBlock Margin="0,4,0,0" Text="{Binding TailscaleBackupState}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding TailscaleBackupSize}"/></StackPanel><StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Text.CardCaption}" Text="FIRMWARE BINARY RESTORE"/><TextBlock Margin="0,4,0,0" Text="{Binding TailscaleRestoreState}"/><TextBlock Margin="0,3,0,0" Style="{DynamicResource Text.Muted}" TextWrapping="Wrap" Text="{Binding TailscaleGlIntegrationState}"/></StackPanel><StackPanel Grid.Column="3" Margin="16,0,0,0"><Button Width="184" Height="36" Margin="0,0,0,8" Style="{DynamicResource Button.Secondary}" Content="Refresh recovery state" IsEnabled="{Binding CanRefreshTailscaleRecovery}" Click="RefreshTailscaleRecovery_Click"/><Button Width="184" Height="36" Style="{DynamicResource Button.Danger}" Content="Restore firmware Tailscale" IsEnabled="{Binding CanLaunchTailscaleRestore}" Click="RestoreTailscale_Click"/></StackPanel></Grid>
                         <TextBlock Margin="0,10,0,0" Style="{DynamicResource Text.Muted}" Text="{Binding TailscaleRecoveryStatus}" TextWrapping="Wrap"/><TextBlock Margin="0,8,0,0" Style="{DynamicResource Text.Muted}" Text="Restore uses the community updater’s interactive --restore operation. It restores firmware binaries and the firmware gl_tailscale script, but it does not restore Tailscale configuration files." TextWrapping="Wrap"/>
                     </StackPanel></Expander>
-                </StackPanel>
-            </Border>
-
-            <Border x:Name="SupportSection" Style="{StaticResource SectionContainerStyle}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Support" />
-                    <TextBlock Margin="0,0,0,12" Style="{StaticResource Text.Secondary}" Text="Copy or export a privacy-safe summary of information already loaded in RouterPilot. No router requests are made." TextWrapping="Wrap" />
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Margin="0,0,10,8" Style="{DynamicResource Button.Secondary}" Content="Copy Support Snapshot" Click="CopySupportSnapshot_Click" />
-                        <Button Margin="0,0,10,8" Style="{DynamicResource Button.Secondary}" Content="Export Support Snapshot" Click="ExportSupportSnapshot_Click" />
-                    </WrapPanel>
                 </StackPanel>
             </Border>
 

@@ -7,8 +7,12 @@ public interface IPluginPackageService { Task<PluginInventorySnapshot> LoadAsync
 public sealed class PluginPackageService : IPluginPackageService
 {
     private readonly IRouterManagerProvider _provider;
+    private readonly PluginPackageLoadGate _loadGate = new();
     public PluginPackageService(IRouterManagerProvider provider) => _provider = provider;
-    public async Task<PluginInventorySnapshot> LoadAsync(CancellationToken cancellationToken = default)
+    public Task<PluginInventorySnapshot> LoadAsync(CancellationToken cancellationToken = default) =>
+        _loadGate.RunAsync(LoadCoreAsync, cancellationToken);
+
+    private async Task<PluginInventorySnapshot> LoadCoreAsync(CancellationToken cancellationToken)
     {
         RouterManager manager = await _provider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false);
         // Vendor builds do not consistently expose opkg-call.  These are
@@ -17,7 +21,12 @@ public sealed class PluginPackageService : IPluginPackageService
         string installed = await manager.RunReadOnlySshCommandAsync(BuildProbeCommand("installed"), cancellationToken).ConfigureAwait(false);
         string available = await manager.RunReadOnlySshCommandAsync(BuildProbeCommand("available"), cancellationToken).ConfigureAwait(false);
         string upgradable = await manager.RunReadOnlySshCommandAsync(BuildProbeCommand("upgradable"), cancellationToken).ConfigureAwait(false);
-        return PluginPackageParser.Merge(installed, available, upgradable);
+        // Parsing, dependency analysis, sorting and model construction are
+        // CPU-only work. Keep it off the WPF dispatcher even when a router
+        // read happens to complete synchronously from a cached session.
+        return await Task.Run(
+            () => PluginPackageParser.Merge(installed, available, upgradable),
+            cancellationToken).ConfigureAwait(false);
     }
 
     internal static string BuildProbeCommand(string operation) => operation switch
@@ -27,6 +36,27 @@ public sealed class PluginPackageService : IPluginPackageService
         "upgradable" => "if command -v opkg >/dev/null 2>&1; then printf '__RP_MANAGER:opkg\\n'; opkg list-upgradable 2>&1; printf '__RP_EXIT:%s\\n' \"$?\"; elif command -v apk >/dev/null 2>&1; then printf '__RP_MANAGER:apk\\n'; apk version -l '<' 2>&1; printf '__RP_EXIT:%s\\n' \"$?\"; else printf '__RP_MANAGER:unsupported\\n'; fi",
         _ => throw new ArgumentOutOfRangeException(nameof(operation))
     };
+}
+
+/// <summary>Rejects overlapping package inventory requests at the service boundary.</summary>
+internal sealed class PluginPackageLoadGate
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
+    {
+        if (!await _gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("A package inventory request is already running.");
+
+        try
+        {
+            return await operation(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 }
 
 internal static class PluginPackageParser
@@ -40,6 +70,13 @@ internal static class PluginPackageParser
         foreach ((string name, PackageFields fields) in available) merged[name] = merged.TryGetValue(name, out PackageFields? old) ? MergeFields(old, fields) : fields;
         HashSet<string> reverseDependencies = BuildReverseDependencies(installed);
         List<PluginPackage> packages = merged.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => ToModel(pair.Key, pair.Value, updates.Contains(pair.Key), reverseDependencies)).ToList();
+        int installedCount = 0;
+        int availableCount = 0;
+        foreach (PluginPackage package in packages)
+        {
+            if (package.IsInstalled) installedCount++;
+            if (package.IsAvailable) availableCount++;
+        }
         PluginInventoryAvailability installedStatus = GetProbeStatus(installedText, installed.Count);
         PluginInventoryAvailability indexStatus = GetProbeStatus(availableText, available.Count);
         bool installedOk = installedStatus == PluginInventoryAvailability.Available;
@@ -51,7 +88,7 @@ internal static class PluginPackageParser
             ? PluginInventoryAvailability.Available
             : installedStatus == PluginInventoryAvailability.Unknown ? indexStatus : installedStatus;
         bool updatesOk = GetProbeStatus(upgradableText, updates.Count) == PluginInventoryAvailability.Available;
-        return new PluginInventorySnapshot(packages, packages.Count(p => p.IsInstalled), packages.Count(p => p.IsAvailable), updatesOk ? updates.Count : null,
+        return new PluginInventorySnapshot(packages, installedCount, availableCount, updatesOk ? updates.Count : null,
             inventoryStatus,
             PluginInventoryFreshness.Unknown,
             installedOk ? null : DescribeProbeFailure(installedStatus, "Installed package information"), availableOk ? null : DescribeProbeFailure(indexStatus, "Package repository index"), updatesOk ? null : "Update information is unavailable.", DateTimeOffset.UtcNow)

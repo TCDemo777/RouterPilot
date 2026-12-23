@@ -35,7 +35,7 @@ See the [v3.0.6 release notes](docs/release-notes/v3.0.6.md) for details, or bro
 - **Network management:** network map, DHCP leases and reservations, and discovered port-forward rules. Available management actions depend on the router's reported capabilities.
 - **Analytics:** live traffic rates and supported historical WAN, device, DNS and system statistics. Coverage and reporting periods are identified by the application.
 - **DNS & Protection:** one consolidated DNS Query Log, filtering controls, blocked services, protection schedules and supported AdGuard Home settings.
-- **Router & System:** router overview, resource monitoring, firmware information, maintenance actions and specialist package information in Advanced.
+- **Router & System:** router overview; consolidated Connectivity (Ethernet Ports and Wi-Fi), Internet & DNS (Multi-WAN and DNS), and System (monitoring, storage, sharing, logs and packages) pages; SQM and firmware remain available.
 - **Tailscale maintenance:** installed CLI, daemon binary and running daemon reporting, with independent official-release and Admon community-release checks. Updates remain explicit user actions.
 - **Activity & Logs:** one searchable event timeline for application activity, notifications, maintenance and developer diagnostics, with category, severity, history and live-display filters.
 - **VPN and Assigned Devices:** existing router-dependent VPN and device-assignment tools remain available; supported options vary by firmware and configuration.

@@ -176,6 +176,12 @@
                             Click="Overview_Click"/>
                     <TextBlock Margin="18,4,0,2" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="NETWORK"/>
 
+                    <Button x:Name="ClientsButton"
+                            Style="{StaticResource SidebarNavigationButton}"
+                            Background="Transparent"
+                            Content="Devices"
+                            Click="Clients_Click"/>
+
                     <Button x:Name="ProtectionButton"
                             Style="{StaticResource SidebarNavigationButton}"
                             Background="Transparent"
@@ -196,37 +202,19 @@
 
                     <Button x:Name="WifiButton" Style="{StaticResource SidebarNavigationButton}" Background="Transparent" Content="Wi-Fi" Click="Wifi_Click"/>
 
-                    <Button x:Name="RouterButton"
-                            Style="{StaticResource SidebarNavigationButton}"
-                            Background="Transparent"
-                            Content="Router &amp; System"
-                            Click="Router_Click"/>
-
-                    <Button x:Name="TimelineButton"
-                            Style="{StaticResource SidebarNavigationButton}"
-                            Background="Transparent"
-                            Content="Activity &amp; Logs"
-                            Click="Timeline_Click"/>
-
                     <Button x:Name="VpnButton"
                             Style="{StaticResource SidebarNavigationButton}"
                             Background="Transparent"
                             Content="VPN"
                             Click="Vpn_Click"/>
 
+                    <Button x:Name="RouterButton"
+                            Style="{StaticResource SidebarNavigationButton}"
+                            Background="Transparent"
+                            Content="Router &amp; System"
+                            Click="Router_Click"/>
+
                     <TextBlock Margin="18,4,0,2" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" Text="ACTIVITY &amp; SERVICES"/>
-
-                    <Button x:Name="MaintenanceButton"
-                            Style="{StaticResource SidebarNavigationButton}"
-                            Background="Transparent"
-                            Content="Maintenance"
-                            Click="Maintenance_Click"/>
-
-                    <Button x:Name="ClientsButton"
-                            Style="{StaticResource SidebarNavigationButton}"
-                            Background="Transparent"
-                            Content="Devices"
-                            Click="Clients_Click"/>
 
                     <Button x:Name="SearchButton"
                             Style="{StaticResource SidebarNavigationButton}"
@@ -239,6 +227,12 @@
                             Background="Transparent"
                             Content="Settings"
                             Click="NavigationSettings_Click"/>
+
+                    <Button x:Name="TimelineButton"
+                            Style="{StaticResource SidebarNavigationButton}"
+                            Background="Transparent"
+                            Content="Activity &amp; Logs"
+                            Click="Timeline_Click"/>
 
                 </StackPanel>
                 </ScrollViewer>

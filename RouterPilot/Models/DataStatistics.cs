@@ -90,6 +90,16 @@ public sealed class ApplicationTrafficPoint
     public long TotalBytes { get; init; }
 }
 
+/// <summary>Visual-only chart sample. Interpolated samples always reference the recorded endpoints.</summary>
+public sealed record ApplicationTrafficChartPoint(
+    double TimestampSeconds,
+    double TotalBytes,
+    ApplicationTrafficPoint RecordedStart,
+    ApplicationTrafficPoint RecordedEnd)
+{
+    public bool IsRecorded => ReferenceEquals(RecordedStart, RecordedEnd);
+}
+
 public sealed class FullApplicationStatisticsSnapshot
 {
     public string Period { get; init; } = string.Empty;

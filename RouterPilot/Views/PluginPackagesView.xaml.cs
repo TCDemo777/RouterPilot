@@ -12,7 +12,6 @@ public partial class PluginPackagesView : System.Windows.Controls.UserControl
         InitializeComponent();
         _viewModel = ((App)System.Windows.Application.Current).Services.GetRequiredService<PluginPackagesViewModel>();
         DataContext = _viewModel;
-        Loaded += async (_, _) => await _viewModel.RefreshCommand.ExecuteAsync(null);
     }
 
 }

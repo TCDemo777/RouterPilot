@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -15,6 +16,7 @@ using ZXing.Windows.Compatibility;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Threading;
 using RouterPilot.Models;
 using RouterPilot.Presentation;
 using RouterPilot.Services;
@@ -60,6 +62,7 @@ Require(topClientsOffset >= 0 && topDomainsOffset >= 0 &&
         protectionViewCodeBehind.Contains("ApplyQueryLogNavigation(clientAddress: client.Address)", StringComparison.Ordinal),
     "Most Active Clients uses the endpoint-selection route and does not populate the domain filter");
 WpfQueryLogSelectionFixture.Verify();
+WpfPackagePerformanceFixture.Verify();
 
 using (JsonDocument configFixture = JsonDocument.Parse("""
     {"result":{"res":[{"device":"radio0","band":"2.4GHz","channel":"auto","htmode":"HE20","txpower":"20","hwmode":"11ax","channels":[{"channel":1},{"channel":6}],"htmodes":["HE20","HE40"],"hwmodes":["11ax"],"ifaces":[{"name":"default_radio0","ssid":"Fixture WiFi","enabled":true,"guest":false,"iot":false,"encryption":"psk2","hidden":false,"key":"fixture-secret-that-must-not-escape","random_bssid":true,"init":true}]}]}}
@@ -345,13 +348,63 @@ Require(PluginPackageService.BuildProbeCommand("installed").Contains("apk info -
 string dashboardNavigationXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml"));
 string advancedRouterXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "RouterView.xaml"));
 string packagesPresentationXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "PluginPackagesView.xaml"));
+string packagesViewModelSource = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "ViewModels", "PluginPackagesViewModel.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+string packagesViewCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "PluginPackagesView.xaml.cs"));
+int packagesTabStart = advancedRouterXaml.IndexOf("<TabItem Header=\"Packages\">", StringComparison.Ordinal);
+int packagesTabEnd = advancedRouterXaml.IndexOf("<TabItem Header=\"Firmware\">", packagesTabStart, StringComparison.Ordinal);
+string packagesTabMarkup = packagesTabStart >= 0 && packagesTabEnd > packagesTabStart
+    ? advancedRouterXaml[packagesTabStart..packagesTabEnd]
+    : string.Empty;
 Require(!dashboardNavigationXaml.Contains("ApplicationsButton", StringComparison.Ordinal) &&
-        advancedRouterXaml.Contains("PackageInventoryExpander", StringComparison.Ordinal) &&
+        !advancedRouterXaml.Contains("PackageInventoryExpander", StringComparison.Ordinal) &&
+        !advancedRouterXaml.Contains("RouterLogsExpander", StringComparison.Ordinal) &&
+        advancedRouterXaml.Contains("Header=\"Packages\"", StringComparison.Ordinal) &&
         packagesPresentationXaml.Contains("router's GL.iNet or LuCI interface", StringComparison.Ordinal) &&
+        packagesPresentationXaml.Contains("EnableRowVirtualization=\"True\"", StringComparison.Ordinal) &&
+        packagesPresentationXaml.Contains("VirtualizationMode=\"Recycling\"", StringComparison.Ordinal) &&
         !packagesPresentationXaml.Contains("InstallCommand", StringComparison.Ordinal) &&
         !packagesPresentationXaml.Contains("RemoveCommand", StringComparison.Ordinal) &&
-        !packagesPresentationXaml.Contains("ForceUpdateCommand", StringComparison.Ordinal),
-    "package inventory is secondary under Router & System Advanced and no longer duplicates install/update/removal UI");
+        !packagesPresentationXaml.Contains("ForceUpdateCommand", StringComparison.Ordinal) &&
+        !packagesViewModelSource.Contains("Loaded +=", StringComparison.Ordinal) &&
+        !packagesViewCode.Contains("RefreshAsync", StringComparison.Ordinal) &&
+        !packagesViewCode.Contains("LoadAsync", StringComparison.Ordinal) &&
+        !packagesTabMarkup.Contains("<ScrollViewer", StringComparison.Ordinal),
+    "package inventory is dedicated, lazy-loaded and read-only without duplicate legacy view instances");
+
+int packageLoadStarted = 0;
+var packageLoadGate = new PluginPackageLoadGate();
+Task<int> activePackageLoad = packageLoadGate.RunAsync(async _ =>
+{
+    Interlocked.Increment(ref packageLoadStarted);
+    await Task.Delay(100);
+    return 1;
+}, CancellationToken.None);
+await Task.Yield();
+bool overlappingPackageLoadRejected = false;
+try
+{
+    await packageLoadGate.RunAsync(_ => Task.FromResult(2), CancellationToken.None);
+}
+catch (InvalidOperationException)
+{
+    overlappingPackageLoadRejected = true;
+}
+await activePackageLoad;
+Require(overlappingPackageLoadRejected && packageLoadStarted == 1,
+    "package service load gate rejects a concurrent inventory request");
+Require(!packagesPresentationXaml.Contains("Refresh indexes", StringComparison.OrdinalIgnoreCase) &&
+        packagesPresentationXaml.Contains("{Binding LoadPackagesButtonText}", StringComparison.Ordinal) &&
+        packagesPresentationXaml.Contains("{Binding CanLoadPackages}", StringComparison.Ordinal) &&
+        packagesPresentationXaml.Contains("{Binding IsLoading, Converter=", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("[RelayCommand(CanExecute = nameof(CanLoadPackages))]", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("CanLoadPackages => !IsLoading && !IsOperating", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("IsLoading = true;", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("IsLoading = false;", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("finally\n        {\n            IsLoading = false;", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("catch (OperationCanceledException)", StringComparison.Ordinal) &&
+        packagesViewModelSource.Contains("_loadCancellation =\n            new CancellationTokenSource(TimeSpan.FromSeconds(60))", StringComparison.Ordinal) &&
+        !packagesPresentationXaml.Contains("Click=\"Refresh", StringComparison.Ordinal),
+    "package inventory is explicitly loaded by one guarded button without an automatic index refresh action");
 
 Require(!AdGuardCredentialTransportPolicy.RequiresHttpAcknowledgement(useRouterCredentials: true, useHttps: false),
     "router credential HTTP compatibility does not require the dedicated-credential acknowledgement");
@@ -1831,5 +1884,236 @@ static class WpfQueryLogSelectionFixture
             set { if (_identity == value) return; _identity = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Identity))); }
         }
         public event PropertyChangedEventHandler? PropertyChanged;
+    }
+}
+
+static class WpfPackagePerformanceFixture
+{
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    public static void Verify()
+    {
+        Exception? failure = null;
+        Thread thread = new(() =>
+        {
+            try
+            {
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+
+                string PackageRecord(int index) =>
+                    $"Package: package-{index:D5}\nVersion: 1.0.{index % 10}\nStatus: install user installed\nDescription: Representative package record {index:D5}\n";
+                string rawInstalled = "__RP_MANAGER:opkg\n" + string.Join('\n', Enumerable.Range(0, 5_000).Reverse().Select(index => PackageRecord(index * 2))) + "\n__RP_EXIT:0";
+                string rawAvailable = "__RP_MANAGER:opkg\n" + string.Join('\n', Enumerable.Range(0, 5_000).Reverse().Select(index => PackageRecord(index * 2 + 1))) + "\n__RP_EXIT:0";
+                Stopwatch parseTimer = Stopwatch.StartNew();
+                PluginInventorySnapshot snapshot = Task.Run(() => PluginPackageParser.Merge(
+                    rawInstalled,
+                    rawAvailable,
+                    string.Empty)).GetAwaiter().GetResult();
+                parseTimer.Stop();
+                Require(snapshot.Packages.Count == 10_000 && snapshot.Packages[0].Name == "package-00000" &&
+                        snapshot.Packages[^1].Name == "package-09999",
+                    "10,000 package parser fixture builds and sorts production package models");
+
+                var legacy = new ObservableCollection<PluginPackage>();
+                ICollectionView legacyView = CollectionViewSource.GetDefaultView(legacy);
+                legacyView.Filter = item => item is PluginPackage package && package.Name.Length > 0;
+                int legacyNotifications = 0;
+                legacy.CollectionChanged += (_, _) => legacyNotifications++;
+                Stopwatch legacyTimer = Stopwatch.StartNew();
+                foreach (PluginPackage package in snapshot.Packages)
+                    legacy.Add(package);
+                legacyTimer.Stop();
+                Require(legacyNotifications == 10_000 && legacyView.Cast<object>().Count() == 10_000,
+                    "legacy per-item publication reproduces one WPF collection event per package");
+
+                var bulk = new BulkObservableCollection<PluginPackage>();
+                ICollectionView bulkView = CollectionViewSource.GetDefaultView(bulk);
+                bulkView.Filter = item => item is PluginPackage package && package.Name.Length > 0;
+                int bulkNotifications = 0;
+                bulk.CollectionChanged += (_, _) => bulkNotifications++;
+                Stopwatch bulkTimer = Stopwatch.StartNew();
+                bulk.ReplaceAll(snapshot.Packages);
+                bulkTimer.Stop();
+                Require(bulkNotifications == 1 && bulkView.Cast<object>().Count() == 10_000,
+                    "bulk publication emits one reset and retains the full filtered inventory");
+
+                var service = new PackageFixtureService(snapshot);
+                var profiles = new PackageFixtureProfiles();
+                var viewModel = new PluginPackagesViewModel(service, new PackageFixtureMutation(), profiles);
+                Require(service.RequestCount == 0, "constructing the Packages view model does not retrieve inventory");
+
+                var timerState = new PackageDispatcherMetrics();
+                var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(15), DispatcherPriority.Background, (_, _) =>
+                {
+                    long now = Stopwatch.GetTimestamp();
+                    if (timerState.LastTick != 0)
+                        timerState.MaximumGapMs = Math.Max(timerState.MaximumGapMs, Stopwatch.GetElapsedTime(timerState.LastTick, now).TotalMilliseconds);
+                    timerState.LastTick = now;
+                    timerState.Beats++;
+                    timerState.LoadingGuardObserved |= viewModel.IsLoading && !viewModel.CanLoadPackages &&
+                        viewModel.LoadPackagesButtonText.StartsWith("Loading", StringComparison.Ordinal);
+                }, dispatcher);
+                timerState.LastTick = Stopwatch.GetTimestamp();
+                timer.Start();
+
+                async Task RunViewModelFixturesAsync()
+                {
+                    int collectionEvents = 0;
+                    bool loadingHeldThroughPublication = true;
+                    viewModel.Packages.CollectionChanged += (_, _) =>
+                    {
+                        collectionEvents++;
+                        loadingHeldThroughPublication &= viewModel.IsLoading;
+                    };
+
+                    Task firstLoad = viewModel.RefreshCommand.ExecuteAsync(null);
+                    await service.FirstRequestStarted.Task;
+                    Task duplicateLoad = viewModel.RefreshCommand.ExecuteAsync(null);
+                    await Task.WhenAll(firstLoad, duplicateLoad);
+                    double responseToPublicationMs = Stopwatch.GetElapsedTime(service.LastResponseTimestamp).TotalMilliseconds;
+                    Require(service.RequestCount == 1 && viewModel.HasLoadedPackages && viewModel.Packages.Count == 10_000,
+                        "command prevents duplicate requests and publishes the initial 10,000 package inventory");
+                    Require(collectionEvents == 1 && loadingHeldThroughPublication && !viewModel.IsLoading && viewModel.CanLoadPackages,
+                        "loading remains active through one batched publication and resets after completion");
+
+                    viewModel.SelectedPackage = viewModel.Packages[5];
+                    string selectedName = viewModel.SelectedPackage.Name;
+                    await viewModel.RefreshCommand.ExecuteAsync(null);
+                    Require(collectionEvents == 2 && viewModel.SelectedPackage?.Name == selectedName,
+                        "repeated refresh uses one reset and preserves selected package details");
+
+                    viewModel.SearchText = "package-09999";
+                    Stopwatch filterTimer = Stopwatch.StartNew();
+                    Require(viewModel.PackagesView.Cast<PluginPackage>().Count() == 1,
+                        "search remains correct over 10,000 packages");
+                    viewModel.SearchText = string.Empty;
+                    viewModel.SelectedFilter = "Installed";
+                    Require(viewModel.PackagesView.Cast<PluginPackage>().Count() == 5_000,
+                        "installed filter remains correct over 10,000 packages");
+                    viewModel.SelectedFilter = "All";
+                    filterTimer.Stop();
+
+                    var grid = new DataGrid
+                    {
+                        ItemsSource = viewModel.PackagesView,
+                        EnableRowVirtualization = true,
+                        EnableColumnVirtualization = true,
+                        CanUserAddRows = false,
+                        IsReadOnly = true
+                    };
+                    Stopwatch layoutTimer = Stopwatch.StartNew();
+                    grid.Measure(new System.Windows.Size(960, 540));
+                    grid.Arrange(new Rect(0, 0, 960, 540));
+                    grid.UpdateLayout();
+                    layoutTimer.Stop();
+                    Require(grid.EnableRowVirtualization && grid.EnableColumnVirtualization,
+                        "large package inventory DataGrid retains row and column virtualization");
+
+                    service.CancelNextRequest = true;
+                    Task cancelledLoad = viewModel.RefreshCommand.ExecuteAsync(null);
+                    await service.CancellableRequestStarted.Task;
+                    profiles.RaiseChanged();
+                    await cancelledLoad;
+                    Require(!viewModel.IsLoading && !viewModel.HasLoadedPackages,
+                        "profile switch cancels the active read and restores the loading control");
+
+                    service.PauseNextRequest = true;
+                    Task staleLoad = viewModel.RefreshCommand.ExecuteAsync(null);
+                    await service.PausedRequestStarted.Task;
+                    profiles.RaiseChanged();
+                    service.ReleasePausedRequest.TrySetResult(snapshot);
+                    await staleLoad;
+                    Require(!viewModel.HasLoadedPackages && viewModel.Packages.Count == 0,
+                        "profile switching clears inventory and rejects a delayed previous-profile response");
+
+                    timer.Stop();
+                    Require(timerState.LoadingGuardObserved && timerState.Beats >= 2 && timerState.MaximumGapMs < 250,
+                        $"dispatcher remains responsive through retrieval/publication (beats={timerState.Beats}, max gap={timerState.MaximumGapMs:F1} ms)");
+                    Console.WriteLine($"Package performance (10,000 records): parse/model/sort {parseTimer.Elapsed.TotalMilliseconds:F1} ms; legacy UI adds {legacyTimer.Elapsed.TotalMilliseconds:F1} ms / {legacyNotifications:N0} events; bulk UI publish {bulkTimer.Elapsed.TotalMilliseconds:F1} ms / {bulkNotifications} event; production response-to-publication {responseToPublicationMs:F1} ms; search/filter {filterTimer.Elapsed.TotalMilliseconds:F1} ms; virtualized DataGrid measure/layout {layoutTimer.Elapsed.TotalMilliseconds:F1} ms; dispatcher max gap {timerState.MaximumGapMs:F1} ms.");
+                }
+
+                Task fixtureTask = RunViewModelFixturesAsync();
+                var frame = new DispatcherFrame();
+                _ = fixtureTask.ContinueWith(_ => dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
+                Dispatcher.PushFrame(frame);
+                fixtureTask.GetAwaiter().GetResult();
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+            throw new InvalidOperationException("WPF package performance fixture failed.", failure);
+    }
+
+    private sealed class PackageDispatcherMetrics
+    {
+        public long LastTick;
+        public int Beats;
+        public double MaximumGapMs;
+        public bool LoadingGuardObserved;
+    }
+
+    private sealed class PackageFixtureService(PluginInventorySnapshot snapshot) : IPluginPackageService
+    {
+        private int _requestCount;
+        private int _pauseNextRequest;
+        private int _cancelNextRequest;
+        public int RequestCount => Volatile.Read(ref _requestCount);
+        public long LastResponseTimestamp;
+        public TaskCompletionSource FirstRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CancellableRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource PausedRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<PluginInventorySnapshot> ReleasePausedRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool PauseNextRequest { set => Interlocked.Exchange(ref _pauseNextRequest, value ? 1 : 0); }
+        public bool CancelNextRequest { set => Interlocked.Exchange(ref _cancelNextRequest, value ? 1 : 0); }
+
+        public async Task<PluginInventorySnapshot> LoadAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _requestCount);
+            FirstRequestStarted.TrySetResult();
+            if (Interlocked.Exchange(ref _pauseNextRequest, 0) == 1)
+            {
+                PausedRequestStarted.TrySetResult();
+                PluginInventorySnapshot late = await ReleasePausedRequest.Task;
+                LastResponseTimestamp = Stopwatch.GetTimestamp();
+                return late;
+            }
+
+            if (Interlocked.Exchange(ref _cancelNextRequest, 0) == 1)
+            {
+                CancellableRequestStarted.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+
+            await Task.Delay(45, cancellationToken).ConfigureAwait(false);
+            LastResponseTimestamp = Stopwatch.GetTimestamp();
+            return snapshot;
+        }
+    }
+
+    private sealed class PackageFixtureMutation : IPluginPackageMutationService
+    {
+        public Task ExecuteAsync(string operation, string packageName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class PackageFixtureProfiles : IRouterProfileService
+    {
+        public event EventHandler? ActiveProfileChanged;
+        public IReadOnlyList<RouterProfile> GetProfiles() => Array.Empty<RouterProfile>();
+        public RouterProfile? GetActiveProfile() => null;
+        public RouterProfile SaveProfile(RouterProfile profile) => profile;
+        public bool RemoveInactiveProfile(string profileId) => false;
+        public bool SetActiveProfile(string profileId) => false;
+        public void RaiseChanged() => ActiveProfileChanged?.Invoke(this, EventArgs.Empty);
     }
 }

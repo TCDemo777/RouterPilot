@@ -40,6 +40,7 @@ namespace RouterPilot.Views
             DataContext = _dashboard;
             DataStatisticsContent.DataContext = _dataStatistics;
             ApplicationsContent.DataContext = _dataStatistics;
+            ApplicationTrafficChart.Tooltip = _dataStatistics.TrafficChartTooltip;
             SpeedTestPanel.DataContext = _speedTestService;
             _speedTestService.PropertyChanged += SpeedTestService_PropertyChanged;
             Unloaded += AnalyticsView_Unloaded;

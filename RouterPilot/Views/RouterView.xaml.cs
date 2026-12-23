@@ -14,6 +14,20 @@ using RouterPilot.ViewModels;
 
 namespace RouterPilot.Views;
 
+public enum RouterSystemSection
+{
+    Overview,
+    Connectivity,
+    InternetAndDns,
+    Sqm,
+    System,
+    Firmware,
+    Software,
+    AdGuardHome,
+    Tailscale,
+    Maintenance
+}
+
 public partial class RouterView : UserControl
 {
     private readonly IRouterManagerProvider _routerManagerProvider;
@@ -22,12 +36,15 @@ public partial class RouterView : UserControl
     private readonly ObservableCollection<string> _multiWanHistory = new();
     private readonly Dictionary<string, string> _multiWanBaselines = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PortSessionState> _portStates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _portOrder = new(StringComparer.OrdinalIgnoreCase);
+    private int _nextPortOrder;
     private readonly ObservableCollection<string> _portHistory = new();
     private readonly ObservableCollection<RouterWifiRadioGroup> _wifiRadios = new();
     private readonly ObservableCollection<string> _wifiHistory = new();
     private readonly Dictionary<string, string> _wifiBaselines = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _refreshCancellation;
-    private bool _refreshing;
+    private CancellationTokenSource? _portsRefreshCancellation;
+    private Task? _portsRefreshTask;
     private bool _multiWanRefreshing;
     private bool _dnsRefreshing;
     private bool _performanceRefreshing;
@@ -51,6 +68,15 @@ public partial class RouterView : UserControl
     private int _lastAllowedTabIndex;
     private readonly PassLockService _passLock;
 
+    public static readonly DependencyProperty IsPortActivityAnimationEnabledProperty =
+        DependencyProperty.Register(nameof(IsPortActivityAnimationEnabled), typeof(bool), typeof(RouterView));
+
+    public bool IsPortActivityAnimationEnabled
+    {
+        get => (bool)GetValue(IsPortActivityAnimationEnabledProperty);
+        private set => SetValue(IsPortActivityAnimationEnabledProperty, value);
+    }
+
     public RouterView(Func<PassLockArea, string, bool>? authorizeArea = null)
     {
         InitializeComponent();
@@ -61,19 +87,27 @@ public partial class RouterView : UserControl
         _temperatureDisplay = ((App)Application.Current).Services.GetRequiredService<TemperatureDisplayService>();
         DataContext = _dashboard;
         _sqmManagementViewModel = ((App)Application.Current).Services.GetRequiredService<SqmManagementViewModel>();
-        RouterLogsTabContent.Content = new RouterLogsTabView();
+        RouterLogsDedicatedTabContent.Content = new RouterLogsTabView();
         SqmTabContent.Content = new SqmManagementTabView();
         RouterFirmwareTabContent.Content = new RouterFirmwareTabView();
+        MaintenanceViewModel maintenance = ((App)Application.Current).Services.GetRequiredService<MaintenanceViewModel>();
+        RouterAdGuardTabContent.Content = new MaintenanceView(maintenance, _dashboard, () => Task.CompletedTask,
+            authorizeArea: _authorizeArea, hostedTab: MaintenanceTab.AdGuardHome);
+        RouterTailscaleTabContent.Content = new MaintenanceView(maintenance, _dashboard, () => Task.CompletedTask,
+            authorizeArea: _authorizeArea, hostedTab: MaintenanceTab.Tailscale);
+        RouterMaintenanceTabContent.Content = new MaintenanceView(maintenance, _dashboard, () => Task.CompletedTask,
+            authorizeArea: _authorizeArea, hostedTab: MaintenanceTab.Overview);
         PortsList.ItemsSource = _ports;
         PortsHistoryList.ItemsSource = _portHistory;
         MultiWanList.ItemsSource = _multiWanPaths;
         MultiWanHistoryList.ItemsSource = _multiWanHistory;
-        WifiRadiosList.ItemsSource = _wifiRadios;
-        WifiHistoryList.ItemsSource = _wifiHistory;
         PerformanceHistoryList.ItemsSource = _performanceHistory;
         DnsResolversList.ItemsSource = Array.Empty<string>();
+        PortsStatus.Text = "Loading Ethernet telemetry…";
+        PortsEmptyState.Text = "Loading connected Ethernet ports…";
         Loaded += RouterView_Loaded;
         Unloaded += RouterView_Unloaded;
+        IsVisibleChanged += (_, _) => UpdatePortActivityAnimationState();
         RouterTabs.SelectionChanged += RouterTabs_SelectionChanged;
         _passLock.Locked += PassLock_Locked;
         Unloaded += (_, _) => SqmProtectedContent.Visibility = Visibility.Collapsed;
@@ -83,33 +117,53 @@ public partial class RouterView : UserControl
 
     private async void RouterView_Loaded(object sender, RoutedEventArgs e)
     {
-        if (RouterTabs.SelectedIndex == 1) await RefreshPortsAsync();
-        else if (RouterTabs.SelectedIndex == 2) await RefreshWifiAsync();
-        else if (RouterTabs.SelectedIndex == 3) await RefreshMultiWanAsync();
-        else if (RouterTabs.SelectedIndex == 4) await RefreshDnsAsync();
-        else if (RouterTabs.SelectedIndex == 5) await _sqmManagementViewModel.RefreshAsync();
-        else if (RouterTabs.SelectedIndex == 6) await RefreshPerformanceAsync();
+        UpdatePortActivityAnimationState();
+        await RefreshSelectedSectionAsync();
+    }
+
+    public void NavigateToSection(RouterSystemSection section)
+    {
+        RouterTabs.SelectedIndex = section switch
+        {
+            RouterSystemSection.Connectivity => 1,
+            RouterSystemSection.InternetAndDns => 2,
+            RouterSystemSection.Sqm => 3,
+            RouterSystemSection.System => 4,
+            RouterSystemSection.Firmware => 7,
+            RouterSystemSection.Software => 8,
+            RouterSystemSection.AdGuardHome => 8,
+            RouterSystemSection.Tailscale => 9,
+            RouterSystemSection.Maintenance => 10,
+            _ => 0
+        };
     }
 
     public void NavigateToLogs()
     {
-        RouterTabs.SelectedIndex = 7;
-        RouterLogsExpander.IsExpanded = true;
-        RouterLogsExpander.BringIntoView();
+        RouterTabs.SelectedIndex = 5;
     }
 
-    public void NavigateToFirmware() => RouterTabs.SelectedIndex = 8;
+    public void NavigateToFirmware() => NavigateToSection(RouterSystemSection.Firmware);
+    public void NavigateToSoftware() => NavigateToSection(RouterSystemSection.AdGuardHome);
+    public void NavigateToMaintenance() => NavigateToSection(RouterSystemSection.Maintenance);
+
+    public void NavigateToPackages() => RouterTabs.SelectedIndex = 6;
+
+    /// <summary>Uses the established dashboard cycle while Connectivity is visible; it never creates a second timer.</summary>
+    public Task RefreshVisibleTelemetryAsync() =>
+        RouterTabs.SelectedIndex == 1 && IsVisible ? RefreshPortsAsync() : Task.CompletedTask;
 
     private void FirmwareDetails_Click(object sender, RoutedEventArgs e) => NavigateToFirmware();
 
-    private void PackageInventoryExpander_Expanded(object sender, RoutedEventArgs e)
+    private void EnsurePackageInventoryLoaded()
     {
-        if (PackageInventoryContent.Content is null)
-            PackageInventoryContent.Content = new PluginPackagesView();
+        if (PackageInventoryDedicatedContent.Content is null)
+            PackageInventoryDedicatedContent.Content = new PluginPackagesView();
     }
 
     private void RouterView_Unloaded(object sender, RoutedEventArgs e)
     {
+        IsPortActivityAnimationEnabled = false;
         _refreshCancellation?.Cancel();
     }
 
@@ -127,9 +181,9 @@ public partial class RouterView : UserControl
     private async void RouterTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != RouterTabs) return;
-        if (RouterTabs.SelectedIndex != 5)
+        if (RouterTabs.SelectedIndex != 3)
             SqmProtectedContent.Visibility = Visibility.Collapsed;
-        if (RouterTabs.SelectedIndex == 5)
+        if (RouterTabs.SelectedIndex == 3)
         {
             // The SQM host starts collapsed, so WPF may select and prepare its
             // tab before SelectionChanged without exposing or enabling content.
@@ -141,12 +195,39 @@ public partial class RouterView : UserControl
             SqmProtectedContent.Visibility = Visibility.Visible;
         }
         _lastAllowedTabIndex = RouterTabs.SelectedIndex;
-        if (RouterTabs.SelectedIndex == 1) await RefreshPortsAsync();
-        else if (RouterTabs.SelectedIndex == 2) await RefreshWifiAsync();
-        else if (RouterTabs.SelectedIndex == 3) await RefreshMultiWanAsync();
-        else if (RouterTabs.SelectedIndex == 4) await RefreshDnsAsync();
-        else if (RouterTabs.SelectedIndex == 5) await _sqmManagementViewModel.RefreshAsync();
-        else if (RouterTabs.SelectedIndex == 6) await RefreshPerformanceAsync();
+        if (RouterTabs.SelectedIndex == 8 && RouterAdGuardTabContent.Content is MaintenanceView adGuard)
+            adGuard.ActivateHostedTab(MaintenanceTab.AdGuardHome);
+        if (RouterTabs.SelectedIndex == 9 && RouterTailscaleTabContent.Content is MaintenanceView tailscale)
+            tailscale.ActivateHostedTab(MaintenanceTab.Tailscale);
+        if (RouterTabs.SelectedIndex == 10 && RouterMaintenanceTabContent.Content is MaintenanceView maintenance)
+            maintenance.ActivateHostedTab(MaintenanceTab.Overview);
+        if (RouterTabs.SelectedIndex == 6)
+            EnsurePackageInventoryLoaded();
+        UpdatePortActivityAnimationState();
+        await RefreshSelectedSectionAsync();
+    }
+
+    private void UpdatePortActivityAnimationState() =>
+        IsPortActivityAnimationEnabled = IsVisible && RouterTabs.SelectedIndex == 1 && SystemParameters.ClientAreaAnimation;
+
+    private async Task RefreshSelectedSectionAsync()
+    {
+        switch (RouterTabs.SelectedIndex)
+        {
+            case 1:
+                await RefreshPortsAsync();
+                break;
+            case 2:
+                await RefreshMultiWanAsync();
+                await RefreshDnsAsync();
+                break;
+            case 3:
+                await _sqmManagementViewModel.RefreshAsync();
+                break;
+            case 4:
+                await RefreshPerformanceAsync();
+                break;
+        }
     }
 
     private void PassLock_Locked(object? sender, EventArgs e)
@@ -155,14 +236,20 @@ public partial class RouterView : UserControl
         else _ = Dispatcher.BeginInvoke(() => SqmProtectedContent.Visibility = Visibility.Collapsed);
     }
 
-    private async Task RefreshPortsAsync()
+    private Task RefreshPortsAsync()
     {
-        if (_refreshing) return;
-        _refreshing = true;
-        _refreshCancellation?.Cancel();
-        _refreshCancellation?.Dispose();
-        _refreshCancellation = new CancellationTokenSource();
-        CancellationToken cancellationToken = _refreshCancellation.Token;
+        if (_portsRefreshTask is { IsCompleted: false })
+            return _portsRefreshTask;
+
+        _portsRefreshCancellation?.Cancel();
+        _portsRefreshCancellation?.Dispose();
+        _portsRefreshCancellation = new CancellationTokenSource();
+        _portsRefreshTask = RefreshPortsCoreAsync(_portsRefreshCancellation.Token);
+        return _portsRefreshTask;
+    }
+
+    private async Task RefreshPortsCoreAsync(CancellationToken cancellationToken)
+    {
         try
         {
             RouterManager manager = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken);
@@ -170,22 +257,37 @@ public partial class RouterView : UserControl
             {
                 _portStates.Clear();
                 _portHistory.Clear();
+                _portOrder.Clear();
+                _nextPortOrder = 0;
                 _portsManager = manager;
+                _ports.Clear();
+                PortsStatus.Text = "Loading Ethernet telemetry for the selected router…";
+                PortsEmptyState.Text = "Loading connected Ethernet ports…";
+                PortsEmptyState.Visibility = Visibility.Visible;
+                PortsSummary.Text = "Ethernet telemetry loading";
             }
             RouterPortTelemetryResult result = await manager.GetRouterPortTelemetryAsync(cancellationToken);
             RouterManager current = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken);
             if (!ReferenceEquals(manager, current) || cancellationToken.IsCancellationRequested) return;
 
-            bool authoritative = result.Capability == RouterCapabilityState.Supported && result.Ports.Count > 0;
-            if (authoritative) RecordPortTransitions(result.Ports);
+            bool authoritative = result.Capability == RouterCapabilityState.Supported;
+            DateTime observedAt = DateTime.UtcNow;
+            foreach (RouterPortSnapshot port in result.Ports.Where(port => port.IsPhysical || port.InterfaceType == RouterInterfaceType.Unknown))
+                if (!_portOrder.ContainsKey(port.Id)) _portOrder[port.Id] = _nextPortOrder++;
             _ports.Clear();
-            foreach (RouterPortSnapshot port in result.Ports)
-                if (port.IsPhysical || port.InterfaceType == RouterInterfaceType.Unknown)
-                    _ports.Add(port);
+            foreach (RouterPortSnapshot port in result.Ports
+                .Where(port => (port.IsPhysical || port.InterfaceType == RouterInterfaceType.Unknown) && port.Carrier == true)
+                .OrderBy(port => _portOrder.GetValueOrDefault(port.Id, int.MaxValue)))
+                _ports.Add(PresentPortTraffic(port, observedAt));
+            if (authoritative) RecordPortTransitions(result.Ports, observedAt);
             PortsStatus.Text = result.Capability == RouterCapabilityState.Supported
-                ? $"{_ports.Count} authoritative Ethernet interface(s) found."
+                ? _ports.Count == 0 ? "No active physical Ethernet connections detected." : $"{_ports.Count} connected physical Ethernet {(_ports.Count == 1 ? "port" : "ports")}."
                 : "Ethernet port telemetry is currently unavailable.";
-            PortsSummary.Text = authoritative ? $"Connected: {_ports.Count(port => port.Carrier == true)}  •  Disconnected: {_ports.Count(port => port.Carrier == false)}  •  Session link changes: {_portStates.Values.Sum(state => state.LinkChanges)}" : "Telemetry unavailable —";
+            PortsEmptyState.Text = result.Capability == RouterCapabilityState.Supported
+                ? "No active Ethernet connections detected."
+                : "Ethernet telemetry is unavailable; connection state cannot be confirmed.";
+            PortsEmptyState.Visibility = _ports.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            PortsSummary.Text = authoritative ? $"Connected Ethernet ports: {_ports.Count}" : "Ethernet telemetry unavailable";
             PortsAttention.Text = authoritative && _portStates.Values.Any(state => state.NewErrorsThisSession > 0 || state.NewDropsThisSession > 0)
                 ? $"New Ethernet errors/drops observed on {_portStates.Values.Count(state => state.NewErrorsThisSession > 0 || state.NewDropsThisSession > 0)} port(s)."
                 : string.Empty;
@@ -197,16 +299,29 @@ public partial class RouterView : UserControl
             PortsStatus.Text = "Ethernet port telemetry is currently unavailable.";
             System.Diagnostics.Debug.WriteLine($"Router port refresh failed ({exception.GetType().Name}).");
         }
-        finally { _refreshing = false; }
     }
 
-    private void RecordPortTransitions(IReadOnlyList<RouterPortSnapshot> ports)
+    private RouterPortSnapshot PresentPortTraffic(RouterPortSnapshot port, DateTime observedAt)
+    {
+        if (!_portStates.TryGetValue(port.Id, out PortSessionState? previous))
+            return port;
+
+        PortTrafficSample sample = previous.MeasureTraffic(port, observedAt);
+        return port with
+        {
+            RxThroughputDisplay = sample.RxDisplay,
+            TxThroughputDisplay = sample.TxDisplay,
+            HasTrafficActivity = sample.HasActivity
+        };
+    }
+
+    private void RecordPortTransitions(IReadOnlyList<RouterPortSnapshot> ports, DateTime observedAt)
     {
         foreach (RouterPortSnapshot port in ports.Where(port => port.IsPhysical || port.InterfaceType == RouterInterfaceType.Unknown))
         {
             if (!_portStates.TryGetValue(port.Id, out PortSessionState? state))
             {
-                _portStates[port.Id] = new PortSessionState(port);
+                _portStates[port.Id] = new PortSessionState(port, observedAt);
                 continue;
             }
             if (state.Carrier.HasValue && port.Carrier.HasValue && state.Carrier != port.Carrier)
@@ -224,7 +339,7 @@ public partial class RouterView : UserControl
             state.NewDropsThisSession += newDrops;
             if (newErrors > 0) AddPortHistory($"New Ethernet errors observed on {port.FriendlyName}: {newErrors}");
             if (newDrops > 0) AddPortHistory($"New Ethernet drops observed on {port.FriendlyName}: {newDrops}");
-            state.Update(port);
+            state.Update(port, observedAt);
         }
     }
 
@@ -236,6 +351,11 @@ public partial class RouterView : UserControl
 
     private static long CounterDelta(long? previous, long? current) => previous.HasValue && current.HasValue && current.Value >= previous.Value ? current.Value - previous.Value : 0;
 
+    private sealed record PortTrafficSample(string RxDisplay, string TxDisplay, bool HasActivity)
+    {
+        public static readonly PortTrafficSample Unavailable = new("Unavailable", "Unavailable", false);
+    }
+
     private sealed class PortSessionState
     {
         public bool? Carrier { get; private set; }
@@ -245,15 +365,40 @@ public partial class RouterView : UserControl
         public long? TxErrors { get; private set; }
         public long? RxDropped { get; private set; }
         public long? TxDropped { get; private set; }
+        public long? RxBytes { get; private set; }
+        public long? TxBytes { get; private set; }
+        public DateTime ObservedAtUtc { get; private set; }
         public int LinkChanges { get; set; }
         public long NewErrorsThisSession { get; set; }
         public long NewDropsThisSession { get; set; }
-        public PortSessionState(RouterPortSnapshot port) { Duplex = port.Duplex; Update(port); }
-        public void Update(RouterPortSnapshot port)
+        public PortSessionState(RouterPortSnapshot port, DateTime observedAt) { Duplex = port.Duplex; Update(port, observedAt); }
+        public PortTrafficSample MeasureTraffic(RouterPortSnapshot port, DateTime observedAt)
+        {
+            double seconds = (observedAt - ObservedAtUtc).TotalSeconds;
+            if (seconds <= 0 || !RxBytes.HasValue || !TxBytes.HasValue || !port.RxBytes.HasValue || !port.TxBytes.HasValue ||
+                port.RxBytes < RxBytes || port.TxBytes < TxBytes)
+                return PortTrafficSample.Unavailable;
+
+            long rxDelta = port.RxBytes.Value - RxBytes.Value;
+            long txDelta = port.TxBytes.Value - TxBytes.Value;
+            return new PortTrafficSample(FormatRate(rxDelta / seconds), FormatRate(txDelta / seconds), rxDelta > 0 || txDelta > 0);
+        }
+
+        public void Update(RouterPortSnapshot port, DateTime observedAt)
         {
             Carrier = port.Carrier; NegotiatedSpeedMbps = port.NegotiatedSpeedMbps; Duplex = port.Duplex;
             RxErrors = port.RxErrors; TxErrors = port.TxErrors; RxDropped = port.RxDropped; TxDropped = port.TxDropped;
+            RxBytes = port.RxBytes; TxBytes = port.TxBytes; ObservedAtUtc = observedAt;
         }
+    }
+
+    private static string FormatRate(double bytesPerSecond)
+    {
+        if (double.IsNaN(bytesPerSecond) || double.IsInfinity(bytesPerSecond) || bytesPerSecond < 0) return "Unavailable";
+        string[] units = ["B/s", "KB/s", "MB/s", "GB/s"];
+        int unit = 0;
+        while (bytesPerSecond >= 1024 && unit < units.Length - 1) { bytesPerSecond /= 1024; unit++; }
+        return $"{bytesPerSecond:0.#} {units[unit]}";
     }
 
     private void CopyPortsSummary_Click(object sender, RoutedEventArgs e)

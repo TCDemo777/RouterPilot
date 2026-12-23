@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -20,15 +21,23 @@ using LiveChartsCore.SkiaSharpView;
 using RouterPilot.Models;
 using RouterPilot.Services;
 using RouterPilot.Presentation;
+using RouterPilot.Controls;
 
 namespace RouterPilot.ViewModels;
 
 public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposable
 {
-    private const int ChartApplicationLimit = 5;
-    private const int DistributionApplicationLimit = 5;
+    private const int ChartApplicationLimit = 10;
+    private const int DistributionApplicationLimit = 10;
     private const int RecentTrafficSampleLimit = 5;
     private static readonly TimeSpan HistorySampleInterval = TimeSpan.FromSeconds(10);
+    private static readonly string[] ApplicationChartPalette =
+    [
+        "#4F8EF7", "#26A69A", "#F0A12B", "#A56BD6", "#E36A7A",
+        "#2D9CDB", "#7DAD3C", "#D97A3A", "#6878D5", "#C65B9E"
+    ];
+    private readonly Dictionary<string, string> _applicationChartColorById = new(StringComparer.Ordinal);
+    private readonly Dictionary<ISeries, ScatterSeries<ApplicationTrafficChartPoint?>> _applicationHoverMarkers = new();
     private readonly DataStatisticsService _dataStatisticsService;
     private readonly ClientInventoryState _clientInventory;
     private readonly ClientProfileService _clientProfiles;
@@ -39,12 +48,18 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private int _protectionStateDrainScheduled;
     private bool _batchingProtectionPresentation;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly SemaphoreSlim _periodChangeGate = new(1, 1);
     private readonly SemaphoreSlim _detailGate = new(1, 1);
     private readonly CancellationTokenSource _disposeCancellation = new();
     private bool _loaded;
     private DataStatisticsCapabilityReadFact? _currentCapabilityFact;
     private bool _fullTableLoaded;
     private long? _topAppsPeriodSeconds;
+    private long _reportingPeriodGeneration;
+    private string? _routerReportedPeriodToken;
+    private bool _suppressPeriodSelectionChange;
+    private bool _periodChangeInProgress;
+    private bool _applicationAxisHasDateBoundary;
     private bool _disposed;
     private readonly TrafficSessionAccumulator _trafficSession = new();
     private readonly ObservableCollection<TrafficSessionSample> _sessionTrafficPoints = new();
@@ -52,12 +67,15 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
     public Paint TrafficLegendTextPaint { get; private set; } = new SolidColorPaint(SKColors.Black);
     public Paint TrafficTooltipTextPaint { get; private set; } = new SolidColorPaint(SKColors.Black);
+    public ApplicationTrafficChartTooltip TrafficChartTooltip { get; } = new();
 
     [ObservableProperty] private bool isLoading;
     [ObservableProperty] private string statusTitle = "Data Statistics";
     [ObservableProperty] private string statusDetail = "Open this section to read the router's current application traffic statistics.";
     [ObservableProperty] private RouterPilotStatus status = RouterPilotStatus.Pending;
     [ObservableProperty] private string currentPeriod = "Current period unavailable";
+    [ObservableProperty] private string selectedApplicationReportingPeriod = "Past Hour";
+    [ObservableProperty] private string applicationReportingPeriodStatus = string.Empty;
     [ObservableProperty] private string dpiLibrary = "Unavailable";
     [ObservableProperty] private string allApplicationsSearchText = string.Empty;
     [ObservableProperty] private string selectedApplicationFilter = "All";
@@ -87,17 +105,18 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     public ObservableCollection<ApplicationTrafficStat> TopApps { get; } = new();
     public BatchObservableCollection<ApplicationTrafficRow> AllApplications { get; } = new();
     public IReadOnlyList<string> ApplicationFilters { get; } = ["All", "Allowed", "Blocked", "Unknown"];
+    public IReadOnlyList<string> ApplicationReportingPeriods { get; } = ["Past Hour", "Past Day", "Past Week"];
     public bool IsAllApplicationFilterSelected => SelectedApplicationFilter == "All";
     public bool IsAllowedApplicationFilterSelected => SelectedApplicationFilter == "Allowed";
     public bool IsBlockedApplicationFilterSelected => SelectedApplicationFilter == "Blocked";
     public bool IsUnknownApplicationFilterSelected => SelectedApplicationFilter == "Unknown";
     public ObservableCollection<ApplicationTrafficDistributionItem> ApplicationDistribution { get; } = new();
+    public ObservableCollection<ApplicationChartLegendItem> ApplicationChartLegend { get; } = new();
     public ICollectionView AllApplicationsView { get; }
     public ObservableCollection<ApplicationDeviceTraffic> DetailDevices { get; } = new();
     public ICollectionView DetailDevicesView { get; }
     public ISeries[] TrafficSeries { get; private set; } = [];
     public ISeries[] SessionTrafficSeries { get; }
-    public ISeries[] ApplicationDistributionSeries { get; private set; } = [];
     public ISeries[] DetailTrafficSeries { get; private set; } = [];
     public Axis[] TrafficXAxes { get; }
     public Axis[] TrafficYAxes { get; }
@@ -112,6 +131,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     public bool HasTopApps => TopApps.Count > 0;
     public bool HasApplicationDistribution => ApplicationDistribution.Count > 0;
     public bool HasApplicationTrafficVisuals => HasTopApps || HasApplicationDistribution;
+    public bool HasApplicationTrafficCard => Status == RouterPilotStatus.Active || HasApplicationTrafficVisuals;
+    public bool CanChangeApplicationReportingPeriod => Status == RouterPilotStatus.Active && !IsLoading;
     public bool HasMostActiveApplication => ApplicationDistribution.Count > 0;
     public string MostActiveApplicationName => ApplicationDistribution.FirstOrDefault()?.Name ?? "Unavailable";
     public string MostActiveApplicationTraffic => ApplicationDistribution.FirstOrDefault()?.TotalDisplay ?? "Unavailable";
@@ -125,6 +146,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         string.IsNullOrWhiteSpace(FullTableError) && AllApplicationsView.IsEmpty;
     public bool HasAggregate => Aggregate is not null;
     public bool HasFullTablePeriodWarning => !string.IsNullOrWhiteSpace(FullTablePeriodWarning);
+    public bool HasApplicationReportingPeriodStatus => !string.IsNullOrWhiteSpace(ApplicationReportingPeriodStatus);
     public bool HasApplicationSearch => _fullTableLoaded;
     public string AggregateTotalTraffic => Aggregate is null ? "Unavailable" : FormatBytes(Aggregate.TotalBytes);
     public string AggregateDownload => Aggregate is null ? "Unavailable" : FormatBytes(Aggregate.DownloadBytes);
@@ -194,9 +216,11 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             new Axis
             {
                 Name = "Time",
-                Labeler = FormatTimeLabel,
+                Labeler = FormatApplicationTimeLabel,
                 MinStep = TimeSpan.FromMinutes(15).TotalSeconds,
-                TextSize = 11
+                TextSize = 11,
+                CrosshairPaint = new SolidColorPaint(SKColor.Parse("#804F8EF7")) { StrokeThickness = 1 },
+                CrosshairSnapEnabled = true
             }
         ];
         TrafficYAxes =
@@ -292,12 +316,17 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         _lastHistorySampleUtc = null;
         UpdateTrafficPresentation(null);
         _loaded = false;
+        _routerReportedPeriodToken = null;
+        ApplicationReportingPeriodStatus = string.Empty;
+        _suppressPeriodSelectionChange = true;
+        try { SelectedApplicationReportingPeriod = "Past Hour"; }
+        finally { _suppressPeriodSelectionChange = false; }
         SetCurrentCapabilityFact(null);
         TopApps.Clear();
         TrafficSeries = [];
+        ClearApplicationChartSeries();
         _sessionTrafficPoints.Clear();
         ApplicationDistribution.Clear();
-        ApplicationDistributionSeries = [];
         ClearFullTable();
         DetailDevices.Clear();
         DetailTrafficSeries = [];
@@ -310,13 +339,20 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         NotifyDetailPresentationChanged();
     }
 
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => RefreshAsync(waitForGate: false);
+
+    private async Task RefreshAsync(bool waitForGate)
     {
-        if (_disposed || !await _refreshGate.WaitAsync(0))
+        if (_disposed)
+            return;
+        if (waitForGate)
+            await _refreshGate.WaitAsync(_disposeCancellation.Token);
+        else if (!await _refreshGate.WaitAsync(0))
             return;
 
         try
         {
+            long reportingPeriodGeneration = Interlocked.Read(ref _reportingPeriodGeneration);
             string routerProfileId = _activeRouter.CurrentProfileId;
             long routerSession = _activeRouter.Version;
             IsLoading = true;
@@ -326,6 +362,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             DataStatisticsCapabilityReadFact? capabilityFact = readResult.CapabilityFact;
             if (_activeRouter.Version != routerSession ||
                 !string.Equals(_activeRouter.CurrentProfileId, routerProfileId, StringComparison.Ordinal) ||
+                reportingPeriodGeneration != Interlocked.Read(ref _reportingPeriodGeneration) ||
                 capabilityFact is { Context: var context } &&
                 (context.Version != routerSession || !string.Equals(context.RouterProfileId, routerProfileId, StringComparison.Ordinal)))
                 return;
@@ -362,7 +399,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                     ReadAvailability: DataStatisticsReadAvailability.Available
                 })
             {
-                await RefreshFullTableAsync(capabilityFact.Snapshot?.PeriodSeconds);
+                await RefreshFullTableAsync(capabilityFact.Snapshot?.PeriodSeconds, reportingPeriodGeneration);
                 if (SelectedDetail is not null)
                     await OpenApplicationDetailAsync(SelectedDetail.ApplicationId, SelectedDetail.ApplicationName);
             }
@@ -374,9 +411,9 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         {
             TopApps.Clear();
             TrafficSeries = [];
+            ClearApplicationChartSeries();
             _sessionTrafficPoints.Clear();
             ApplicationDistribution.Clear();
-            ApplicationDistributionSeries = [];
             ClearFullTable();
             Status = RouterPilotStatus.Error;
             StatusTitle = "Data Statistics temporarily unavailable";
@@ -440,8 +477,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         TopApps.Clear();
         TrafficSeries = [];
+        ClearApplicationChartSeries();
         ApplicationDistribution.Clear();
-        ApplicationDistributionSeries = [];
         _topAppsPeriodSeconds = null;
         ClearFullTable();
         DataStatisticsStatus? routerStatus = capabilityFact?.Status;
@@ -461,6 +498,9 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
                 DataStatisticsSnapshot snapshot = capabilityFact.Snapshot ?? new DataStatisticsSnapshot();
                 _topAppsPeriodSeconds = snapshot.PeriodSeconds;
                 CurrentPeriod = FormatPeriod(snapshot.PeriodSeconds);
+                _routerReportedPeriodToken = GetTopAppsPeriodToken(snapshot.PeriodSeconds);
+                if (_routerReportedPeriodToken is { } reportedPeriod)
+                    SynchronizeReportingPeriodSelection(reportedPeriod);
                 foreach (ApplicationTrafficStat app in snapshot.TopApps)
                 {
                     TopApps.Add(app);
@@ -520,7 +560,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         NotifyPresentationChanged();
     }
 
-    private async Task RefreshFullTableAsync(long? topAppsPeriodSeconds)
+    private async Task RefreshFullTableAsync(long? topAppsPeriodSeconds, long reportingPeriodGeneration)
     {
         DataStatisticsContextStamp? context = _currentCapabilityFact?.Context;
         if (context is null || !IsCurrentContext(context))
@@ -529,7 +569,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         {
             FullApplicationStatisticsReadResult result = await _dataStatisticsService
                 .ReadFullApplicationsAsync(_disposeCancellation.Token);
-            if (!IsCurrentContext(context))
+            if (!IsCurrentContext(context) || reportingPeriodGeneration != Interlocked.Read(ref _reportingPeriodGeneration))
                 return;
             _fullTableLoaded = true;
             ApplyFullTable(result, topAppsPeriodSeconds);
@@ -568,6 +608,20 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
 
         FullApplicationStatisticsSnapshot snapshot = result.Snapshot;
+        if (!ArePeriodsStrictlyAligned(topAppsPeriodSeconds, snapshot.Period))
+        {
+            ClearApplicationRows();
+            ApplicationDistribution.Clear();
+            Aggregate = null;
+            TopApps.Clear();
+            TrafficSeries = [];
+            ClearApplicationChartSeries();
+            FullTablePeriod = FormatFullTablePeriod(snapshot.Period);
+            FullTablePeriodWarning = "The router returned different reporting periods for application traffic and inventory. Data is hidden until both responses match.";
+            NotifyPresentationChanged();
+            NotifyFullTablePresentationChanged();
+            return;
+        }
         Aggregate = snapshot.Aggregate;
         FullTablePeriod = FormatFullTablePeriod(snapshot.Period);
         ApplicationTrafficRow[] rows = snapshot.Applications.ToArray();
@@ -597,11 +651,8 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
         BuildApplicationDistribution(snapshot.Applications);
 
-        if (!ArePeriodsAligned(topAppsPeriodSeconds, snapshot.Period))
-        {
-            FullTablePeriodWarning = "Application table period differs from Top Apps period.";
-        }
-
+        if (GetTopAppsPeriodToken(topAppsPeriodSeconds) is { } alignedPeriod)
+            SynchronizeReportingPeriodSelection(alignedPeriod);
         AllApplicationsView.Refresh();
         NotifyFullTablePresentationChanged();
     }
@@ -611,7 +662,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         _fullTableLoaded = false;
         ClearApplicationRows();
         ApplicationDistribution.Clear();
-        ApplicationDistributionSeries = [];
         Aggregate = null;
         FullTablePeriod = "Current period unavailable";
         FullTableError = string.Empty;
@@ -982,26 +1032,236 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             }]
             : [];
 
-    private static ISeries[] BuildTrafficSeries(IReadOnlyList<ApplicationTrafficStat> apps) => apps
-        .Take(ChartApplicationLimit)
-        .Where(app => app.TimeSeries.Count > 0)
-        .Select(app => (ISeries)new LineSeries<ApplicationTrafficPoint>
+    private ISeries[] BuildTrafficSeries(IReadOnlyList<ApplicationTrafficStat> apps)
+    {
+        ClearApplicationChartSeries();
+        _applicationHoverMarkers.Clear();
+        List<ISeries> result = new();
+        foreach (ApplicationTrafficStat app in apps.Take(ChartApplicationLimit))
         {
-            Name = DisplayName(app),
-            Values = app.TimeSeries.Where(point => point.StartTimeUtc.HasValue).ToArray(),
-            Mapping = (point, _) => new Coordinate(
-                point.StartTimeUtc!.Value.ToUnixTimeSeconds(),
-                point.TotalBytes),
-            GeometrySize = 0,
-            LineSmoothness = 0.25,
-            XToolTipLabelFormatter = point => point.Model is ApplicationTrafficPoint model && model.StartTimeUtc is { } time
-                ? $"Time: {time.LocalDateTime:t}"
-                : "Time: -",
-            YToolTipLabelFormatter = point => point.Model is ApplicationTrafficPoint model
-                ? $"Traffic: {FormatBytes(model.TotalBytes)}"
-                : "Traffic: 0 B"
-        })
-        .ToArray();
+            List<ApplicationTrafficChartPoint?> values = BuildShapePreservingChartPoints(app.TimeSeries);
+            if (values.Count == 0 || !values.Any(point => point is not null))
+                continue;
+
+            string colorHex = ApplicationChartPalette[result.Count % ApplicationChartPalette.Length];
+            if (!string.IsNullOrWhiteSpace(app.ApplicationId))
+                _applicationChartColorById[app.ApplicationId] = colorHex;
+
+            var series = new LineSeries<ApplicationTrafficChartPoint?>
+            {
+                Name = DisplayName(app),
+                Values = values,
+                Mapping = (point, _) => point is null
+                    ? new Coordinate(double.NaN, double.NaN)
+                    : new Coordinate(point.TimestampSeconds, point.TotalBytes),
+                GeometrySize = 0,
+                Fill = null,
+                Stroke = new SolidColorPaint(SKColor.Parse(colorHex))
+                {
+                    StrokeThickness = 2f,
+                    StrokeCap = SKStrokeCap.Round,
+                    StrokeJoin = SKStrokeJoin.Round
+                },
+                // The source values are rendered through monotone cubic
+                // interpolation below, so straight joins between the dense
+                // visual samples cannot overshoot the recorded measurements.
+                LineSmoothness = 0,
+                EnableNullSplitting = true,
+                XToolTipLabelFormatter = point => FormatChartPointTime(point.Model),
+                YToolTipLabelFormatter = point => FormatChartPointTraffic(point.Model)
+            };
+            result.Add(series);
+            var marker = new ScatterSeries<ApplicationTrafficChartPoint?>
+            {
+                Name = LiveCharts.IgnoreSeriesName,
+                Values = new BulkObservableCollection<ApplicationTrafficChartPoint?>(),
+                Mapping = (point, _) => point is null
+                    ? new Coordinate(double.NaN, double.NaN)
+                    : new Coordinate(point.TimestampSeconds, point.TotalBytes),
+                GeometrySize = 9,
+                Fill = new SolidColorPaint(SKColor.Parse(colorHex)),
+                Stroke = new SolidColorPaint(ThemeService.IsDarkActive ? SKColors.White : SKColors.White)
+                {
+                    StrokeThickness = 1.5f
+                }
+            };
+            result.Add(marker);
+            _applicationHoverMarkers[series] = marker;
+            ApplicationChartLegend.Add(new ApplicationChartLegendItem(series, DisplayName(app), colorHex, marker));
+        }
+        TrafficChartTooltip.SetHoverSeries(_applicationHoverMarkers.Select(pair => (pair.Key, pair.Value)));
+        return result.ToArray();
+    }
+
+    private static List<ApplicationTrafficChartPoint?> BuildShapePreservingChartPoints(
+        IReadOnlyList<ApplicationTrafficPoint> measurements)
+    {
+        const int subdivisionsPerInterval = 8;
+        List<ApplicationTrafficChartPoint?> output = new();
+        List<ApplicationTrafficPoint> segment = new();
+
+        void FlushSegment()
+        {
+            if (segment.Count == 0) return;
+            // GL.iNet firmware may return a time-series bucket newest-first.
+            // Sort each contiguous run before interpolation so ordinary reverse
+            // ordering does not turn every sample into an isolated null-split
+            // point. Invalid/missing samples still terminate a run below.
+            segment.Sort((left, right) => left.StartTimeUtc!.Value.CompareTo(right.StartTimeUtc!.Value));
+            if (segment.Count == 1)
+            {
+                ApplicationTrafficPoint only = segment[0];
+                output.Add(new ApplicationTrafficChartPoint(only.StartTimeUtc!.Value.ToUnixTimeSeconds(), only.TotalBytes, only, only));
+                segment.Clear();
+                return;
+            }
+
+            List<ApplicationTrafficPoint> orderedSegment = new();
+
+            void FlushOrderedSegment()
+            {
+                if (orderedSegment.Count == 0) return;
+                if (orderedSegment.Count == 1)
+                {
+                    ApplicationTrafficPoint only = orderedSegment[0];
+                    output.Add(new ApplicationTrafficChartPoint(only.StartTimeUtc!.Value.ToUnixTimeSeconds(), only.TotalBytes, only, only));
+                    orderedSegment.Clear();
+                    return;
+                }
+
+                double[] x = orderedSegment.Select(point => (double)point.StartTimeUtc!.Value.ToUnixTimeSeconds()).ToArray();
+                double[] y = orderedSegment.Select(point => (double)Math.Max(0, point.TotalBytes)).ToArray();
+                double[] tangents = CalculateMonotoneTangents(x, y);
+                ApplicationTrafficPoint first = orderedSegment[0];
+                output.Add(new ApplicationTrafficChartPoint(x[0], y[0], first, first));
+
+                for (int index = 0; index < orderedSegment.Count - 1; index++)
+                {
+                    double h = x[index + 1] - x[index];
+                    double low = Math.Min(y[index], y[index + 1]);
+                    double high = Math.Max(y[index], y[index + 1]);
+                    for (int step = 1; step < subdivisionsPerInterval; step++)
+                    {
+                        double t = step / (double)subdivisionsPerInterval;
+                        double t2 = t * t;
+                        double t3 = t2 * t;
+                        double value = (2 * t3 - 3 * t2 + 1) * y[index]
+                            + (t3 - 2 * t2 + t) * h * tangents[index]
+                            + (-2 * t3 + 3 * t2) * y[index + 1]
+                            + (t3 - t2) * h * tangents[index + 1];
+                        value = Math.Clamp(value, low, high);
+                        output.Add(new ApplicationTrafficChartPoint(
+                            x[index] + h * t,
+                            Math.Max(0, value),
+                            orderedSegment[index],
+                            orderedSegment[index + 1]));
+                    }
+                    ApplicationTrafficPoint actual = orderedSegment[index + 1];
+                    output.Add(new ApplicationTrafficChartPoint(x[index + 1], y[index + 1], actual, actual));
+                }
+                orderedSegment.Clear();
+            }
+
+            foreach (ApplicationTrafficPoint point in segment)
+            {
+                if (orderedSegment.Count > 0 && point.StartTimeUtc!.Value <= orderedSegment[^1].StartTimeUtc!.Value)
+                {
+                    FlushOrderedSegment();
+                    if (output.Count > 0 && output[^1] is not null)
+                        output.Add(null);
+                }
+                orderedSegment.Add(point);
+            }
+            FlushOrderedSegment();
+            segment.Clear();
+        }
+
+        foreach (ApplicationTrafficPoint? point in measurements)
+        {
+            if (point?.StartTimeUtc is not { } time || point.TotalBytes < 0)
+            {
+                FlushSegment();
+                if (output.Count > 0 && output[^1] is not null)
+                    output.Add(null);
+                continue;
+            }
+
+            segment.Add(point);
+        }
+        FlushSegment();
+        while (output.Count > 0 && output[^1] is null)
+            output.RemoveAt(output.Count - 1);
+        return output;
+    }
+
+    private static double[] CalculateMonotoneTangents(IReadOnlyList<double> x, IReadOnlyList<double> y)
+    {
+        int count = x.Count;
+        double[] tangent = new double[count];
+        if (count == 2)
+        {
+            tangent[0] = tangent[1] = (y[1] - y[0]) / (x[1] - x[0]);
+            return tangent;
+        }
+
+        double[] h = new double[count - 1];
+        double[] slope = new double[count - 1];
+        for (int index = 0; index < count - 1; index++)
+        {
+            h[index] = x[index + 1] - x[index];
+            slope[index] = (y[index + 1] - y[index]) / h[index];
+        }
+
+        tangent[0] = EndpointTangent(h[0], h[1], slope[0], slope[1]);
+        tangent[^1] = EndpointTangent(h[^1], h[^2], slope[^1], slope[^2]);
+        for (int index = 1; index < count - 1; index++)
+        {
+            double before = slope[index - 1];
+            double after = slope[index];
+            if (before == 0 || after == 0 || Math.Sign(before) != Math.Sign(after))
+            {
+                tangent[index] = 0;
+                continue;
+            }
+            double w1 = 2 * h[index] + h[index - 1];
+            double w2 = h[index] + 2 * h[index - 1];
+            tangent[index] = (w1 + w2) / (w1 / before + w2 / after);
+        }
+        return tangent;
+    }
+
+    private static double EndpointTangent(double firstWidth, double secondWidth, double firstSlope, double secondSlope)
+    {
+        double value = ((2 * firstWidth + secondWidth) * firstSlope - firstWidth * secondSlope) / (firstWidth + secondWidth);
+        if (value == 0 || firstSlope == 0 || Math.Sign(value) != Math.Sign(firstSlope)) return 0;
+        if (Math.Sign(firstSlope) != Math.Sign(secondSlope) && Math.Abs(value) > 3 * Math.Abs(firstSlope))
+            return 3 * firstSlope;
+        return value;
+    }
+
+    private string FormatChartPointTime(ApplicationTrafficChartPoint? point) => point switch
+    {
+        { IsRecorded: true, RecordedStart.StartTimeUtc: { } time } => $"Recorded: {FormatTooltipTimestamp(time)}",
+        { RecordedStart.StartTimeUtc: { } from, RecordedEnd.StartTimeUtc: { } to } =>
+            $"Interpolated between {FormatTooltipTimestamp(from)} and {FormatTooltipTimestamp(to)}",
+        _ => "Telemetry unavailable"
+    };
+
+    private static string FormatTooltipTimestamp(DateTimeOffset timestamp) => timestamp.LocalDateTime.ToString("dd MMM HH:mm");
+
+    private static string FormatChartPointTraffic(ApplicationTrafficChartPoint? point) => point switch
+    {
+        { IsRecorded: true, RecordedStart: { } recorded } => $"Recorded traffic: {FormatBytes(recorded.TotalBytes)}",
+        { RecordedStart: { } start, RecordedEnd: { } end } =>
+            $"Recorded endpoints: {FormatBytes(start.TotalBytes)} and {FormatBytes(end.TotalBytes)}",
+        _ => "Telemetry unavailable"
+    };
+
+    private void ClearApplicationChartSeries()
+    {
+        ApplicationChartLegend.Clear();
+        _applicationChartColorById.Clear();
+    }
 
     private void UpdateApplicationTrafficAxes(IReadOnlyList<ApplicationTrafficStat> apps, long? periodSeconds)
     {
@@ -1019,6 +1279,13 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             <= 604800 => TimeSpan.FromDays(1).TotalSeconds,
             _ => TimeSpan.FromDays(7).TotalSeconds
         };
+        DateTime[] recordedDates = apps.SelectMany(app => app.TimeSeries)
+            .SelectMany(point => new[] { point.StartTimeUtc, point.EndTimeUtc })
+            .Where(timestamp => timestamp.HasValue)
+            .Select(timestamp => timestamp!.Value.LocalDateTime.Date)
+            .Distinct()
+            .ToArray();
+        _applicationAxisHasDateBoundary = periodSeconds == 86400 && recordedDates.Length > 1;
         OnPropertyChanged(nameof(TrafficXAxes));
         OnPropertyChanged(nameof(TrafficYAxes));
     }
@@ -1051,8 +1318,12 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
 
         SKColor text = SKColor.Parse(ThemeService.IsDarkActive ? "#CBD5E1" : "#475569");
         SKColor grid = SKColor.Parse(ThemeService.IsDarkActive ? "#55343A46" : "#66CBD5E1");
+        SKColor surface = GetThemeColor("Brush.Surface", ThemeService.IsDarkActive ? "#FF1F2937" : "#FFFFFFFF");
+        SKColor border = GetThemeColor("Brush.Border", ThemeService.IsDarkActive ? "#FF465365" : "#FFD7DEE7");
+        SKColor muted = GetThemeColor("Brush.TextSecondary", ThemeService.IsDarkActive ? "#FF9AA8B8" : "#FF64748B");
         TrafficLegendTextPaint = new SolidColorPaint(text);
         TrafficTooltipTextPaint = new SolidColorPaint(text);
+        TrafficChartTooltip.SetPalette(surface, text, border, muted);
         foreach (Axis axis in TrafficXAxes.Concat(TrafficYAxes).Concat(SessionTrafficXAxes).Concat(SessionTrafficYAxes))
         {
             axis.LabelsPaint = new SolidColorPaint(text);
@@ -1061,10 +1332,18 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         }
         OnPropertyChanged(nameof(TrafficLegendTextPaint));
         OnPropertyChanged(nameof(TrafficTooltipTextPaint));
+        OnPropertyChanged(nameof(TrafficChartTooltip));
         OnPropertyChanged(nameof(TrafficXAxes));
         OnPropertyChanged(nameof(TrafficYAxes));
         OnPropertyChanged(nameof(SessionTrafficXAxes));
         OnPropertyChanged(nameof(SessionTrafficYAxes));
+    }
+
+    private static SKColor GetThemeColor(string key, string fallback)
+    {
+        if (Application.Current?.TryFindResource(key) is SolidColorBrush brush)
+            return new SKColor(brush.Color.R, brush.Color.G, brush.Color.B, brush.Color.A);
+        return SKColor.Parse(fallback);
     }
 
     // This is deliberately an in-process observation chart. Each point is a
@@ -1073,7 +1352,6 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     private void BuildApplicationDistribution(IReadOnlyList<ApplicationTrafficRow> applications)
     {
         ApplicationDistribution.Clear();
-        ApplicationDistributionSeries = [];
 
         // The full application table is the only accepted source that can
         // describe the complete current period. Do not imply that the router's
@@ -1091,32 +1369,21 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             return;
 
         foreach (ApplicationTrafficRow application in ranked.Take(DistributionApplicationLimit))
+        {
+            string color = _applicationChartColorById.GetValueOrDefault(application.ApplicationId, "#718096");
             ApplicationDistribution.Add(new ApplicationTrafficDistributionItem(
+                application.ApplicationId,
                 application.DisplayName,
                 application.TotalBytes,
-                totalBytes));
+                totalBytes,
+                color));
+        }
 
         long otherBytes = ranked.Skip(DistributionApplicationLimit).Aggregate(0L, (total, application) =>
             application.TotalBytes > long.MaxValue - total ? long.MaxValue : total + application.TotalBytes);
         if (otherBytes > 0)
-            ApplicationDistribution.Add(new ApplicationTrafficDistributionItem("Other applications", otherBytes, totalBytes));
-
-        ApplicationDistributionSeries = ApplicationDistribution
-            .Select(item => (ISeries)new PieSeries<double>
-            {
-                Name = item.Name,
-                Values = [item.TotalBytes],
-                InnerRadius = 62,
-                // TotalBytes remains the numeric chart value.  Only the
-                // presentation layer is formatted so slice geometry and
-                // percentages retain the router's exact byte counters.
-                ToolTipLabelFormatter = _ => $"{item.Name}: {item.TotalDisplay} ({item.ShareDisplay})",
-                // The adjacent ranked list is the responsive visible label
-                // surface; suppressing labels inside the compact donut avoids
-                // collisions while the tooltip remains fully formatted.
-                DataLabelsSize = 0
-            })
-            .ToArray();
+            ApplicationDistribution.Add(new ApplicationTrafficDistributionItem(
+                string.Empty, "Other applications", otherBytes, totalBytes, "#718096"));
     }
 
     public static string DisplayName(ApplicationTrafficStat app) =>
@@ -1142,6 +1409,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         3600 => "Past Hour",
         86400 => "Past Day",
+        604800 => "Past Week",
         > 0 => $"Current period ({TimeSpan.FromSeconds(seconds.Value):g})",
         _ => "Current period unavailable"
     };
@@ -1158,6 +1426,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         3600 => "hour",
         86400 => "day",
+        604800 => "week",
         _ => null
     };
 
@@ -1165,8 +1434,107 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         3600 => "hour",
         86400 => "day",
+        604800 => "week",
         _ => string.Empty
     };
+
+    public static bool ArePeriodsStrictlyAligned(long? topAppsPeriodSeconds, string? fullTablePeriod)
+    {
+        string? topPeriod = GetTopAppsPeriodToken(topAppsPeriodSeconds);
+        return topPeriod is not null && !string.IsNullOrWhiteSpace(fullTablePeriod) &&
+            string.Equals(topPeriod, fullTablePeriod, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SynchronizeReportingPeriodSelection(string period)
+    {
+        if (_periodChangeInProgress)
+            return;
+        string selection = period switch
+        {
+            "hour" => "Past Hour",
+            "day" => "Past Day",
+            "week" => "Past Week",
+            _ => SelectedApplicationReportingPeriod
+        };
+        if (selection == SelectedApplicationReportingPeriod)
+            return;
+        _suppressPeriodSelectionChange = true;
+        try { SelectedApplicationReportingPeriod = selection; }
+        finally { _suppressPeriodSelectionChange = false; }
+    }
+
+    partial void OnSelectedApplicationReportingPeriodChanged(string value)
+    {
+        if (_suppressPeriodSelectionChange || !_loaded || _disposed)
+            return;
+        Interlocked.Increment(ref _reportingPeriodGeneration);
+        _ = ApplyApplicationReportingPeriodAsync(value);
+    }
+
+    partial void OnApplicationReportingPeriodStatusChanged(string value) => OnPropertyChanged(nameof(HasApplicationReportingPeriodStatus));
+
+    private async Task ApplyApplicationReportingPeriodAsync(string selection)
+    {
+        string? requestedPeriod = selection switch
+        {
+            "Past Hour" => "hour",
+            "Past Day" => "day",
+            "Past Week" => "week",
+            _ => null
+        };
+        if (requestedPeriod is null)
+            return;
+
+        try
+        {
+            await _periodChangeGate.WaitAsync(_disposeCancellation.Token);
+            try
+            {
+                if (_disposed || selection != SelectedApplicationReportingPeriod ||
+                    _currentCapabilityFact is not { OperatingState: DataStatisticsOperatingState.EnabledAndDpiActive, Context: { } context } ||
+                    !IsCurrentContext(context))
+                    return;
+                if (string.Equals(_routerReportedPeriodToken, requestedPeriod, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                ApplicationReportingPeriodStatus = $"Changing application statistics to {selection.ToLowerInvariant()}…";
+                _periodChangeInProgress = true;
+                try
+                {
+                    await _dataStatisticsService.SetApplicationStatisticsPeriodAsync(
+                        requestedPeriod, context, _disposeCancellation.Token);
+                    if (_disposed || selection != SelectedApplicationReportingPeriod || !IsCurrentContext(context))
+                        return;
+
+                    ApplicationReportingPeriodStatus = $"Loading {selection.ToLowerInvariant()} application statistics…";
+                    await RefreshAsync(waitForGate: true);
+                    if (!_disposed && selection == SelectedApplicationReportingPeriod)
+                        ApplicationReportingPeriodStatus = string.Empty;
+                }
+                finally
+                {
+                    _periodChangeInProgress = false;
+                    if (!_disposed && selection == SelectedApplicationReportingPeriod &&
+                        _routerReportedPeriodToken is { } confirmedPeriod && confirmedPeriod != requestedPeriod)
+                        SynchronizeReportingPeriodSelection(confirmedPeriod);
+                }
+            }
+            finally { _periodChangeGate.Release(); }
+        }
+        catch (OperationCanceledException) when (_disposeCancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            if (!_disposed && selection == SelectedApplicationReportingPeriod)
+            {
+                ApplicationReportingPeriodStatus = OperationFailurePolicy.UserMessage(exception,
+                    "Application reporting period change", "The router could not change the application reporting period. The previous period remains active.");
+                if (_routerReportedPeriodToken is { } period)
+                    SynchronizeReportingPeriodSelection(period);
+            }
+        }
+    }
 
     public static bool ArePeriodsAligned(long? topAppsPeriodSeconds, string fullTablePeriod)
     {
@@ -1207,20 +1575,40 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
             : null;
     }
 
-    private static string FormatTimeLabel(double unixSeconds)
+    private string FormatApplicationTimeLabel(double unixSeconds)
+    {
+        return FormatApplicationAxisLabel(unixSeconds, _topAppsPeriodSeconds, _applicationAxisHasDateBoundary);
+    }
+
+    public static string FormatApplicationAxisLabel(double unixSeconds, long? periodSeconds, bool crossesMidnight)
+    {
+        if (!TryConvertChartTimestamp(unixSeconds, out DateTime localTime)) return string.Empty;
+        return periodSeconds switch
+        {
+            604800 => localTime.ToString("dd MMM"),
+            86400 when crossesMidnight => localTime.ToString("dd MMM HH:mm"),
+            _ => localTime.ToString("HH:mm")
+        };
+    }
+
+    private static string FormatTimeLabel(double unixSeconds) =>
+        TryConvertChartTimestamp(unixSeconds, out DateTime localTime) ? localTime.ToString("HH:mm") : string.Empty;
+
+    private static bool TryConvertChartTimestamp(double unixSeconds, out DateTime localTime)
     {
         try
         {
             // Application data uses Unix seconds; the session accumulator uses
             // DateTime ticks to retain the precision of its observed samples.
-            DateTime localTime = unixSeconds > 10_000_000_000d
+            localTime = unixSeconds > 10_000_000_000d
                 ? new DateTime((long)unixSeconds, DateTimeKind.Utc).ToLocalTime()
                 : DateTimeOffset.FromUnixTimeSeconds((long)unixSeconds).LocalDateTime;
-            return localTime.ToString("t");
+            return true;
         }
         catch (ArgumentOutOfRangeException)
         {
-            return string.Empty;
+            localTime = default;
+            return false;
         }
     }
 
@@ -1228,7 +1616,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         OnPropertyChanged(nameof(TrafficSeries));
         OnPropertyChanged(nameof(SessionTrafficSeries));
-        OnPropertyChanged(nameof(ApplicationDistributionSeries));
+        OnPropertyChanged(nameof(ApplicationChartLegend));
         OnPropertyChanged(nameof(HasTopApps));
         OnPropertyChanged(nameof(HasApplicationTrafficVisuals));
         OnPropertyChanged(nameof(HasApplicationDistribution));
@@ -1367,7 +1755,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
         OnPropertyChanged(nameof(HasFullTablePeriodWarning));
         OnPropertyChanged(nameof(HasApplicationSearch));
         OnPropertyChanged(nameof(AllApplicationsEmptyText));
-        OnPropertyChanged(nameof(ApplicationDistributionSeries));
+        OnPropertyChanged(nameof(ApplicationChartLegend));
         OnPropertyChanged(nameof(HasApplicationTrafficVisuals));
         OnPropertyChanged(nameof(HasApplicationDistribution));
         OnPropertyChanged(nameof(HasMostActiveApplication));
@@ -1394,6 +1782,7 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     {
         OnPropertyChanged(nameof(HasNoTopApps));
         OnPropertyChanged(nameof(HasNoAllApplications));
+        OnPropertyChanged(nameof(CanChangeApplicationReportingPeriod));
     }
 
     partial void OnAllApplicationsSearchTextChanged(string value)
@@ -1415,6 +1804,12 @@ public sealed partial class DataStatisticsViewModel : ObservableObject, IDisposa
     partial void OnAggregateChanged(ApplicationTrafficRow? value)
     {
         NotifyFullTablePresentationChanged();
+    }
+
+    partial void OnStatusChanged(RouterPilotStatus value)
+    {
+        OnPropertyChanged(nameof(HasApplicationTrafficCard));
+        OnPropertyChanged(nameof(CanChangeApplicationReportingPeriod));
     }
 
     partial void OnSelectedDetailChanged(ApplicationTrafficDetail? value) => NotifyDetailPresentationChanged();
@@ -1449,18 +1844,56 @@ public sealed record ApplicationTrafficTableSummary(int Detected, int Allowed, i
 /// </summary>
 public sealed class ApplicationTrafficDistributionItem
 {
-    public ApplicationTrafficDistributionItem(string name, long totalBytes, long distributionTotalBytes)
+    public ApplicationTrafficDistributionItem(string applicationId, string name, long totalBytes, long distributionTotalBytes, string colorHex)
     {
+        ApplicationId = applicationId;
         Name = string.IsNullOrWhiteSpace(name) ? "Unlabelled application" : name;
         TotalBytes = Math.Max(0, totalBytes);
+        ColorHex = colorHex;
+        ColorBrush = (Brush)new BrushConverter().ConvertFromString(colorHex)!;
+        if (ColorBrush.CanFreeze) ColorBrush.Freeze();
         SharePercent = distributionTotalBytes > 0
             ? Math.Clamp((double)TotalBytes / distributionTotalBytes * 100d, 0d, 100d)
             : 0d;
     }
 
+    public string ApplicationId { get; }
     public string Name { get; }
+    public string ColorHex { get; }
+    public Brush ColorBrush { get; }
     public long TotalBytes { get; }
     public double SharePercent { get; }
     public string TotalDisplay => DataStatisticsViewModel.FormatBytes(TotalBytes);
     public string ShareDisplay => $"{SharePercent:0.#}%";
+}
+
+public sealed class ApplicationChartLegendItem : ObservableObject
+{
+    private readonly ISeries _series;
+    private readonly ISeries? _hoverSeries;
+
+    public ApplicationChartLegendItem(ISeries series, string name, string colorHex, ISeries? hoverSeries = null)
+    {
+        _series = series;
+        _hoverSeries = hoverSeries;
+        Name = name;
+        ColorHex = colorHex;
+        ColorBrush = (Brush)new BrushConverter().ConvertFromString(colorHex)!;
+        if (ColorBrush.CanFreeze) ColorBrush.Freeze();
+    }
+
+    public string Name { get; }
+    public string ColorHex { get; }
+    public Brush ColorBrush { get; }
+    public bool IsVisible
+    {
+        get => _series.IsVisible;
+        set
+        {
+            if (_series.IsVisible == value) return;
+            _series.IsVisible = value;
+            if (_hoverSeries is not null) _hoverSeries.IsVisible = value;
+            OnPropertyChanged();
+        }
+    }
 }

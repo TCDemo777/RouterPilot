@@ -65,6 +65,51 @@ static class Program
             Assert(!AdGuardHomeMaintenanceService.CanLaunchUpdater(status, routerConnected: true, operationRunning: true), $"AdGuard updater disabled while running for {status}");
         }
         Assert(!AdGuardHomeMaintenanceService.CanLaunchUpdater(AdGuardHomeUpdateStatus.UpToDate, routerConnected: true, operationRunning: false), "AdGuard stale update click rejected after refresh");
+        Assert(MaintenanceTabSelection.Normalize((MaintenanceTab)4) == MaintenanceTab.Overview &&
+               MaintenanceTabSelection.Normalize((MaintenanceTab)5) == MaintenanceTab.Overview &&
+               MaintenanceTabSelection.Normalize(MaintenanceTab.Firmware) == MaintenanceTab.Overview &&
+               MaintenanceTabSelection.Normalize(MaintenanceTab.AdGuardHome) == MaintenanceTab.AdGuardHome,
+            "removed Maintenance tab selections safely return to a valid tab");
+        string maintenanceTabXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "MaintenanceView.xaml"));
+        string maintenanceNavigation = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "DashboardWindow.xaml.cs"));
+        string globalSearch = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "ViewModels", "GlobalSearchViewModel.cs"));
+        Assert(!maintenanceTabXaml.Contains("ReportsSection", StringComparison.Ordinal) && !maintenanceTabXaml.Contains("SupportSection", StringComparison.Ordinal) &&
+               !maintenanceNavigation.Contains("maintenance-reports", StringComparison.Ordinal) && !maintenanceNavigation.Contains("maintenance-support", StringComparison.Ordinal) &&
+               !globalSearch.Contains("maintenance-reports", StringComparison.Ordinal) && !globalSearch.Contains("maintenance-support", StringComparison.Ordinal),
+            "removed Maintenance tabs have no visible section, route, or search destination");
+        string routerViewXaml = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "RouterView.xaml"));
+        string routerViewCode = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "RouterPilot", "Views", "RouterView.xaml.cs"));
+        Assert(routerViewXaml.Contains("<TabItem Header=\"Connectivity\">", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("<TabItem Header=\"Internet &amp; DNS\">", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("<TabItem Header=\"System\">", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("<TabItem Header=\"Ports\">", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("<TabItem Header=\"Wi-Fi\">", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("<TabItem Header=\"Multi-WAN\">", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("<TabItem Header=\"DNS\">", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("<TabItem Header=\"System Monitor\">", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("<TabItem Header=\"Advanced\">", StringComparison.Ordinal),
+            "Router & System uses the three consolidated outer pages without nested tabs");
+        Assert(routerViewXaml.Contains("x:Name=\"PortsList\"", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("x:Name=\"WifiRadiosList\"", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("x:Name=\"MultiWanList\"", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("x:Name=\"DnsResolversList\"", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("x:Name=\"PerformanceHistoryList\"", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("RouterLogsExpander", StringComparison.Ordinal) &&
+               !routerViewXaml.Contains("PackageInventoryExpander", StringComparison.Ordinal) &&
+               routerViewXaml.Contains("Header=\"Packages\"", StringComparison.Ordinal) &&
+               routerViewCode.Contains("Connected Ethernet ports: {_ports.Count}", StringComparison.Ordinal) &&
+               routerViewCode.Contains("Ethernet telemetry unavailable", StringComparison.Ordinal) &&
+               routerViewCode.Contains("await RefreshPortsAsync();", StringComparison.Ordinal) &&
+               routerViewCode.Contains("await RefreshMultiWanAsync();", StringComparison.Ordinal) &&
+               routerViewCode.Contains("await RefreshDnsAsync();", StringComparison.Ordinal),
+            "consolidated Router & System pages retain the production controls and sequential refresh paths");
+        Assert(maintenanceNavigation.Contains("router-connectivity", StringComparison.Ordinal) &&
+               maintenanceNavigation.Contains("router-internet-dns", StringComparison.Ordinal) &&
+               maintenanceNavigation.Contains("router-system", StringComparison.Ordinal) &&
+               globalSearch.Contains("Router & System · Connectivity", StringComparison.Ordinal) &&
+               globalSearch.Contains("Router & System · Internet & DNS", StringComparison.Ordinal) &&
+               globalSearch.Contains("Router & System · System", StringComparison.Ordinal),
+            "global search routes Router & System destinations to their consolidated pages");
         Assert(AdGuardHomeUpdaterCommand.BuildStable(false) == AdGuardHomeUpdaterCommand.BaseCommand, "stable default command");
         Assert(AdGuardHomeUpdaterCommand.BuildStable(true).EndsWith(" --select-release", StringComparison.Ordinal), "stable release selection");
         string testingHash = new string('a', 64);

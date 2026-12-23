@@ -168,6 +168,29 @@ public sealed class DataStatisticsService
         }
     }
 
+    public async Task SetApplicationStatisticsPeriodAsync(
+        string period, DataStatisticsContextStamp expectedContext, CancellationToken cancellationToken = default)
+    {
+        if (period is not ("hour" or "day" or "week"))
+            throw new ArgumentOutOfRangeException(nameof(period), "The application statistics period is not supported.");
+        if (!IsContextCurrent(expectedContext))
+            throw new OperationCanceledException("The active router changed before the period could be updated.", cancellationToken);
+
+        RouterManager routerManager = await _routerManagerProvider.GetRouterManagerAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsContextCurrent(expectedContext))
+            throw new OperationCanceledException("The active router changed before the period could be updated.", cancellationToken);
+
+        DataStatisticsStatus status = await routerManager.GetDataStatisticsStatusAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsContextCurrent(expectedContext))
+            throw new OperationCanceledException("The active router changed before the period could be updated.", cancellationToken);
+        if (status.FlowStatisticsEnabled != true || !status.IsDpiActive)
+            throw new InvalidOperationException("Application statistics must already be enabled and DPI must be active before changing the reporting period.");
+
+        await routerManager.SetApplicationStatisticsPeriodAsync(period, cancellationToken).ConfigureAwait(false);
+        if (!IsContextCurrent(expectedContext))
+            throw new OperationCanceledException("The active router changed while the period was being updated.", cancellationToken);
+    }
+
     public async Task<ApplicationTrafficDetailReadResult> ReadApplicationDetailAsync(
         string applicationId, string applicationName, CancellationToken cancellationToken = default,
         DataStatisticsContextStamp? expectedContext = null)

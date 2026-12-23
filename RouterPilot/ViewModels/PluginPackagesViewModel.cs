@@ -18,8 +18,9 @@ public partial class PluginPackagesViewModel : ObservableObject
 
     private CancellationTokenSource? _loadCancellation;
     private long _generation;
+    private string _searchFilter = string.Empty;
 
-    public ObservableCollection<PluginPackage> Packages { get; } = new();
+    public BulkObservableCollection<PluginPackage> Packages { get; } = new();
 
     public ICollectionView PackagesView { get; }
 
@@ -44,16 +45,19 @@ public partial class PluginPackagesViewModel : ObservableObject
     private bool isLoading;
 
     [ObservableProperty]
+    private bool hasLoadedPackages;
+
+    [ObservableProperty]
     private bool isOperating;
 
     [ObservableProperty]
     private string statusMessage = "Packages have not been loaded.";
 
     [ObservableProperty]
-    private string indexStatus = "Unknown";
+    private string indexStatus = "Not loaded";
 
     [ObservableProperty]
-    private string installedStatus = "Unknown";
+    private string installedStatus = "Not loaded";
 
     [ObservableProperty]
     private string indexFreshness = "Freshness unknown";
@@ -77,6 +81,8 @@ public partial class PluginPackagesViewModel : ObservableObject
     public string EmptyMessage =>
         IsLoading
             ? "Loading packages…"
+            : !HasLoadedPackages
+                ? "Select Load packages to retrieve the router's read-only package inventory."
             : IndexStatus switch
             {
                 "Available" when Packages.Count == 0 => "The router did not report any packages.",
@@ -85,7 +91,7 @@ public partial class PluginPackagesViewModel : ObservableObject
                 "Unsupported" => "Package inventory is not supported by this router.",
                 "Permission denied" => "RouterPilot could not read package inventory because permission was denied.",
                 "Discovery failed" => "The package manager returned incomplete information.",
-                "Unknown" => "Package information has not loaded yet.",
+                "Not loaded" or "Unknown" => "Package information has not loaded yet.",
                 _ when PackagesView.IsEmpty => "No packages match the current filter or search.",
                 _ => string.Empty
             };
@@ -123,6 +129,11 @@ public partial class PluginPackagesViewModel : ObservableObject
 
     public bool CanRefreshIndexes =>
         !IsOperating;
+
+    public bool CanLoadPackages => !IsLoading && !IsOperating;
+    public string LoadPackagesButtonText => IsLoading
+        ? "Loading packages…"
+        : HasLoadedPackages ? "Refresh packages" : "Load packages";
 
     public string ActionBlockReason =>
         SelectedPackage is { } package &&
@@ -170,13 +181,25 @@ public partial class PluginPackagesViewModel : ObservableObject
         _mutation = mutation;
         _profiles = profiles;
 
-        _profiles.ActiveProfileChanged += (_, _) => _ = RefreshAsync();
+        _profiles.ActiveProfileChanged += (_, _) => ResetForRouterProfile();
 
         PackagesView = CollectionViewSource.GetDefaultView(Packages);
         PackagesView.Filter = FilterPackage;
     }
 
-    partial void OnIsLoadingChanged(bool value) => NotifyEmptyState();
+    partial void OnIsLoadingChanged(bool value)
+    {
+        NotifyEmptyState();
+        OnPropertyChanged(nameof(CanLoadPackages));
+        OnPropertyChanged(nameof(LoadPackagesButtonText));
+        RefreshCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnHasLoadedPackagesChanged(bool value)
+    {
+        OnPropertyChanged(nameof(LoadPackagesButtonText));
+        NotifyEmptyState();
+    }
 
     partial void OnIndexStatusChanged(string value)
     {
@@ -196,13 +219,13 @@ public partial class PluginPackagesViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowEmptyMessage));
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLoadPackages))]
     public async Task RefreshAsync()
     {
+        if (!CanLoadPackages) return;
         long generation = Interlocked.Increment(ref _generation);
         string? selectedName = SelectedPackage?.Name;
 
-        _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
 
         _loadCancellation =
@@ -222,10 +245,7 @@ public partial class PluginPackagesViewModel : ObservableObject
             if (generation != Interlocked.Read(ref _generation))
                 return;
 
-            Packages.Clear();
-
-            foreach (PluginPackage package in snapshot.Packages)
-                Packages.Add(package);
+            Packages.ReplaceAll(snapshot.Packages);
 
             SelectedPackage =
                 selectedName is null
@@ -255,7 +275,7 @@ public partial class PluginPackagesViewModel : ObservableObject
                     ? $"Read {snapshot.InstalledCount:N0} installed packages. {snapshot.AvailableError}"
                     : snapshot.AvailableError ?? snapshot.UpgradableError ?? $"Read {Packages.Count:N0} packages from the router.");
 
-            PackagesView.Refresh();
+            HasLoadedPackages = true;
             NotifyEmptyState();
         }
         catch (OperationCanceledException)
@@ -280,6 +300,22 @@ public partial class PluginPackagesViewModel : ObservableObject
             NotifyEmptyState();
             NotifyActionState();
         }
+    }
+
+    private void ResetForRouterProfile()
+    {
+        Interlocked.Increment(ref _generation);
+        _loadCancellation?.Cancel();
+        Packages.Clear();
+        SelectedPackage = null;
+        InstalledCount = AvailableCount = 0;
+        UpdatesCount = "—";
+        InstalledStatus = IndexStatus = "Not loaded";
+        IndexFreshness = "Freshness unknown";
+        HasLoadedPackages = false;
+        StatusMessage = "Packages have not been loaded for this router.";
+        PackagesView.Refresh();
+        NotifyEmptyState();
     }
 
     private static string StatusText(PluginInventoryAvailability status) => status switch
@@ -407,6 +443,7 @@ public partial class PluginPackagesViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
+        _searchFilter = value.Trim();
         PackagesView.Refresh();
         NotifyEmptyState();
     }
@@ -697,7 +734,7 @@ public partial class PluginPackagesViewModel : ObservableObject
         if (item is not PluginPackage package)
             return false;
 
-        string search = SearchText.Trim();
+        string search = _searchFilter;
 
         bool matchesSearch =
             string.IsNullOrWhiteSpace(search) ||
