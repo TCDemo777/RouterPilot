@@ -44,10 +44,15 @@ public sealed class AdGuardServiceCatalogueProvider : IAdGuardServiceCataloguePr
             }
 
             LastError = null;
+            BlockedServiceItem[] ordered = catalogue
+                .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             await _dispatcher.InvokeAsync(() =>
             {
+                if (BlockedServiceCatalogueReconciler.HasSameCatalogue(_services, ordered)) return;
                 _services.Clear();
-                foreach (BlockedServiceItem item in catalogue.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+                foreach (BlockedServiceItem item in ordered)
                     _services.Add(item);
                 CatalogueChanged?.Invoke(this, EventArgs.Empty);
             });
@@ -61,4 +66,5 @@ public sealed class AdGuardServiceCatalogueProvider : IAdGuardServiceCataloguePr
         }
         finally { _refreshGate.Release(); }
     }
+
 }

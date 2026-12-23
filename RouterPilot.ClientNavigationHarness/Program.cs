@@ -61,6 +61,42 @@ Require(topClientsOffset >= 0 && topDomainsOffset >= 0 &&
         protectionViewXaml.IndexOf("Tag=\"{Binding Name, Mode=OneWay}\" Click=\"ViewInsightsDomainActivity_Click\"", topDomainsOffset, StringComparison.Ordinal) is int topDomainsRoute && topDomainsRoute >= topDomainsOffset && topDomainsRoute < topDomainsEnd &&
         protectionViewCodeBehind.Contains("ApplyQueryLogNavigation(clientAddress: client.Address)", StringComparison.Ordinal),
     "Most Active Clients uses the endpoint-selection route and does not populate the domain filter");
+const int blockedServiceFixtureCount = 1_000;
+BlockedServiceItem[] blockedCatalogue = Enumerable.Range(0, blockedServiceFixtureCount)
+    .Select(index => new BlockedServiceItem
+    {
+        Id = $"service-{index:D4}", Name = $"Service {index:D4}", Category = $"Category {index % 12:D2}",
+        IconSvg = "", GroupId = $"group-{index % 5}"
+    }).ToArray();
+var blockedEnabledIds = blockedCatalogue.Where((_, index) => index % 7 == 0)
+    .Select(service => service.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+var oldRefreshCollection = new ObservableCollection<BlockedServiceItem>(blockedCatalogue);
+int legacyCollectionEvents = 0;
+oldRefreshCollection.CollectionChanged += (_, _) => legacyCollectionEvents++;
+var legacyRefreshTimer = Stopwatch.StartNew();
+oldRefreshCollection.Clear();
+foreach (BlockedServiceItem definition in blockedCatalogue)
+    oldRefreshCollection.Add(new BlockedServiceItem
+    {
+        Id = definition.Id, Name = definition.Name, Category = definition.Category,
+        IconSvg = definition.IconSvg, GroupId = definition.GroupId,
+        IsBlocked = blockedEnabledIds.Contains(definition.Id), SavedIsBlocked = blockedEnabledIds.Contains(definition.Id)
+    });
+legacyRefreshTimer.Stop();
+var reconciledCollection = new ObservableCollection<BlockedServiceItem>(blockedCatalogue);
+int reconciledCollectionEvents = 0;
+reconciledCollection.CollectionChanged += (_, _) => reconciledCollectionEvents++;
+IReadOnlyList<BlockedServiceItem> stableServices = BlockedServiceCatalogueReconciler.Reconcile(
+    reconciledCollection, blockedCatalogue, blockedEnabledIds, out bool firstCollectionChanged, out bool firstStateChanged);
+var reconciliationTimer = Stopwatch.StartNew();
+IReadOnlyList<BlockedServiceItem> stableRefresh = BlockedServiceCatalogueReconciler.Reconcile(
+    reconciledCollection, blockedCatalogue, blockedEnabledIds, out bool repeatedCollectionChanged, out bool repeatedStateChanged);
+reconciliationTimer.Stop();
+Require(!firstCollectionChanged && firstStateChanged && !repeatedCollectionChanged && !repeatedStateChanged &&
+        stableServices.Count == blockedServiceFixtureCount && stableRefresh.Select((item, index) => ReferenceEquals(item, blockedCatalogue[index])).All(same => same) &&
+        reconciledCollectionEvents == 0 && legacyCollectionEvents == blockedServiceFixtureCount + 1,
+    "Unchanged blocked-service refreshes reuse the same items and avoid the legacy clear-plus-1,000-add collection publication.");
+Console.WriteLine($"Blocked Services synthetic refresh ({blockedServiceFixtureCount:N0} items): legacy publication {legacyRefreshTimer.Elapsed.TotalMilliseconds:F1} ms / {legacyCollectionEvents:N0} collection events; unchanged production reconciliation {reconciliationTimer.Elapsed.TotalMilliseconds:F1} ms / {reconciledCollectionEvents} collection events.");
 WpfQueryLogSelectionFixture.Verify();
 WpfPackagePerformanceFixture.Verify();
 

@@ -50,6 +50,7 @@ namespace RouterPilot.ViewModels
         private bool _isDomainPolicyMutationPending;
         private bool _isAdGuardAvailable = true;
         private bool _isInitialising;
+        private bool _batchingBlockedServiceUpdates;
         private RouterPilotStatus _protectionStatus = RouterPilotStatus.Pending;
         private string _statusText = RouterPilotStatusPresentation.Pending;
         private string _statusDetail = "Reading AdGuard Home settings.";
@@ -775,22 +776,21 @@ namespace RouterPilot.ViewModels
                 Debug.Assert(Schedules.AvailableServices.Count == _serviceCatalogue.Services.Count);
                 Debug.WriteLine($"[AdGuardCatalogue] provider={_serviceCatalogue.Services.Count} manual={BlockedServices.Count} scheduleEditors={Schedules.AvailableServices.Count}");
 
-                BlockedServiceCategories.Clear();
-                BlockedServiceCategories.Add("All categories");
-                foreach (string category in BlockedServices
+                string[] categories = new[] { "All categories" }.Concat(BlockedServices
                     .Select(service => service.Category)
                     .Where(category => !string.IsNullOrWhiteSpace(category))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .OrderBy(category => category))
+                    .ToArray();
+                if (!BlockedServiceCategories.SequenceEqual(categories, StringComparer.OrdinalIgnoreCase))
                 {
-                    BlockedServiceCategories.Add(category);
+                    BlockedServiceCategories.Clear();
+                    foreach (string category in categories) BlockedServiceCategories.Add(category);
                 }
 
                 if (!BlockedServiceCategories.Contains(SelectedBlockedServiceCategory))
                     SelectedBlockedServiceCategory = "All categories";
 
-                BlockedServicesView.Refresh();
-                OnPropertyChanged(nameof(BlockedServicesSelectionSummary));
                 BlockedServicesStatus = !catalogueRefreshed
                     ? BlockedServices.Count == 0
                         ? _serviceCatalogue.LastError ?? "No blocked-service catalogue was returned by this AdGuard Home build."
@@ -1249,7 +1249,7 @@ namespace RouterPilot.ViewModels
 
         private void BlockedService_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(BlockedServiceItem.IsBlocked)) return;
+            if (_batchingBlockedServiceUpdates || e.PropertyName is not (nameof(BlockedServiceItem.IsBlocked) or nameof(BlockedServiceItem.SavedIsBlocked))) return;
             OnPropertyChanged(nameof(BlockedServicesSelectionSummary));
             OnPropertyChanged(nameof(HasPendingBlockedServiceChanges));
             SaveBlockedServicesCommand.NotifyCanExecuteChanged();
@@ -1291,45 +1291,52 @@ namespace RouterPilot.ViewModels
         private void ApplyBlockedServices(IEnumerable<BlockedServiceItem> services, AdGuardBlockedServicesConfig config)
         {
             _blockedConfig = config;
-            List<BlockedServiceItem> catalogue = services.ToList();
-            if (catalogue.Count > 0)
+            BlockedServiceItem[] catalogue = services.ToArray();
+            bool collectionChanged = false;
+            bool stateChanged = false;
+            _batchingBlockedServiceUpdates = true;
+            try
             {
-                foreach (BlockedServiceItem oldService in BlockedServices) oldService.PropertyChanged -= BlockedService_PropertyChanged;
-                BlockedServices.Clear();
-                foreach (BlockedServiceItem definition in catalogue.OrderBy(s => s.Name))
+                if (catalogue.Length > 0)
                 {
-                    var service = new BlockedServiceItem
+                    IReadOnlyList<BlockedServiceItem> reconciled = BlockedServiceCatalogueReconciler.Reconcile(
+                        BlockedServices, catalogue, config.EnabledIds, out collectionChanged, out stateChanged);
+                    if (collectionChanged)
                     {
-                        Id = definition.Id,
-                        Name = definition.Name,
-                        Category = definition.Category,
-                        IconSvg = definition.IconSvg,
-                        GroupId = definition.GroupId,
-                        IsBlocked = config.EnabledIds.Contains(definition.Id),
-                        SavedIsBlocked = config.EnabledIds.Contains(definition.Id)
-                    };
-                    service.PropertyChanged += BlockedService_PropertyChanged;
-                    BlockedServices.Add(service);
+                        foreach (BlockedServiceItem oldService in BlockedServices)
+                            oldService.PropertyChanged -= BlockedService_PropertyChanged;
+                        BlockedServices.Clear();
+                        foreach (BlockedServiceItem service in reconciled)
+                        {
+                            service.PropertyChanged -= BlockedService_PropertyChanged;
+                            service.PropertyChanged += BlockedService_PropertyChanged;
+                            BlockedServices.Add(service);
+                        }
+                    }
                 }
-            }
-            else
-            {
-                // The catalogue and the blocked ID set are independent.  Keep
-                // the last complete catalogue if AdGuard temporarily returns
-                // no service metadata, and only refresh its selected state.
-                foreach (BlockedServiceItem service in BlockedServices)
+                else
                 {
-                    bool savedState = config.EnabledIds.Contains(service.Id);
-                    service.IsBlocked = savedState;
-                    service.SavedIsBlocked = savedState;
+                    // Catalogue and blocked-ID set are independent. Retain the
+                    // last complete item instances if service metadata was empty.
+                    foreach (BlockedServiceItem service in BlockedServices)
+                    {
+                        bool savedState = config.EnabledIds.Contains(service.Id);
+                        stateChanged |= service.IsBlocked != savedState || service.SavedIsBlocked != savedState;
+                        service.IsBlocked = savedState;
+                        service.SavedIsBlocked = savedState;
+                    }
+                    if (BlockedServices.Count > 0)
+                        BlockedServicesStatus = "The service catalogue could not be refreshed. Showing the last successful list.";
                 }
-                if (BlockedServices.Count > 0)
-                    BlockedServicesStatus = "The service catalogue could not be refreshed. Showing the last successful list.";
             }
-            BlockedServicesView.Refresh();
-            OnPropertyChanged(nameof(BlockedServicesSelectionSummary));
-            OnPropertyChanged(nameof(HasPendingBlockedServiceChanges));
-            SaveBlockedServicesCommand.NotifyCanExecuteChanged();
+            finally { _batchingBlockedServiceUpdates = false; }
+            if (collectionChanged || stateChanged)
+            {
+                BlockedServicesView.Refresh();
+                OnPropertyChanged(nameof(BlockedServicesSelectionSummary));
+                OnPropertyChanged(nameof(HasPendingBlockedServiceChanges));
+                SaveBlockedServicesCommand.NotifyCanExecuteChanged();
+            }
         }
 
         private async Task AddRuleAsync(bool allow)

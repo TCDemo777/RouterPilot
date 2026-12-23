@@ -94,10 +94,14 @@ public sealed class ClientInventoryCoordinator
                 client.Interface = WifiClientInfo.Useful(client.Interface) ? client.Interface : radio.Interface;
                 return client;
             })).ToList();
+            HashSet<string> liveMacs = live
+                .Select(client => ClientIdentity.NormalizeMac(client.MacAddress))
+                .Where(key => key.Length > 0)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (WifiClientInfo client in inventoryTask.Result)
             {
                 string key = ClientIdentity.NormalizeMac(client.MacAddress);
-                if (!live.Any(existing => ClientIdentity.NormalizeMac(existing.MacAddress) == key)) live.Add(client);
+                if (key.Length > 0 && liveMacs.Add(key)) live.Add(client);
             }
 
             Dictionary<string, ClientProfile> profiles = _profiles.Load();
