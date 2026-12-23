@@ -4,7 +4,10 @@
 
 - The release review covers changes since the v3.0.6 tag, including Router & System navigation and presentation, Applications Analytics and preloading, external AdGuard Home support, updater channel safeguards, Query Log filtering, package responsiveness and profile isolation.
 - The owner has manually confirmed the Applications navigation crash no longer reproduces with background population. Temporary crash-trace code has been removed after that confirmation.
-- Release-wide harnesses, clean Release, installer, portable package and checksum verification are being rerun against the v3.0.7 source. Tagging, pushing and publishing remain subject to final owner approval.
+- The canonical Debug rebuild and launch passed from `RouterPilot\bin\DevelopmentValidation\RouterPilot.exe`; the visible setup window was verified. The clean Release rebuild and installer build completed with zero warnings and errors. The installer reports ProductVersion 3.0.7.
+- Regression harnesses passed for AdGuard Maintenance, Client Navigation, Data Statistics, PassLock (529 checks), Wi-Fi Radio, Port Forward, Activity Filter, Activity Log, CPU Telemetry, Plugin Action and Network Health. The VPN harness's local coordinator checks passed; its opt-in live mutation step stopped at the explicit confirmation prompt before any router write.
+- The self-contained portable publish contains 530 entries, including the executable, application assembly, dependency manifest and runtime configuration. Release assets and SHA-256 verification are staged under ignored `release-staging\v3.0.7\`; tag, push and publication remain pending final owner approval.
+- Authenticated live-router release checks were unavailable in this environment because the saved profile credential could not be decrypted. The owner has separately confirmed the Applications navigation fix in Visual Studio with background loading active.
 
 ## Development validation — Analytics Applications background preload — 2026-12-23
 
