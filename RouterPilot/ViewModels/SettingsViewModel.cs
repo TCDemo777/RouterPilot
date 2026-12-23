@@ -56,6 +56,9 @@ namespace RouterPilot.ViewModels
         private string _quietHoursStart = "22:00";
         private string _quietHoursEnd = "07:00";
         private bool _useAdGuardHttps;
+        private bool _useCustomAdGuardAddress;
+        private string _customAdGuardHost = string.Empty;
+        private int _customAdGuardPort = 3000;
         private bool _useRouterCredentialsForAdGuard = true;
         private bool _dedicatedAdGuardHttpCredentialsAcknowledged;
         private string _adGuardUsername = "";
@@ -286,6 +289,10 @@ namespace RouterPilot.ViewModels
 
         public bool IsAdGuardHttpConfigured => !_useAdGuardHttps;
 
+        public bool UseCustomAdGuardAddress { get => _useCustomAdGuardAddress; set { if (SetProperty(ref _useCustomAdGuardAddress, value)) MarkChanged(); } }
+        public string CustomAdGuardHost { get => _customAdGuardHost; set { if (SetProperty(ref _customAdGuardHost, value)) MarkChanged(); } }
+        public int CustomAdGuardPort { get => _customAdGuardPort; set { if (SetProperty(ref _customAdGuardPort, value)) MarkChanged(); } }
+
         public bool UseRouterCredentialsForAdGuard
         {
             get => _useRouterCredentialsForAdGuard;
@@ -453,6 +460,9 @@ namespace RouterPilot.ViewModels
                 PrivateKeyPath = settings.PrivateKeyPath;
                 PrivateKeyPassphrase = string.IsNullOrWhiteSpace(settings.EncryptedPrivateKeyPassphrase) ? "" : _settingsService.DecryptPassword(settings.EncryptedPrivateKeyPassphrase);
                 _useAdGuardHttps = settings.UseAdGuardHttps;
+                UseCustomAdGuardAddress = settings.UseCustomAdGuardAddress;
+                CustomAdGuardHost = settings.CustomAdGuardHost;
+                CustomAdGuardPort = settings.CustomAdGuardPort;
                 _useRouterCredentialsForAdGuard = settings.UseRouterCredentialsForAdGuard;
                 _dedicatedAdGuardHttpCredentialsAcknowledged = settings.DedicatedAdGuardHttpCredentialsAcknowledged;
                 OnPropertyChanged(nameof(UseRouterCredentialsForAdGuard));
@@ -531,6 +541,9 @@ namespace RouterPilot.ViewModels
                         ? 30
                         : settings.DefaultPauseMinutes;
                 _useAdGuardHttps = settings.UseAdGuardHttps;
+                UseCustomAdGuardAddress = settings.UseCustomAdGuardAddress;
+                CustomAdGuardHost = settings.CustomAdGuardHost;
+                CustomAdGuardPort = settings.CustomAdGuardPort;
                 _useRouterCredentialsForAdGuard = settings.UseRouterCredentialsForAdGuard;
                 _dedicatedAdGuardHttpCredentialsAcknowledged = settings.DedicatedAdGuardHttpCredentialsAcknowledged;
                 OnPropertyChanged(nameof(UseRouterCredentialsForAdGuard));
@@ -610,6 +623,9 @@ namespace RouterPilot.ViewModels
                     {
                         RouterPort = existing.RouterPort,
                         AdGuardPort = existing.AdGuardPort,
+                        UseCustomAdGuardAddress = UseCustomAdGuardAddress,
+                        CustomAdGuardHost = RouterConnectionOptions.NormaliseHost(CustomAdGuardHost),
+                        CustomAdGuardPort = CustomAdGuardPort,
                         UseRouterHttps = existing.UseRouterHttps,
                         UseAdGuardHttps = existing.UseAdGuardHttps,
                         UseRouterCredentialsForAdGuard = UseRouterCredentialsForAdGuard,
@@ -771,6 +787,12 @@ namespace RouterPilot.ViewModels
             if (IsTestingAdGuardConnection)
                 return;
 
+            if (UseCustomAdGuardAddress && UseRouterCredentialsForAdGuard)
+            {
+                StatusMessage = "Custom AdGuard Home addresses require separate AdGuard credentials; router session tokens are scoped to the router.";
+                return;
+            }
+
             if (!EnsureDedicatedAdGuardHttpAcknowledged())
                 return;
 
@@ -802,6 +824,9 @@ namespace RouterPilot.ViewModels
                 testProfile.RouterHost = RouterConnectionOptions.NormaliseHost(RouterIp);
                 testProfile.Username = Username.Trim();
                 testProfile.UseAdGuardHttps = _useAdGuardHttps;
+                testProfile.UseCustomAdGuardAddress = UseCustomAdGuardAddress;
+                testProfile.CustomAdGuardHost = RouterConnectionOptions.NormaliseHost(CustomAdGuardHost);
+                testProfile.CustomAdGuardPort = CustomAdGuardPort;
                 testProfile.UseRouterCredentialsForAdGuard = UseRouterCredentialsForAdGuard;
                 testProfile.AdGuardUsername = AdGuardUsername.Trim();
                 testProfile.DedicatedAdGuardHttpCredentialsAcknowledged = _dedicatedAdGuardHttpCredentialsAcknowledged;
@@ -928,6 +953,18 @@ namespace RouterPilot.ViewModels
                  string.IsNullOrEmpty(AdGuardPassword)))
             {
                 return "Enter AdGuard Home username and password, or use the router login credentials.";
+            }
+
+            if (UseCustomAdGuardAddress)
+            {
+                string host = RouterConnectionOptions.NormaliseHost(CustomAdGuardHost);
+                if (string.IsNullOrWhiteSpace(host) ||
+                    (!System.Net.IPAddress.TryParse(host, out _) && Uri.CheckHostName(host) != UriHostNameType.Dns))
+                    return "Enter a valid AdGuard Home IP address or host name.";
+                if (CustomAdGuardPort is < 1 or > 65535)
+                    return "AdGuard Home port must be between 1 and 65,535.";
+                if (UseRouterCredentialsForAdGuard)
+                    return "Custom AdGuard Home addresses require separate AdGuard Home credentials.";
             }
 
             return null;

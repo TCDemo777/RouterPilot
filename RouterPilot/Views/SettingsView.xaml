@@ -278,7 +278,23 @@
                                 <CheckBox Content="Use router login credentials"
                                           IsChecked="{Binding UseRouterCredentialsForAdGuard, Mode=TwoWay}"/>
                                 <TextBlock Margin="0,5,0,14" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
-                                           Text="When enabled, RouterPilot uses the established GL.iNet router session. When disabled, it uses the credentials below for a separate GL.iNet session to the same built-in AdGuard Home service; the host, port and route do not change."/>
+                                           Text="Use the router session with the router-hosted service, or separate AdGuard Home credentials. Custom external addresses require separate credentials because router session tokens are scoped to the router."/>
+
+                                <CheckBox Margin="0,0,0,12" Content="Use custom AdGuard Home address"
+                                          IsChecked="{Binding UseCustomAdGuardAddress, Mode=TwoWay}"/>
+                                <Grid IsEnabled="{Binding UseCustomAdGuardAddress}" Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Settings.FieldLabel}" Text="IP ADDRESS OR HOST NAME"/>
+                                        <TextBox Style="{StaticResource Settings.Input}" Text="{Binding CustomAdGuardHost, UpdateSourceTrigger=PropertyChanged}" ToolTip="AdGuard Home server address, without a URL scheme."/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource Settings.FieldLabel}" Text="PORT"/>
+                                        <TextBox Style="{StaticResource Settings.Input}" Text="{Binding CustomAdGuardPort, UpdateSourceTrigger=PropertyChanged}" ToolTip="AdGuard Home HTTP or HTTPS port."/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Margin="0,0,0,12" Style="{DynamicResource Text.Secondary}" TextWrapping="Wrap"
+                                           Text="Custom mode sends AdGuard API requests to this host. Router-local SSH updates, service controls and backups are unavailable for an external installation."/>
 
                                 <TextBlock Style="{StaticResource Settings.FieldLabel}" Text="ADGUARD HOME USERNAME"/>
                                 <TextBox Style="{StaticResource Settings.Input}"

@@ -36,6 +36,7 @@ namespace RouterPilot.Services
         private readonly CookieContainer _adGuardCookies;
         private readonly HttpClient _adGuardClient;
         private readonly Uri _adGuardBaseUri;
+        private readonly bool _isExternalAdGuard;
         private readonly AdGuardTransportSecurityService _adGuardTransportSecurity;
         private readonly AdGuardAuthenticationConfiguration _adGuardAuthentication;
         private readonly IRouterPilotDevLog? _devLog;
@@ -63,7 +64,8 @@ namespace RouterPilot.Services
             bool useAdGuardHttps,
             AdGuardTransportSecurityService adGuardTransportSecurity,
             AdGuardAuthenticationConfiguration? adGuardAuthentication = null,
-            IRouterPilotDevLog? devLog = null)
+            IRouterPilotDevLog? devLog = null,
+            string? adGuardHost = null)
         {
             if (string.IsNullOrWhiteSpace(routerIp))
             {
@@ -135,13 +137,16 @@ namespace RouterPilot.Services
             _routerDnsTelemetryService =
                 new RouterDnsTelemetryService(_ssh);
 
-            _adGuardBaseUri = new UriBuilder(
-                useAdGuardHttps
-                    ? Uri.UriSchemeHttps
-                    : Uri.UriSchemeHttp,
-                _routerIp,
-                adGuardPort,
-                "/").Uri;
+            var adGuardConnection = new RouterConnectionOptions
+            {
+                Host = _routerIp,
+                AdGuardHost = adGuardHost is null ? null : RouterConnectionOptions.NormaliseHost(adGuardHost),
+                AdGuardPort = adGuardPort,
+                AdGuardScheme = useAdGuardHttps ? Uri.UriSchemeHttps : Uri.UriSchemeHttp
+            };
+            adGuardConnection.Validate();
+            _adGuardBaseUri = adGuardConnection.AdGuardBaseUri;
+            _isExternalAdGuard = !string.IsNullOrWhiteSpace(adGuardHost);
 
             _adGuardCookies = new CookieContainer();
 
@@ -165,6 +170,8 @@ namespace RouterPilot.Services
                 .Accept
                 .ParseAdd("application/json");
         }
+
+        public bool IsExternalAdGuard => _isExternalAdGuard;
 
         //
         // Router

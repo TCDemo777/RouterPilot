@@ -103,6 +103,18 @@ public sealed class AdGuardHomeMaintenanceService
             // belonging to a newly selected router or AdGuard endpoint.
             if (currentContext != context) return;
 
+            if (context.UseCustomAddress)
+            {
+                Publish(Current with
+                {
+                    ServiceRunning = true,
+                    UpdateStatus = AdGuardHomeUpdateStatus.Unavailable,
+                    ErrorCategory = "external-router-local-maintenance-unavailable",
+                    CheckedAt = _timeProvider.GetUtcNow()
+                }, context, Interlocked.Read(ref _generation));
+                return;
+            }
+
             if (!force && maxAge is { } age && IsFresh(Current.CheckedAt, age))
                 return;
 
@@ -419,6 +431,9 @@ public sealed class AdGuardHomeMaintenanceService
             profile.RouterHost.Trim(),
             profile.AdGuardPort,
             profile.UseAdGuardHttps,
+            profile.UseCustomAdGuardAddress,
+            profile.CustomAdGuardHost.Trim(),
+            profile.CustomAdGuardPort,
             profile.UseRouterCredentialsForAdGuard,
             profile.AdGuardUsername.Trim());
     }
@@ -557,10 +572,13 @@ public sealed class AdGuardHomeMaintenanceService
         string RouterHost,
         int AdGuardPort,
         bool UseHttps,
+        bool UseCustomAddress,
+        string CustomHost,
+        int CustomPort,
         bool UseRouterCredentials,
         string AdGuardUsername)
     {
-        public static AdGuardConnectionContext Empty { get; } = new(string.Empty, 0, string.Empty, 0, false, true, string.Empty);
+        public static AdGuardConnectionContext Empty { get; } = new(string.Empty, 0, string.Empty, 0, false, false, string.Empty, 0, true, string.Empty);
     }
 }
 

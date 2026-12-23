@@ -1,5 +1,19 @@
 # RouterPilot Changelog
 
+## Development validation — Applications navigation during loading — 2026-12-23
+
+- Analytics tab activation awaited the shared initial statistics load inside a WPF `async void` SelectionChanged handler without a view-lifecycle token. Leaving during that await could let a stale continuation start access-state verification after the view had unloaded; a fast return could then see the old verification flag and skip a fresh load. Unexpected activation exceptions also had no view-specific diagnostic boundary.
+- Added per-activation cancellation and generation checks, scoped exception logging with stack traces, and linked cancellation for initial statistics/full-table retrieval. Leaving or relocking invalidates the activation before it can publish protected results. A quick return joins the canceled verification and starts one current run; canceled initial retrievals are marked unloaded so they can be retried.
+- The deterministic WPF Data Statistics fixture now uses delayed access-state reads and exercises Applications → another tab → Applications while loading, including profile changes and repeated tab switches. It passed with 92 application rows, no stuck loading states and at most three concurrent access-state reads. Other reviewed Loaded/async-void views have their own view-model exception handling, cancellation or deactivation paths; no related failure was reproduced in those code paths.
+- The local startup diagnostics contained no prior unhandled exception from the reported owner crash, and this synthetic fixture did not reproduce a process crash. The Analytics activation boundary now records any future exact exception and stack trace; authenticated live-router reproduction and owner acceptance remain pending.
+
+## Development validation — Custom AdGuard Home endpoint support — 2026-12-23
+
+- Added an opt-in AdGuard Home address and port per router profile. The default remains the router address and existing AdGuard port 3000. Router HTTP clients and the RouterManager now resolve the AdGuard endpoint centrally, preserving HTTP/HTTPS selection and normal TLS certificate validation.
+- Added address/port validation and reused the existing authenticated “Test connection” path. Custom endpoints require the existing separate AdGuard credential mode because GL.iNet router session tokens are scoped to the router; saved credentials remain DPAPI-protected per profile.
+- External availability is read through the configured AdGuard API status endpoint, independent of the router’s built-in service state. Router-local AdGuard version/update checks, updater preflight, recovery inspection and cleanup are unavailable in custom mode and guarded from execution.
+- The AdGuard Maintenance regression harness passes custom HTTP/HTTPS host and port, IPv6 formatting, default router:3000 behavior, and invalid address/port fixtures. Live external authentication, router-profile switching and API feature coverage require owner testing; no live router was contacted or mutated during validation.
+
 ## Development validation — Application responsiveness review — 2026-12-23
 
 - Blocked Services activation refreshed an unchanged catalogue twice through UI-facing `ObservableCollection`s: the shared catalogue provider cleared/re-added all records, then `ProtectionViewModel` recreated every item and refreshed/sorted the filtered view again. Both layers now compare stable metadata; unchanged catalogues preserve instances, blocked-state properties are reconciled in a batch, and category/filter/summary notifications are skipped when nothing changed. A 1,000-item deterministic fixture measured the former clear-plus-add publication at 1.1 ms with 1,001 collection events; the repeated production reconciliation measured 0.4 ms with zero collection events. These synthetic measurements do not include live router latency or the actual view layout.

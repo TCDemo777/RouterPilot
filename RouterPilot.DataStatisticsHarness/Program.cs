@@ -623,7 +623,9 @@ static async Task RunReadSeamFixturesAsync()
         analyticsView.Contains("Text=\"{Binding StatusTitle}\"", StringComparison.Ordinal) &&
         analyticsView.Contains("Text=\"{Binding StatusDetail}\"", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("AnalyticsTabs.SelectedIndex == 1", StringComparison.Ordinal) &&
-        analyticsCodeBehind.Contains("await _dataStatistics.EnsureLoadedAsync()", StringComparison.Ordinal),
+        analyticsCodeBehind.Contains("await _dataStatistics.EnsureLoadedAsync(token)", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("IsCurrentActivation(generation, token)", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("Analytics tab activation failed:", StringComparison.Ordinal),
         "Analytics presents Data Statistics in its dedicated tab and activates its idempotent lazy load");
     Require(!analyticsView.Contains("OpenDnsActivity_Click", StringComparison.Ordinal) &&
         !analyticsView.Contains("OpenDataStatistics_Click", StringComparison.Ordinal),
@@ -634,7 +636,8 @@ static async Task RunReadSeamFixturesAsync()
         viewModelSource.Contains("MaxDegreeOfParallelism = 3", StringComparison.Ordinal) &&
         viewModelSource.Contains("forceAuthoritativeRead", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("CancelApplicationAccessStateLoad()", StringComparison.Ordinal) &&
-        analyticsCodeBehind.Contains("RefreshApplicationAccessStatesOnActivationAsync()", StringComparison.Ordinal) &&
+        analyticsCodeBehind.Contains("RefreshApplicationAccessStatesOnActivationAsync(token)", StringComparison.Ordinal) &&
+        viewModelSource.Contains("RestartApplicationAccessStateLoadAsync", StringComparison.Ordinal) &&
         analyticsView.Contains("IsBlockedApplicationFilterSelected", StringComparison.Ordinal) &&
         analyticsCodeBehind.Contains("ApplicationFilter_Checked", StringComparison.Ordinal),
         "Applications activation performs one bounded authoritative access-state synchronisation; virtualized rows do not initiate per-row reads and filters remain bound.");
@@ -874,6 +877,8 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                         return new ApplicationTrafficDetail { ApplicationId = "router-roblox-id", ApplicationName = "ROBLOX", IsBlocked = true };
                     if (name.StartsWith("slow-", StringComparison.Ordinal))
                         await Task.Delay(95, token);
+                    if (name.StartsWith("restart-", StringComparison.Ordinal))
+                        await Task.Delay(250, token);
                     if (name.StartsWith("failed-", StringComparison.Ordinal))
                         throw new DataStatisticsRpcException(-1);
                     if (name.StartsWith("timeout-", StringComparison.Ordinal))
@@ -1254,6 +1259,30 @@ static async Task RunVirtualizedAnalyticsResponsivenessFixtureAsync()
                     Require(!viewModel.IsLoadingApplicationAccessStates && viewModel.AllApplications.Count == 0 &&
                             viewModel.SelectedDetail is null,
                         "Leaving Analytics and changing router context cancels pending retrieval and clears stale application presentation.");
+
+                    tabs.SelectedIndex = 0;
+                    await Task.Delay(60);
+                    context.Switch("wpf-router-d");
+                    profiles.SetActiveProfile("wpf-router-d");
+                    viewModel.ResetForRouterSession();
+                    await viewModel.RefreshCommand.ExecuteAsync(null);
+                    viewModel.AllApplications.ReplaceRange(Enumerable.Range(0, 12)
+                        .Select(index => MakeSyntheticRow(index, "restart")));
+                    int readsBeforeReentry = client.ReadCount;
+                    tabs.SelectedIndex = 2;
+                    DateTime reentryDeadline = DateTime.UtcNow.AddSeconds(2);
+                    while (client.ReadCount == readsBeforeReentry && DateTime.UtcNow < reentryDeadline)
+                        await Task.Delay(5);
+                    Require(client.ReadCount > readsBeforeReentry, "The first view activation started access-state verification before navigation away.");
+                    tabs.SelectedIndex = 0;
+                    tabs.SelectedIndex = 2;
+                    DateTime resumeDeadline = DateTime.UtcNow.AddSeconds(5);
+                    while (viewModel.IsLoadingApplicationAccessStates && DateTime.UtcNow < resumeDeadline)
+                        await Task.Delay(10);
+                    Require(!viewModel.IsLoadingApplicationAccessStates &&
+                            viewModel.AllApplications.All(row => row.ProtectionStateAvailability != ApplicationProtectionStateAvailability.Loading) &&
+                            viewModel.AllApplications.Any(row => row.ProtectionStateAvailability == ApplicationProtectionStateAvailability.Available),
+                        $"A rapid return to Applications cancels and joins the prior policy read, then resumes one current access-state load without stuck Checking rows (loading={viewModel.IsLoadingApplicationAccessStates}, reads={client.ReadCount - readsBeforeReentry}, statuses={string.Join(',', viewModel.AllApplications.Select(row => row.ProtectionStateAvailability).Distinct())}, message={viewModel.ApplicationAccessStateStatus}).");
 
                     await ValidateWifiEditorPresentationAsync(window, app, context);
                 }

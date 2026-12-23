@@ -21,6 +21,9 @@ public sealed class RouterManagerProvider : IRouterManagerProvider, IEphemeralAd
         int RouterPort,
         bool UseAdGuardHttps,
         int AdGuardPort,
+        bool UseCustomAdGuardAddress,
+        string CustomAdGuardHost,
+        int CustomAdGuardPort,
         bool UseRouterCredentialsForAdGuard,
         bool DedicatedAdGuardHttpCredentialsAcknowledged,
         string AdGuardUsername,
@@ -90,6 +93,9 @@ public sealed class RouterManagerProvider : IRouterManagerProvider, IEphemeralAd
                 settings.RouterPort,
                 settings.UseAdGuardHttps,
                 settings.AdGuardPort,
+                settings.UseCustomAdGuardAddress,
+                settings.CustomAdGuardHost.Trim(),
+                settings.CustomAdGuardPort,
                 settings.UseRouterCredentialsForAdGuard,
                 settings.DedicatedAdGuardHttpCredentialsAcknowledged,
                 settings.AdGuardUsername.Trim(),
@@ -168,11 +174,12 @@ public sealed class RouterManagerProvider : IRouterManagerProvider, IEphemeralAd
                 _sshConnectionFactory,
                 _hostKeyTrustService,
                 _certificateTrustService,
-                settings.AdGuardPort,
+                settings.UseCustomAdGuardAddress ? settings.CustomAdGuardPort : settings.AdGuardPort,
                 settings.UseAdGuardHttps,
                 _adGuardTransportSecurity,
                 adGuardAuthentication,
-                _devLog);
+                _devLog,
+                settings.UseCustomAdGuardAddress ? settings.CustomAdGuardHost : null);
             _devLog?.Write(RouterPilotDevLogCategory.Router,
                 "RpcConnection.Create RouterManager ready for authenticated acquisition",
                 RouterPilotDevLogLevel.Debug);
@@ -237,7 +244,9 @@ public sealed class RouterManagerProvider : IRouterManagerProvider, IEphemeralAd
             $"Creating isolated test context mode={(profile.UseRouterCredentialsForAdGuard ? "RouterSession" : "DedicatedAdGuardSession")} transport={(profile.UseAdGuardHttps ? "HTTPS" : "HTTP")} port={profile.AdGuardPort}", RouterPilotDevLogLevel.Info);
         return new RouterManager(profile.RouterHost, profile.Username, routerPassword, ssh,
             _sshConnectionFactory, _hostKeyTrustService, _certificateTrustService,
-            profile.AdGuardPort, profile.UseAdGuardHttps, _adGuardTransportSecurity, auth, _devLog);
+            profile.UseCustomAdGuardAddress ? profile.CustomAdGuardPort : profile.AdGuardPort,
+            profile.UseAdGuardHttps, _adGuardTransportSecurity, auth, _devLog,
+            profile.UseCustomAdGuardAddress ? profile.CustomAdGuardHost : null);
     }
 
     public async Task ResetAsync(CancellationToken cancellationToken = default)

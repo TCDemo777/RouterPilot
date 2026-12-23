@@ -15,6 +15,9 @@ public sealed class AppSettings
 
     public int RouterPort { get; set; } = 80;
     public int AdGuardPort { get; set; } = 3000;
+    public bool UseCustomAdGuardAddress { get; set; }
+    public string CustomAdGuardHost { get; set; } = string.Empty;
+    public int CustomAdGuardPort { get; set; } = 3000;
     public bool UseRouterHttps { get; set; }
     public bool UseAdGuardHttps { get; set; }
     public bool UseRouterCredentialsForAdGuard { get; set; } = true;

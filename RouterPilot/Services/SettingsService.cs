@@ -178,7 +178,8 @@ public sealed class SettingsService
             AdGuardScheme = settings.UseAdGuardHttps
                 ? Uri.UriSchemeHttps
                 : Uri.UriSchemeHttp,
-            AdGuardPort = settings.AdGuardPort,
+            AdGuardPort = settings.UseCustomAdGuardAddress ? settings.CustomAdGuardPort : settings.AdGuardPort,
+            AdGuardHost = settings.UseCustomAdGuardAddress ? settings.CustomAdGuardHost : null,
             RequestTimeoutSeconds = 10
         };
 
@@ -232,6 +233,9 @@ public sealed class SettingsService
         settings.RouterHost = profile.RouterHost;
         settings.RouterPort = profile.RouterPort;
         settings.AdGuardPort = profile.AdGuardPort;
+        settings.UseCustomAdGuardAddress = profile.UseCustomAdGuardAddress;
+        settings.CustomAdGuardHost = profile.CustomAdGuardHost;
+        settings.CustomAdGuardPort = profile.CustomAdGuardPort;
         settings.UseRouterHttps = profile.UseRouterHttps;
         settings.UseAdGuardHttps = profile.UseAdGuardHttps;
         settings.UseRouterCredentialsForAdGuard = profile.UseRouterCredentialsForAdGuard;
@@ -261,6 +265,9 @@ public sealed class SettingsService
         profile.RouterHost = settings.RouterHost;
         profile.RouterPort = settings.RouterPort;
         profile.AdGuardPort = settings.AdGuardPort;
+        profile.UseCustomAdGuardAddress = settings.UseCustomAdGuardAddress;
+        profile.CustomAdGuardHost = settings.CustomAdGuardHost;
+        profile.CustomAdGuardPort = settings.CustomAdGuardPort;
         profile.UseRouterHttps = settings.UseRouterHttps;
         profile.UseAdGuardHttps = settings.UseAdGuardHttps;
         profile.UseRouterCredentialsForAdGuard = settings.UseRouterCredentialsForAdGuard;
@@ -333,6 +340,9 @@ public sealed class SettingsService
                 RouterHost = settings.RouterHost,
                 RouterPort = settings.RouterPort,
                 AdGuardPort = settings.AdGuardPort,
+                UseCustomAdGuardAddress = settings.UseCustomAdGuardAddress,
+                CustomAdGuardHost = settings.CustomAdGuardHost,
+                CustomAdGuardPort = settings.CustomAdGuardPort is >= 1 and <= 65535 ? settings.CustomAdGuardPort : 3000,
                 UseRouterHttps = settings.UseRouterHttps,
                 UseAdGuardHttps = settings.UseAdGuardHttps,
                 UseRouterCredentialsForAdGuard = settings.UseRouterCredentialsForAdGuard,
@@ -365,6 +375,9 @@ public sealed class SettingsService
                 profile.SshPort = 22;
                 changed = true;
             }
+            if (profile.CustomAdGuardPort is < 1 or > 65535) { profile.CustomAdGuardPort = 3000; changed = true; }
+            string customAdGuardHost = RouterConnectionOptions.NormaliseHost(profile.CustomAdGuardHost);
+            if (!string.Equals(profile.CustomAdGuardHost, customAdGuardHost, StringComparison.Ordinal)) { profile.CustomAdGuardHost = customAdGuardHost; changed = true; }
             if (!Enum.IsDefined(profile.SshAuthenticationMethod)) { profile.SshAuthenticationMethod = SshAuthenticationMethod.Password; changed = true; }
         }
         if (settings.RouterProfiles.Count > 0 && !settings.RouterProfiles.Any(profile => profile.Id == settings.ActiveRouterProfileId))

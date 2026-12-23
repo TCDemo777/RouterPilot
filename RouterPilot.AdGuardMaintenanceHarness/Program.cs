@@ -16,6 +16,7 @@ using System.Windows;
 using System.Windows.Threading;
 using RouterPilot.Views;
 using RouterPilot.ViewModels;
+using RouterPilot.Configuration;
 
 static class Program
 {
@@ -30,6 +31,7 @@ static class Program
         await VerifyFlint4FundRefreshAsync();
         VerifyStartupInstanceConflictPresentation();
         VerifyVersionPreparation();
+        VerifyCustomAdGuardEndpointResolution();
         if (args.Contains("--live-pty-input", StringComparer.Ordinal))
             return await RunLivePtyInputAsync();
         if (args.Contains("--live-tailscale-version", StringComparer.Ordinal))
@@ -287,6 +289,58 @@ static class Program
         await VerifyAdGuardUpdateSchedulingAsync();
         Console.WriteLine("AdGuard Home maintenance harness: PASS");
         return 0;
+    }
+
+    private static void VerifyCustomAdGuardEndpointResolution()
+    {
+        var settings = new SettingsService();
+        AppSettings profile = new() { RouterHost = "192.0.2.1", AdGuardPort = 3000 };
+        RouterConnectionOptions options = settings.CreateConnectionOptions(profile);
+        Assert(options.AdGuardBaseUri.ToString() == "http://192.0.2.1:3000/", "legacy AdGuard endpoint remains router:3000 by default");
+
+        profile.UseCustomAdGuardAddress = true;
+        profile.CustomAdGuardHost = "dns.example.test";
+        profile.CustomAdGuardPort = 8443;
+        profile.UseAdGuardHttps = true;
+        options = settings.CreateConnectionOptions(profile);
+        Assert(options.AdGuardBaseUri.ToString() == "https://dns.example.test:8443/", "custom HTTPS host and port resolve centrally");
+
+        profile.CustomAdGuardHost = "2001:db8::1";
+        profile.CustomAdGuardPort = 3000;
+        options = settings.CreateConnectionOptions(profile);
+        Assert(options.AdGuardBaseUri.ToString() == "https://[2001:db8::1]:3000/", "custom IPv6 address is bracketed in endpoint URI");
+
+        profile.CustomAdGuardHost = "not a host";
+        bool invalidAddressRejected = false;
+        try { settings.CreateConnectionOptions(profile); } catch (InvalidOperationException) { invalidAddressRejected = true; }
+        Assert(invalidAddressRejected, "invalid custom AdGuard address is rejected");
+
+        profile.CustomAdGuardHost = "dns.example.test";
+        profile.CustomAdGuardPort = 65536;
+        bool invalidPortRejected = false;
+        try { settings.CreateConnectionOptions(profile); } catch (InvalidOperationException) { invalidPortRejected = true; }
+        Assert(invalidPortRejected, "invalid custom AdGuard port is rejected");
+
+        string folder = Path.Combine(Path.GetTempPath(), "RouterPilot-AdGuardEndpoint-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var profileSettings = new SettingsService(folder);
+            RouterProfile first = new() { Id = "first", RouterHost = "192.0.2.1", UseCustomAdGuardAddress = true, CustomAdGuardHost = "one.example.test", CustomAdGuardPort = 8081 };
+            RouterProfile second = new() { Id = "second", RouterHost = "192.0.2.2", UseCustomAdGuardAddress = true, CustomAdGuardHost = "two.example.test", CustomAdGuardPort = 8082 };
+            AppSettings stored = new() { RouterProfiles = [first, second], ActiveRouterProfileId = first.Id };
+            profileSettings.Save(stored);
+            AppSettings loaded = profileSettings.Load();
+            Assert(profileSettings.CreateConnectionOptions(loaded).AdGuardBaseUri.Host == "one.example.test" && profileSettings.CreateConnectionOptions(loaded).AdGuardPort == 8081, "custom endpoint persists for first router profile");
+            loaded.ActiveRouterProfileId = second.Id;
+            profileSettings.Save(loaded);
+            loaded = profileSettings.Load();
+            Assert(profileSettings.CreateConnectionOptions(loaded).AdGuardBaseUri.Host == "two.example.test" && profileSettings.CreateConnectionOptions(loaded).AdGuardPort == 8082, "router profile switch selects isolated custom endpoint");
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+        Console.WriteLine("Custom AdGuard endpoint fixtures: PASS");
     }
 
     private static void VerifyBlocklistPresentation()

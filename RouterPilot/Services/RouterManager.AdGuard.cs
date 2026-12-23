@@ -73,6 +73,20 @@ namespace RouterPilot.Services
         public async Task<AdGuardStatus>
             GetAdGuardStatusAsync(CancellationToken cancellationToken = default)
         {
+            if (IsExternalAdGuard)
+            {
+                // The router's built-in service status is unrelated to an external
+                // AdGuard Home instance. Authenticate against the configured API.
+                await GetAdGuardProtectionStatusAsync(cancellationToken).ConfigureAwait(false);
+                return new AdGuardStatus
+                {
+                    IsRunning = true,
+                    ServiceStatus = "External AdGuard Home API available",
+                    Process = "Managed externally",
+                    Version = string.Empty
+                };
+            }
+
             string service =
                 await _ssh.RunCommandAsync(
                     "/etc/init.d/adguardhome status", cancellationToken);

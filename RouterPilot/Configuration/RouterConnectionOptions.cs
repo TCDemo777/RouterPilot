@@ -11,6 +11,8 @@ public sealed class RouterConnectionOptions
     public int RouterPort { get; set; } = 80;
     public string AdGuardScheme { get; set; } = Uri.UriSchemeHttp;
     public int AdGuardPort { get; set; } = 3000;
+    /// <summary>Optional independently hosted AdGuard Home address. Empty keeps the router host.</summary>
+    public string? AdGuardHost { get; set; }
     public int RequestTimeoutSeconds { get; set; } = 10;
 
     public void Validate()
@@ -31,6 +33,13 @@ public sealed class RouterConnectionOptions
         ValidateScheme(AdGuardScheme, nameof(AdGuardScheme));
         ValidatePort(RouterPort, nameof(RouterPort));
         ValidatePort(AdGuardPort, nameof(AdGuardPort));
+        if (AdGuardHost is not null)
+        {
+            AdGuardHost = NormaliseHost(AdGuardHost);
+            if (string.IsNullOrWhiteSpace(AdGuardHost) ||
+                (!IPAddress.TryParse(AdGuardHost, out _) && Uri.CheckHostName(AdGuardHost) != UriHostNameType.Dns))
+                throw new InvalidOperationException("The AdGuard Home address must be a valid IP address or DNS host name.");
+        }
 
         if (RequestTimeoutSeconds is < 1 or > 120)
             throw new InvalidOperationException(
@@ -39,7 +48,7 @@ public sealed class RouterConnectionOptions
 
     public Uri RouterBaseUri => BuildUri(RouterScheme, RouterPort);
     public Uri RouterRpcUri => new(RouterBaseUri, "rpc");
-    public Uri AdGuardBaseUri => BuildUri(AdGuardScheme, AdGuardPort);
+    public Uri AdGuardBaseUri => new UriBuilder(AdGuardScheme, AdGuardHost ?? Host, AdGuardPort, "/").Uri;
     public Uri AdGuardControlBaseUri => new(AdGuardBaseUri, "control/");
 
     public static string NormaliseHost(string? value)

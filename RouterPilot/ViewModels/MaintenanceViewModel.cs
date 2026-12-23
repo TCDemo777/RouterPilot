@@ -301,8 +301,13 @@ public sealed partial class MaintenanceViewModel : ObservableObject
         _ => "LATEST STABLE"
     };
     public bool IsAdGuardHomePrerelease => AdGuardHomeMaintenance.ReleaseChannel is AdGuardHomeReleaseChannel.Beta or AdGuardHomeReleaseChannel.Prerelease;
-    public string AdGuardHomeServiceState => AdGuardHomeMaintenance.ServiceRunning switch { true => "Running", false => "Stopped", _ => RouterPilotStatusPresentation.NotAvailable };
-    public string AdGuardHomeUpdateStatus => AdGuardHomeMaintenance.UpdateStatus switch
+    public bool IsExternalAdGuard => _activeRouter.CurrentProfile.UseCustomAdGuardAddress;
+    public string AdGuardHomeServiceState => IsExternalAdGuard
+        ? _dashboard.IsAdGuardAvailable ? "External API connected" : "External API unavailable"
+        : AdGuardHomeMaintenance.ServiceRunning switch { true => "Running", false => "Stopped", _ => RouterPilotStatusPresentation.NotAvailable };
+    public string AdGuardHomeUpdateStatus => IsExternalAdGuard
+        ? "External instance connected; router-local updates unavailable"
+        : AdGuardHomeMaintenance.UpdateStatus switch
     {
         RouterPilot.Models.AdGuardHomeUpdateStatus.Checking => "Checking…",
         RouterPilot.Models.AdGuardHomeUpdateStatus.UpdateAvailable => "Newer upstream release available",
@@ -320,25 +325,27 @@ public sealed partial class MaintenanceViewModel : ObservableObject
             ? $"Last attempt: {checkedAt.ToLocalTime():g} · Last verified: {verifiedAt.ToLocalTime():g}"
             : $"Last checked: {checkedAt.ToLocalTime():g}"
         : "Not checked yet";
-    public string AdGuardHomeUpdateGuidance => AdGuardHomeMaintenance.IsVendorSpecificBuild
+    public string AdGuardHomeUpdateGuidance => IsExternalAdGuard
+        ? "This AdGuard Home instance is external. RouterPilot cannot inspect or update its router-local installation, service or backups."
+        : AdGuardHomeMaintenance.IsVendorSpecificBuild
         ? "This appears to be a vendor or custom build. The upstream version is informational; compatibility with this installation has not been verified."
         : "Upstream release information does not verify compatibility with vendor-managed packages. Any update remains a manual, confirmed action.";
     public bool IsAdGuardHomeChecking => AdGuardHomeMaintenance.UpdateStatus == RouterPilot.Models.AdGuardHomeUpdateStatus.Checking;
-    public bool CanCheckAdGuardHome => !IsAdGuardHomeChecking && !IsBusy && _dashboard.RouterConnected;
+    public bool CanCheckAdGuardHome => !IsExternalAdGuard && !IsAdGuardHomeChecking && !IsBusy && _dashboard.RouterConnected;
     public bool CanLaunchAdGuardHomeUpdater => AdGuardHomeMaintenanceService.CanLaunchUpdater(
         AdGuardHomeMaintenance.UpdateStatus,
         _dashboard.RouterConnected,
-        IsBusy || IsCommunityUpdaterOperationRunning) && AdGuardHomeCommunityUpdate.IsCompatible;
+        IsBusy || IsCommunityUpdaterOperationRunning) && !IsExternalAdGuard && AdGuardHomeCommunityUpdate.IsCompatible;
     public AdGuardHomeRecoveryState AdGuardHomeRecovery { get; private set; } = AdGuardHomeRecoveryState.Unknown;
     public bool IsAdGuardHomeRecoveryChecking { get; private set; }
-    public bool CanRefreshAdGuardHomeRecovery => !IsAdGuardHomeRecoveryChecking && !IsBusy && _dashboard.RouterConnected;
+    public bool CanRefreshAdGuardHomeRecovery => !IsExternalAdGuard && !IsAdGuardHomeRecoveryChecking && !IsBusy && _dashboard.RouterConnected;
     public string AdGuardHomeBackupState => AdGuardHomeRecovery.BackupDetected switch { true => "Available", false => "Not found", _ => RouterPilotStatusPresentation.NotAvailable };
     public string AdGuardHomeBackupSize => AdGuardHomeRecovery.BackupSizeBytes is long size ? FormatFileSize(size) : RouterPilotStatusPresentation.NotAvailable;
     public string AdGuardHomeUpdaterState => AdGuardHomeRecovery.CommunityUpdaterDetected switch { true => "Detected", false => "Not detected", _ => RouterPilotStatusPresentation.NotAvailable };
     public string AdGuardHomeHelperState => AdGuardHomeRecovery.UpdaterHelperDetected switch { true => "Detected", false => "Not detected", _ => RouterPilotStatusPresentation.NotAvailable };
     public string AdGuardHomePersistenceEntries => AdGuardHomeRecovery.SysupgradeIntegrationEntryCount switch { null => RouterPilotStatusPresentation.NotAvailable, 0 => "None", int count => $"{count} detected" };
     public bool HasAdGuardHomeRecoverySnapshot => AdGuardHomeRecovery.RcLocalIntegrationDetected.HasValue && AdGuardHomeRecovery.UpdaterHelperDetected.HasValue && AdGuardHomeRecovery.SysupgradeIntegrationEntryCount.HasValue;
-    public bool CanRemoveAdGuardUpdaterIntegration => !IsBusy && !IsAdGuardHomeRecoveryChecking && _dashboard.RouterConnected && HasAdGuardHomeRecoverySnapshot;
+    public bool CanRemoveAdGuardUpdaterIntegration => !IsExternalAdGuard && !IsBusy && !IsAdGuardHomeRecoveryChecking && _dashboard.RouterConnected && HasAdGuardHomeRecoverySnapshot;
     public string AdGuardHomeCleanupStatus { get; private set; } = "No updater integration cleanup has been run in this session.";
     public string AdGuardHomeRecoveryStatus { get; private set; } = "Recovery state has not been checked in this session.";
     public TailscaleMaintenanceSnapshot TailscaleMaintenance => _tailscaleMaintenanceService.Current;
@@ -668,6 +675,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     public async Task CheckAdGuardHomeAsync()
     {
+        if (IsExternalAdGuard) return;
         if (!CanCheckAdGuardHome) return;
         await _adGuardHomeMaintenanceService.CheckAsync(GetCurrentAdGuardStatus());
         OnAdGuardHomeMaintenanceChanged();
@@ -675,6 +683,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     public async Task CheckAdGuardHomeAutomaticallyAsync(AdGuardStatus? connectedStatus = null)
     {
+        if (IsExternalAdGuard) return;
         if (!_dashboard.RouterConnected || !_dashboard.AdGuardRunning) return;
         await _adGuardHomeMaintenanceService.CheckAutomaticallyAsync(connectedStatus ?? GetCurrentAdGuardStatus());
         OnAdGuardHomeMaintenanceChanged();
@@ -682,6 +691,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     public async Task CheckAdGuardHomeIfStaleAsync()
     {
+        if (IsExternalAdGuard) return;
         if (!CanCheckAdGuardHome) return;
         await _adGuardHomeMaintenanceService.CheckIfStaleAsync(GetCurrentAdGuardStatus(), TimeSpan.FromMinutes(5));
         OnAdGuardHomeMaintenanceChanged();
@@ -695,6 +705,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     public async Task RefreshAdGuardHomeRecoveryAsync()
     {
+        if (IsExternalAdGuard) { AdGuardHomeRecoveryStatus = "Unavailable for external AdGuard Home installations."; OnPropertyChanged(nameof(AdGuardHomeRecoveryStatus)); return; }
         if (IsAdGuardHomeRecoveryChecking || !_dashboard.RouterConnected) return;
         IsAdGuardHomeRecoveryChecking = true;
         AdGuardHomeRecoveryStatus = "Inspecting recovery state…";
@@ -728,6 +739,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     public async Task RemoveAdGuardUpdaterIntegrationAsync()
     {
+        if (IsExternalAdGuard) return;
         if (!CanRemoveAdGuardUpdaterIntegration) return;
         IsBusy = true;
         ActiveOperation = "Remove AdGuard updater integration";
@@ -872,6 +884,13 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     private void RouterSwitch_Switched(object? sender, RouterProfile profile)
     {
+        OnPropertyChanged(nameof(IsExternalAdGuard));
+        OnPropertyChanged(nameof(AdGuardHomeUpdateStatus));
+        OnPropertyChanged(nameof(AdGuardHomeServiceState));
+        OnPropertyChanged(nameof(AdGuardHomeUpdateGuidance));
+        OnPropertyChanged(nameof(CanCheckAdGuardHome));
+        OnPropertyChanged(nameof(CanLaunchAdGuardHomeUpdater));
+        OnPropertyChanged(nameof(CanRefreshAdGuardHomeRecovery));
         _adGuardHomeMaintenanceService.ResetForRouterSession();
         _tailscaleMaintenanceService.ResetForRouterSession();
         AdGuardHomeRecovery = AdGuardHomeRecoveryState.Unknown;
@@ -935,6 +954,7 @@ public sealed partial class MaintenanceViewModel : ObservableObject
 
     private void OnAdGuardHomeMaintenanceChanged()
     {
+        OnPropertyChanged(nameof(IsExternalAdGuard));
         OnPropertyChanged(nameof(AdGuardHomeMaintenance));
         OnPropertyChanged(nameof(AdGuardHomeInstalledVersion));
         OnPropertyChanged(nameof(AdGuardHomeLatestStableVersion));
@@ -1028,14 +1048,14 @@ public sealed partial class MaintenanceViewModel : ObservableObject
             bool requiresAdGuard = action.Action == MaintenanceAction.RestartAdGuard;
             bool available = !IsBusy &&
                 (!requiresRouter || _dashboard.RouterConnected) &&
-                (!requiresAdGuard || _dashboard.IsAdGuardAvailable);
+                (!requiresAdGuard || (!IsExternalAdGuard && _dashboard.IsAdGuardAvailable));
 
             action.IsAvailable = available;
             action.Availability = available
                 ? RouterPilotStatusPresentation.Active
                 : IsBusy
                     ? RouterPilotStatusPresentation.Pending
-                    : requiresAdGuard && !_dashboard.IsAdGuardAvailable
+                    : requiresAdGuard && (IsExternalAdGuard || !_dashboard.IsAdGuardAvailable)
                         ? RouterPilotStatusPresentation.NotAvailable
                         : RouterPilotStatusPresentation.NotAvailable;
             action.AvailabilityReason = available

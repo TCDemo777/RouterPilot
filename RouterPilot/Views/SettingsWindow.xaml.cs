@@ -77,6 +77,9 @@ namespace RouterPilot.Views
 
                         RouterPort = existing.RouterPort,
                         AdGuardPort = existing.AdGuardPort,
+                        UseCustomAdGuardAddress = existing.UseCustomAdGuardAddress,
+                        CustomAdGuardHost = existing.CustomAdGuardHost,
+                        CustomAdGuardPort = existing.CustomAdGuardPort,
                         UseRouterHttps = existing.UseRouterHttps,
                         UseAdGuardHttps = existing.UseAdGuardHttps,
                         UseRouterCredentialsForAdGuard = existing.UseRouterCredentialsForAdGuard,

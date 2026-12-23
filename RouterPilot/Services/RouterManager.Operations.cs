@@ -110,30 +110,35 @@ namespace RouterPilot.Services
 
         public Task StartAdGuardAsync()
         {
+            EnsureRouterHostedAdGuard();
             return _ssh.RunCommandAsync(
                 "/etc/init.d/adguardhome start");
         }
 
         public Task StopAdGuardAsync()
         {
+            EnsureRouterHostedAdGuard();
             return _ssh.RunCommandAsync(
                 "/etc/init.d/adguardhome stop");
         }
 
         public Task RestartAdGuardAsync()
         {
+            EnsureRouterHostedAdGuard();
             return _ssh.RunCommandAsync(
                 "/etc/init.d/adguardhome restart");
         }
 
         public Task EnableAdGuardAsync()
         {
+            EnsureRouterHostedAdGuard();
             return _ssh.RunCommandAsync(
                 "/etc/init.d/adguardhome enable");
         }
 
         public Task DisableAdGuardAsync()
         {
+            EnsureRouterHostedAdGuard();
             return _ssh.RunCommandAsync(
                 "/etc/init.d/adguardhome disable");
         }
